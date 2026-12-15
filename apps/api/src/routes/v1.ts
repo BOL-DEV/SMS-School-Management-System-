@@ -1,0 +1,51 @@
+import { Router } from "express";
+import { checkDatabaseHealth } from "@bolxolve/database";
+import { healthResponseSchema, type HealthResponseDto } from "@bolxolve/contracts";
+import { createModuleRegistry } from "../modules/index.js";
+import { resolveTenantContextByHost } from "../modules/organizations/organizations.service.js";
+
+export function createV1Router(): Router {
+  const router = Router();
+  const modules = createModuleRegistry();
+
+  router.get("/health", async (_req, res) => {
+    const dbHealth = await checkDatabaseHealth();
+    const payload: HealthResponseDto = healthResponseSchema.parse({
+      status: dbHealth.status === "connected" ? "ok" : "degraded",
+      service: "@bolxolve/api",
+      version: "0.1.0",
+      database: dbHealth.status,
+      timestamp: new Date().toISOString(),
+    });
+
+    const httpStatus = dbHealth.status === "disconnected" ? 503 : 200;
+    res.status(httpStatus).json(payload);
+  });
+
+  router.get("/tenant-context", async (req, res, next) => {
+    try {
+      const forwardedHost = req.header("x-forwarded-host");
+      const rawHost = forwardedHost ?? req.header("host") ?? "localhost";
+      const context = await resolveTenantContextByHost(rawHost);
+      res.status(200).json(context);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/modules", (_req, res) => {
+    res.status(200).json({
+      modules: modules.map((mod) => ({
+        name: mod.name,
+        basePath: `/api/v1${mod.basePath}`,
+        responsibility: mod.responsibility,
+      })),
+    });
+  });
+
+  for (const mod of modules) {
+    router.use(mod.basePath, mod.router);
+  }
+
+  return router;
+}

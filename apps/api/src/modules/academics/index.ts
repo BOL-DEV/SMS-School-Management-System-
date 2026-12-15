@@ -1,0 +1,306 @@
+import { Router } from "express";
+import {
+  activateSessionSchema,
+  assignClassSubjectSchema,
+  createAcademicSessionSchema,
+  createAcademicTermSchema,
+  createClassArmSchema,
+  createSchoolClassSchema,
+  createSubjectSchema,
+  PERMISSIONS,
+} from "@bolxolve/contracts";
+import {
+  authenticateSession,
+  requireCsrf,
+  requirePasswordChanged,
+  requirePermission,
+  type AuthenticatedRequest,
+} from "../../middleware/auth.js";
+import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
+import {
+  activateSession,
+  assignClassSubject,
+  completeSession,
+  createClass,
+  createClassArm,
+  createSession,
+  createSessionTerm,
+  createSubject,
+  listClasses,
+  listClassSubjects,
+  listSessions,
+  listSessionTerms,
+  listSubjects,
+  setTermStatus,
+} from "./academics.service.js";
+
+const router = Router();
+router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+
+const VIEW_ACADEMICS_PERMS = [
+  PERMISSIONS.ACADEMICS_MANAGE,
+  PERMISSIONS.SUBJECTS_MANAGE,
+  PERMISSIONS.STUDENTS_VIEW,
+  PERMISSIONS.TEACHERS_VIEW,
+  PERMISSIONS.RESULTS_VIEW,
+  PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+  PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+] as const;
+
+router.get("/sessions", requirePermission(...VIEW_ACADEMICS_PERMS), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+    const sessions = await listSessions(authReq.auth!.account, branchId);
+    res.status(200).json({ sessions });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/sessions",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = createAcademicSessionSchema.parse(req.body);
+    const session = await createSession(authReq.auth!.account, input);
+    res.status(201).json({ session });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/sessions/:sessionId/activate",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const body = activateSessionSchema.parse(req.body ?? {});
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const session = await activateSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        body.completePreviousActive,
+        branchId,
+      );
+      res.status(200).json({ session });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/sessions/:sessionId/complete",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const session = await completeSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json({ session });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/sessions/:sessionId/terms",
+  requirePermission(...VIEW_ACADEMICS_PERMS),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const terms = await listSessionTerms(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json({ terms });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/sessions/:sessionId/terms",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = createAcademicTermSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const term = await createSessionTerm(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        input,
+        branchId,
+      );
+      res.status(201).json({ term });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/terms/:termId/activate",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const term = await setTermStatus(
+        authReq.auth!.account,
+        String(req.params.termId),
+        "ACTIVE",
+        branchId,
+      );
+      res.status(200).json({ term });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/terms/:termId/complete",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const term = await setTermStatus(
+        authReq.auth!.account,
+        String(req.params.termId),
+        "COMPLETED",
+        branchId,
+      );
+      res.status(200).json({ term });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get("/classes", requirePermission(...VIEW_ACADEMICS_PERMS), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+    const classes = await listClasses(authReq.auth!.account, branchId);
+    res.status(200).json({ classes });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/classes",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = createSchoolClassSchema.parse(req.body);
+    const schoolClass = await createClass(authReq.auth!.account, input);
+    res.status(201).json({ schoolClass });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/classes/:classId/arms",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = createClassArmSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const arm = await createClassArm(
+        authReq.auth!.account,
+        String(req.params.classId),
+        input,
+        branchId,
+      );
+      res.status(201).json({ arm });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get("/subjects", requirePermission(...VIEW_ACADEMICS_PERMS), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+    const subjects = await listSubjects(authReq.auth!.account, branchId);
+    res.status(200).json({ subjects });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/subjects", requirePermission(PERMISSIONS.SUBJECTS_MANAGE), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = createSubjectSchema.parse(req.body);
+    const subject = await createSubject(authReq.auth!.account, input);
+    res.status(201).json({ subject });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get(
+  "/class-subjects",
+  requirePermission(...VIEW_ACADEMICS_PERMS),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const academicSessionId =
+        typeof req.query.academicSessionId === "string" ? req.query.academicSessionId : undefined;
+      const schoolClassId =
+        typeof req.query.schoolClassId === "string" ? req.query.schoolClassId : undefined;
+      const classSubjects = await listClassSubjects(authReq.auth!.account, {
+        branchId,
+        academicSessionId,
+        schoolClassId,
+      });
+      res.status(200).json({ classSubjects });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/class-subjects",
+  requirePermission(PERMISSIONS.SUBJECTS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = assignClassSubjectSchema.parse(req.body);
+      const classSubject = await assignClassSubject(authReq.auth!.account, input);
+      res.status(201).json({ classSubject });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+export const academicsModule: PlatformModuleDefinition = {
+  name: "academics",
+  basePath: "/academics",
+  responsibility: "Academic sessions, terms, classes, optional arms and subject offerings",
+  router,
+};

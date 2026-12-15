@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:18.7
+    container_name: bolxolve-school-db-local
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: school_management
+      POSTGRES_USER: school_app_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only_change_me}
+    ports:
+      - "54329:5432"
+    volumes:
+      - school_db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U school_app_dev -d school_management"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  school_db_data:

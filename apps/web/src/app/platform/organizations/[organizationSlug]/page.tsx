@@ -1,0 +1,2401 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import type { AuthAccountDto } from "@bolxolve/contracts";
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  Globe,
+  GraduationCap,
+  KeyRound,
+  Plus,
+  Save,
+  School,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import {
+  EmptyState,
+  KpiCard,
+  ModalDialog,
+  PageHeader,
+  PrimaryButton,
+  SectionCard,
+  SecondaryButton,
+  StatusBadge,
+  TablePagination,
+  usePagination,
+} from "@/components/ui/stitch-primitives";
+import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { formatMinorCurrency, parseDecimalToMinor } from "@/lib/currency";
+import type {
+  DetailedOrgBillingDto,
+  OrganizationBranchActivityDto,
+  OrganizationControlAccount,
+  OrganizationControlRole,
+  OrganizationDomainDto,
+  PlatformOrganizationDetail,
+  PlatformPricingOverviewDto,
+} from "@/lib/platform-types";
+
+type OrgWorkspaceTab =
+  | "overview"
+  | "branches"
+  | "people"
+  | "billing"
+  | "domains"
+  | "settings"
+  | "activity";
+
+type AccountTierFilter = "ALL" | "ORGANIZATION" | "BRANCH_ADMIN" | "TEACHER" | "STUDENT";
+
+const LIFECYCLE_DESCRIPTIONS: Record<
+  "ACTIVE" | "SETUP" | "SUSPENDED" | "ARCHIVED",
+  { title: string; summary: string }
+> = {
+  ACTIVE: {
+    title: "ACTIVE — Live Operational Access",
+    summary:
+      "Organization Owner, active Branches, Teachers, and permitted Student Portal accounts can sign in and operate normally.",
+  },
+  SETUP: {
+    title: "SETUP — Pre-Launch Configuration",
+    summary:
+      "Organization Owner can sign in to create branches, configure academic terms, and prepare staff before full operations.",
+  },
+  SUSPENDED: {
+    title: "SUSPENDED — Immediate Tenant Lock",
+    summary:
+      "Revokes active sessions and blocks sign-ins across the Organization Owner and every Branch (staff, teachers, students) while preserving all records.",
+  },
+  ARCHIVED: {
+    title: "ARCHIVED — Permanent Read-Only Retention",
+    summary:
+      "Permanently blocks organization and branch logins while retaining published results, transcripts, and financial ledgers for audit.",
+  },
+};
+
+function classifyAccountTier(acc: OrganizationControlAccount): {
+  label: string;
+  tier: Exclude<AccountTierFilter, "ALL">;
+} {
+  if (acc.scopeType === "ORGANIZATION") {
+    return { label: "Organization Admin", tier: "ORGANIZATION" };
+  }
+  if (acc.studentPortalAccount) {
+    return { label: "Student Portal", tier: "STUDENT" };
+  }
+  if (acc.teacherProfile) {
+    return { label: "Teacher", tier: "TEACHER" };
+  }
+  return { label: "Branch Admin / Staff", tier: "BRANCH_ADMIN" };
+}
+
+function toSlugSuggestion(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function PaginatedLedgerTable({
+  entries,
+}: {
+  entries: DetailedOrgBillingDto["periods"][number]["ledgerEntries"];
+}) {
+  const pager = usePagination(entries, 10);
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-semibold">Financial Ledger ({entries.length})</p>
+      <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-hidden">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+            <tr>
+              <th className="px-4 py-2">Date</th>
+              <th className="px-4 py-2">Type</th>
+              <th className="px-4 py-2">Description</th>
+              <th className="px-4 py-2 text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {pager.paginatedItems.map((le) => (
+              <tr key={le.id}>
+                <td className="px-4 py-2 font-mono-tabular text-[var(--text-muted)]">
+                  {le.occurredAt.slice(0, 10)}
+                </td>
+                <td className="px-4 py-2 font-mono-tabular">{le.entryType}</td>
+                <td className="px-4 py-2">
+                  {le.description}
+                  {le.branchName ? ` (${le.branchName})` : ""}
+                </td>
+                <td className="px-4 py-2 text-right font-mono-tabular font-semibold">
+                  {formatMinorCurrency(le.amountMinor, le.currencyCode)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <TablePagination
+          page={pager.page}
+          pageSize={pager.pageSize}
+          totalItems={pager.totalItems}
+          totalPages={pager.totalPages}
+          startItem={pager.startItem}
+          endItem={pager.endItem}
+          onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function PlatformOrganizationWorkspacePage() {
+  const router = useRouter();
+  const params = useParams<{ organizationSlug: string }>();
+  const organizationSlug = params?.organizationSlug ?? "";
+
+  const [account, setAccount] = useState<AuthAccountDto | null>(null);
+  const [org, setOrg] = useState<PlatformOrganizationDetail | null>(null);
+  const [directoryAccounts, setDirectoryAccounts] = useState<OrganizationControlAccount[]>([]);
+  const [orgRoles, setOrgRoles] = useState<OrganizationControlRole[]>([]);
+  const [billing, setBilling] = useState<DetailedOrgBillingDto | null>(null);
+  const [pricingOverview, setPricingOverview] = useState<PlatformPricingOverviewDto | null>(null);
+  const [defaultSubdomain, setDefaultSubdomain] = useState("");
+  const [allowCustomDomains, setAllowCustomDomains] = useState(true);
+  const [domains, setDomains] = useState<OrganizationDomainDto[]>([]);
+  const [branchActivities, setBranchActivities] = useState<OrganizationBranchActivityDto[]>([]);
+  const [activityBranchFilter, setActivityBranchFilter] = useState("ALL");
+  const [activitySearch, setActivitySearch] = useState("");
+
+  const [activeTab, setActiveTab] = useState<OrgWorkspaceTab>("overview");
+  const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Settings tab
+  const [editName, setEditName] = useState("");
+  const [editStatus, setEditStatus] = useState<"SETUP" | "ACTIVE" | "SUSPENDED" | "ARCHIVED">(
+    "ACTIVE",
+  );
+  const [confirmSaveSettingsOpen, setConfirmSaveSettingsOpen] = useState(false);
+
+  // Create branch modal inside org workspace
+  const [createBranchOpen, setCreateBranchOpen] = useState(false);
+  const [branchName, setBranchName] = useState("");
+  const [branchCode, setBranchCode] = useState("");
+  const [branchSlug, setBranchSlug] = useState("");
+  const [branchSlugTouched, setBranchSlugTouched] = useState(false);
+  const [branchAddress, setBranchAddress] = useState("");
+  const [branchPhone, setBranchPhone] = useState("");
+  const [branchEntryMode, setBranchEntryMode] = useState<"CLASS_TEACHER" | "SUBJECT_TEACHER">(
+    "SUBJECT_TEACHER",
+  );
+  const [branchApprovalMode, setBranchApprovalMode] = useState<
+    "DIRECT_PUBLISH" | "REQUIRES_APPROVAL"
+  >("REQUIRES_APPROVAL");
+
+  // Confirm branch status change
+  const [confirmBranchTarget, setConfirmBranchTarget] = useState<{
+    id: string;
+    name: string;
+    status: string;
+  } | null>(null);
+
+  // People & Access filters + modals
+  const [dirSearch, setDirSearch] = useState("");
+  const [dirTierFilter, setDirTierFilter] = useState<AccountTierFilter>("ALL");
+  const [dirBranchFilter, setDirBranchFilter] = useState("ALL");
+  const [addOrgAdminOpen, setAddOrgAdminOpen] = useState(false);
+  const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [newAdminPhone, setNewAdminPhone] = useState("");
+  const [newAdminTempPassword, setNewAdminTempPassword] = useState("");
+  const [resetTarget, setResetTarget] = useState<{
+    id: string;
+    fullName: string;
+    username: string;
+  } | null>(null);
+  const [resetTempPassword, setResetTempPassword] = useState("");
+
+  // Billing + Single-Mode NGN Private Pricing
+  const [agrAmountMajor, setAgrAmountMajor] = useState("");
+  const [agrNotes, setAgrNotes] = useState("");
+  const [endAgreementId, setEndAgreementId] = useState<string | null>(null);
+  const [endReason, setEndReason] = useState("");
+  const [creditModalOpen, setCreditModalOpen] = useState(false);
+  const [creditPeriodId, setCreditPeriodId] = useState("");
+  const [creditBranchId, setCreditBranchId] = useState("");
+  const [creditAmountMajor, setCreditAmountMajor] = useState("");
+  const [creditReason, setCreditReason] = useState("");
+  const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<{
+    id: string;
+    ref: string;
+    amountMinor: number;
+    currencyCode: string;
+  } | null>(null);
+  const [evidenceRef, setEvidenceRef] = useState("");
+
+  // Domains modal & DNS instructions
+  const [addDomainOpen, setAddDomainOpen] = useState(false);
+  const [newHostname, setNewHostname] = useState("");
+  const [newDomainBranchId, setNewDomainBranchId] = useState("");
+  const [newDomainPrimary, setNewDomainPrimary] = useState(false);
+  const [dnsInstructions, setDnsInstructions] = useState<{
+    hostname: string;
+    txtHost: string;
+    txtValue: string;
+    cnameTarget: string;
+  } | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<OrganizationDomainDto | null>(null);
+  const [verifyTokenInput, setVerifyTokenInput] = useState("");
+  const [verifyAdminApprove, setVerifyAdminApprove] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (
+      tabParam === "overview" ||
+      tabParam === "branches" ||
+      tabParam === "people" ||
+      tabParam === "billing" ||
+      tabParam === "domains" ||
+      tabParam === "settings" ||
+      tabParam === "activity"
+    ) {
+      setActiveTab(tabParam);
+    } else if (tabParam === "pricing") {
+      setActiveTab("billing");
+    }
+  }, []);
+
+  const loadOrganizationDetail = useCallback(async () => {
+    if (!organizationSlug) return;
+    const [orgRes, dirRes, billingRes, pricingRes, domainRes, activityRes] = await Promise.all([
+      apiFetch<{ organization: PlatformOrganizationDetail }>(
+        `/api/v1/organizations/${encodeURIComponent(organizationSlug)}`,
+      ),
+      apiFetch<{
+        accounts: OrganizationControlAccount[];
+        roles: OrganizationControlRole[];
+      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/control-directory`),
+      apiFetch<DetailedOrgBillingDto>(
+        `/api/v1/saas/platform/organizations/${encodeURIComponent(organizationSlug)}/billing`,
+      ),
+      apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing"),
+      apiFetch<{
+        defaultSubdomain: string;
+        allowCustomDomains: boolean;
+        domains: OrganizationDomainDto[];
+      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`),
+      apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
+        `/api/v1/organizations/${encodeURIComponent(organizationSlug)}/branch-activity?pageSize=100`,
+      ),
+    ]);
+
+    setOrg(orgRes.organization);
+    setEditName(orgRes.organization.name);
+    setEditStatus(orgRes.organization.status);
+    setDirectoryAccounts(dirRes.accounts);
+    setOrgRoles(dirRes.roles);
+    setBilling(billingRes);
+    setPricingOverview(pricingRes);
+    setDefaultSubdomain(domainRes.defaultSubdomain);
+    setAllowCustomDomains(domainRes.allowCustomDomains);
+    setDomains(domainRes.domains);
+    setBranchActivities(activityRes.activities);
+    if (billingRes.periods[0]) {
+      setCreditPeriodId(billingRes.periods[0].id);
+    }
+  }, [organizationSlug]);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
+      .then(async (res) => {
+        if (!active) return;
+        if (res.account.mustChangePassword) {
+          router.replace("/change-password");
+          return;
+        }
+        if (res.account.scopeType !== "PLATFORM") {
+          router.replace(routePathForAccount(res.account));
+          return;
+        }
+        setAccount(res.account);
+        await loadOrganizationDetail();
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiClientError && err.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setError(
+          err instanceof ApiClientError ? err.message : "Failed to load organization workspace",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loadOrganizationDetail, router]);
+
+  const executeSaveOrgSettings = async () => {
+    if (!org) return;
+    setSavingSettings(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editName,
+          status: editStatus,
+        }),
+      });
+      setNotice(`Organization settings updated (${editStatus}).`);
+      setConfirmSaveSettingsOpen(false);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update organization");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSaveOrgSettingsForm = (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    if (
+      editStatus !== org.status &&
+      (editStatus === "SUSPENDED" || editStatus === "ARCHIVED")
+    ) {
+      setConfirmSaveSettingsOpen(true);
+      return;
+    }
+    void executeSaveOrgSettings();
+  };
+
+  const handleCreateBranch = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/v1/branches", {
+        method: "POST",
+        body: JSON.stringify({
+          organizationId: org.id,
+          name: branchName,
+          code: branchCode.toUpperCase(),
+          slug: branchSlug.toLowerCase(),
+          ...(branchAddress ? { address: branchAddress } : {}),
+          ...(branchPhone ? { phoneNumber: branchPhone } : {}),
+          resultEntryMode: branchEntryMode,
+          approvalMode: branchApprovalMode,
+        }),
+      });
+      setNotice(`Branch "${branchName}" created inside ${org.name}.`);
+      setCreateBranchOpen(false);
+      setBranchName("");
+      setBranchCode("");
+      setBranchSlug("");
+      setBranchSlugTouched(false);
+      setBranchAddress("");
+      setBranchPhone("");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to create branch");
+    }
+  };
+
+  const handleConfirmToggleBranchStatus = async () => {
+    if (!confirmBranchTarget) return;
+    setError(null);
+    setNotice(null);
+    const nextStatus = confirmBranchTarget.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    try {
+      await apiFetch(`/api/v1/branches/${confirmBranchTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setNotice(`Branch "${confirmBranchTarget.name}" set to ${nextStatus}.`);
+      setConfirmBranchTarget(null);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update branch status");
+    }
+  };
+
+  const handleToggleAccountStatus = async (
+    targetId: string,
+    fullName: string,
+    currentStatus: string,
+  ) => {
+    setError(null);
+    setNotice(null);
+    const nextStatus = currentStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    try {
+      await apiFetch(`/api/v1/accounts/${targetId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setNotice(`${fullName} account access set to ${nextStatus}.`);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update account access");
+    }
+  };
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/accounts/${resetTarget.id}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ temporaryPassword: resetTempPassword }),
+      });
+      setNotice(
+        `Temporary recovery password issued for @${resetTarget.username}. Active sessions were revoked.`,
+      );
+      setResetTarget(null);
+      setResetTempPassword("");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to reset account password");
+    }
+  };
+
+  const handleCreateOrgAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    const ownerRole = orgRoles.find((r) => r.scopeType === "ORGANIZATION");
+    if (!ownerRole) {
+      setError("Organization Owner role is missing for this tenant.");
+      return;
+    }
+    try {
+      const res = await apiFetch<{ account: { username: string; fullName: string } }>(
+        "/api/v1/accounts",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            fullName: newAdminName,
+            ...(newAdminEmail ? { email: newAdminEmail } : {}),
+            ...(newAdminPhone ? { phoneNumber: newAdminPhone } : {}),
+            temporaryPassword: newAdminTempPassword,
+            scopeType: "ORGANIZATION",
+            organizationId: org.id,
+            roleIds: [ownerRole.id],
+          }),
+        },
+      );
+      setNotice(`Provisioned Organization Admin @${res.account.username} (${res.account.fullName}).`);
+      setAddOrgAdminOpen(false);
+      setNewAdminName("");
+      setNewAdminEmail("");
+      setNewAdminPhone("");
+      setNewAdminTempPassword("");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to create organization admin");
+    }
+  };
+
+  const handleSavePrivateAgreement = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const customUnitMinor = parseDecimalToMinor(agrAmountMajor);
+      await apiFetch("/api/v1/saas/platform/pricing/agreements", {
+        method: "POST",
+        body: JSON.stringify({
+          organizationId: org.id,
+          pricingMode: "CUSTOM_UNIT_RATE",
+          currencyCode: "NGN",
+          customUnitMinor,
+          internalNotes: agrNotes || undefined,
+        }),
+      });
+      setAgrAmountMajor("");
+      setAgrNotes("");
+      setNotice(
+        `Private per-student rate set to ${formatMinorCurrency(customUnitMinor, "NGN")} for ${org.name}.`,
+      );
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save private pricing rate");
+    }
+  };
+
+  const handleEndAgreement = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!endAgreementId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/saas/platform/pricing/agreements/${endAgreementId}/end`, {
+        method: "POST",
+        body: JSON.stringify({ endReason }),
+      });
+      setEndAgreementId(null);
+      setEndReason("");
+      setNotice("Private pricing ended. Organization reverted to the Standard Platform Rate.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to end private rate");
+    }
+  };
+
+  const handleIssueCredit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const amountMinor = parseDecimalToMinor(creditAmountMajor);
+      await apiFetch("/api/v1/saas/platform/credits", {
+        method: "POST",
+        body: JSON.stringify({
+          organizationId: org.id,
+          organizationBillingPeriodId: creditPeriodId,
+          ...(creditBranchId ? { branchId: creditBranchId } : {}),
+          amountMinor,
+          reason: creditReason,
+        }),
+      });
+      setCreditAmountMajor("");
+      setCreditReason("");
+      setCreditBranchId("");
+      setCreditModalOpen(false);
+      setNotice("Manual billing credit issued and recorded on ledger.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to issue billing credit");
+    }
+  };
+
+  const handleConfirmPayment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!confirmPaymentTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/saas/platform/payments/${confirmPaymentTarget.id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ verifiedEvidenceReference: evidenceRef }),
+      });
+      setConfirmPaymentTarget(null);
+      setEvidenceRef("");
+      setNotice("Payment confirmed and verified receipt issued.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to confirm payment");
+    }
+  };
+
+  const handleFailPayment = async (paymentId: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/saas/platform/payments/${paymentId}/fail`, {
+        method: "POST",
+        body: JSON.stringify({ failureReason: "Settlement evidence not confirmed" }),
+      });
+      setNotice("Payment marked as failed.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update payment");
+    }
+  };
+
+  const handleCreateDomain = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        domain: OrganizationDomainDto;
+        dnsInstructions: { txtHost: string; txtValue: string; cnameTarget: string };
+      }>(`/api/v1/organizations/${org.id}/domains`, {
+        method: "POST",
+        body: JSON.stringify({
+          hostname: newHostname.trim().toLowerCase(),
+          branchId: newDomainBranchId || null,
+          isPrimary: newDomainPrimary,
+        }),
+      });
+      setDnsInstructions({ hostname: res.domain.hostname, ...res.dnsInstructions });
+      setNotice(`Registered custom domain ${res.domain.hostname} (pending verification).`);
+      setAddDomainOpen(false);
+      setNewHostname("");
+      setNewDomainBranchId("");
+      setNewDomainPrimary(false);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to register custom domain");
+    }
+  };
+
+  const handleVerifyDomain = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org || !verifyTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ domain: OrganizationDomainDto; verifiedVia: string }>(
+        `/api/v1/organizations/${org.id}/domains/${verifyTarget.id}/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(verifyTokenInput.trim() ? { verificationToken: verifyTokenInput.trim() } : {}),
+            forceAdminApprove: verifyAdminApprove,
+          }),
+        },
+      );
+      setNotice(`Verified ${res.domain.hostname} (${res.verifiedVia}).`);
+      setVerifyTarget(null);
+      setVerifyTokenInput("");
+      setVerifyAdminApprove(false);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Domain verification failed");
+    }
+  };
+
+  const handleToggleDomainActive = async (dom: OrganizationDomainDto) => {
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    const nextStatus = dom.status === "DISABLED" ? "ACTIVE" : "DISABLED";
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}/domains/${dom.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setNotice(`Domain ${dom.hostname} set to ${nextStatus}.`);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update domain status");
+    }
+  };
+
+  // Filtered directory & activity + unconditional pagination hooks
+  const filteredDirectory = directoryAccounts.filter((acc) => {
+    const { tier } = classifyAccountTier(acc);
+    if (dirTierFilter !== "ALL" && tier !== dirTierFilter) return false;
+    if (dirBranchFilter !== "ALL" && acc.branchId !== dirBranchFilter) return false;
+    const q = dirSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      acc.fullName.toLowerCase().includes(q) ||
+      acc.username.toLowerCase().includes(q) ||
+      (acc.studentPortalAccount?.student.admissionNumber.toLowerCase().includes(q) ?? false)
+    );
+  });
+
+  const filteredActivities = branchActivities.filter((ev) => {
+    if (activityBranchFilter !== "ALL" && ev.branchId !== activityBranchFilter) return false;
+    const q = activitySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      ev.action.toLowerCase().includes(q) ||
+      ev.context.toLowerCase().includes(q) ||
+      ev.branchName.toLowerCase().includes(q) ||
+      ev.actorName.toLowerCase().includes(q)
+    );
+  });
+
+  const branchesPagination = usePagination(org?.branches ?? [], 10);
+  const directoryPagination = usePagination(filteredDirectory, 10);
+  const activityPagination = usePagination(filteredActivities, 15);
+
+  const orgAgreements =
+    pricingOverview?.agreements.filter((a) => a.organizationId === org?.id) ?? [];
+  const activeAgreement = orgAgreements.find((a) => a.status === "ACTIVE") ?? null;
+  const activeStandardRate = pricingOverview?.standardRates.find((r) => r.status === "ACTIVE");
+
+  const activeBranchesCount = org?.branches.filter((b) => b.status === "ACTIVE").length ?? 0;
+  const suspendedBranchesCount =
+    org?.branches.filter((b) => b.status !== "ACTIVE").length ?? 0;
+  const totalTeachers =
+    org?.branches.reduce((sum, b) => sum + b._count.teacherProfiles, 0) ?? 0;
+  const totalStudents =
+    org?.branches.reduce((sum, b) => sum + b._count.students, 0) ?? 0;
+  const totalOutstandingMinor =
+    billing?.periods.reduce((sum, p) => sum + p.outstandingBalanceMinor, 0) ?? 0;
+  const totalPaymentsMinor =
+    billing?.periods.reduce((sum, p) => sum + p.paymentsTotalMinor, 0) ?? 0;
+
+  return (
+    <AppShell activeNav="platform-orgs" account={account}>
+      <PageHeader
+        title={org?.name ?? "Organization Workspace"}
+        subtitle={org ? `Organization Slug: ${org.slug}` : "Loading organization workspace..."}
+        meta={
+          org ? (
+            <StatusBadge status={org.status} dot>
+              {org.status}
+            </StatusBadge>
+          ) : undefined
+        }
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/platform/organizations">
+              <SecondaryButton type="button">
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>All Organizations</span>
+              </SecondaryButton>
+            </Link>
+            <PrimaryButton
+              type="button"
+              onClick={() => {
+                setActiveTab("branches");
+                setCreateBranchOpen(true);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Branch</span>
+            </PrimaryButton>
+          </div>
+        }
+      />
+
+      {error && (
+        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
+          {notice}
+        </div>
+      )}
+
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          label="Campus Branches"
+          value={org?.branches.length ?? 0}
+          subtext={`${activeBranchesCount} active · ${suspendedBranchesCount} inactive`}
+          icon={<School className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Registered Students"
+          value={totalStudents}
+          subtext={`${totalTeachers} teacher(s) across branches`}
+          icon={<GraduationCap className="w-4 h-4" />}
+          tone="info"
+        />
+        <KpiCard
+          label="Applicable Term Rate"
+          value={
+            billing?.applicablePricing
+              ? formatMinorCurrency(billing.applicablePricing.unitPriceMinor, "NGN")
+              : "Unconfigured"
+          }
+          subtext={activeAgreement ? "Private Negotiated Rate" : "Standard Platform Rate"}
+          icon={<UserCheck className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Outstanding Balance"
+          value={formatMinorCurrency(totalOutstandingMinor, "NGN")}
+          subtext={`Collected: ${formatMinorCurrency(totalPaymentsMinor, "NGN")}`}
+          icon={<CreditCard className="w-4 h-4" />}
+          tone={totalOutstandingMinor > 0 ? "warning" : "success"}
+        />
+      </section>
+
+      {/* Required 7 Sections */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
+        {(
+          [
+            { id: "overview", label: "Overview" },
+            { id: "branches", label: `Branches (${org?.branches.length ?? 0})` },
+            { id: "people", label: `People & Access (${directoryAccounts.length})` },
+            { id: "billing", label: `Billing (${billing?.periods.length ?? 0})` },
+            { id: "domains", label: `Domains (${domains.length})` },
+            { id: "settings", label: "Settings" },
+            { id: "activity", label: `Branch Activity (${branchActivities.length})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3.5 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold transition-colors ${
+              activeTab === tab.id
+                ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
+                : "bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="p-6 text-xs text-[var(--text-muted)]">Loading organization workspace...</div>
+      ) : !org ? (
+        <EmptyState
+          icon={<Building2 className="w-5 h-5" />}
+          title="Organization not found"
+          description="Return to the Organizations directory and choose a valid tenant."
+        />
+      ) : (
+        <>
+          {/* 1. OVERVIEW */}
+          {activeTab === "overview" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <SectionCard
+                  title="Organization Summary & Owner"
+                  description={`Registered on ${org.createdAt.slice(0, 10)} · Slug: ${org.slug}`}
+                  className="lg:col-span-6"
+                >
+                  <div className="space-y-3 text-xs">
+                    <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle)]">
+                      <span className="text-[var(--text-muted)]">Lifecycle Status</span>
+                      <StatusBadge status={org.status} dot>
+                        {org.status}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle)]">
+                      <span className="text-[var(--text-muted)]">Organization Owners / Admins</span>
+                      <span className="font-semibold">
+                        {org.userAccounts.map((u) => `${u.fullName} (@${u.username})`).join(", ") ||
+                          "None"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle)]">
+                      <span className="text-[var(--text-muted)]">Total Staff &amp; Portal Accounts</span>
+                      <span className="font-mono-tabular font-semibold">
+                        {directoryAccounts.length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5">
+                      <span className="text-[var(--text-muted)]">Active Branches / Total</span>
+                      <span className="font-mono-tabular font-semibold">
+                        {activeBranchesCount} / {org.branches.length}
+                      </span>
+                    </div>
+                  </div>
+                </SectionCard>
+
+                <SectionCard
+                  title="Recent Branch Activity"
+                  description="Latest actions recorded across this organization's branches."
+                  className="lg:col-span-6"
+                  noPadding
+                  actions={
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setActiveTab("activity")}
+                      className="py-1 px-2.5 text-xs"
+                    >
+                      <span>View All</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </SecondaryButton>
+                  }
+                >
+                  {branchActivities.length === 0 ? (
+                    <div className="p-5 text-xs text-[var(--text-muted)]">
+                      No branch activity recorded yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border-subtle)]">
+                      {branchActivities.slice(0, 5).map((ev) => (
+                        <div key={ev.id} className="px-5 py-3 text-xs space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">{ev.branchName}</span>
+                            <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                              {new Date(ev.occurredAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="text-[var(--text-muted)]">{ev.context}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </SectionCard>
+              </div>
+
+              <SectionCard
+                title={`Branch Summary (${org.branches.length})`}
+                description="Select any branch to open its dedicated 10-section Branch Detail workspace."
+                noPadding
+                actions={
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => setActiveTab("branches")}
+                    className="py-1 px-2.5 text-xs"
+                  >
+                    Manage Branches
+                  </SecondaryButton>
+                }
+              >
+                {org.branches.length === 0 ? (
+                  <EmptyState
+                    icon={<School className="w-5 h-5" />}
+                    title="No branches yet"
+                    description="Create a branch inside this organization or let the Organization Owner configure campuses."
+                  />
+                ) : (
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">Branch</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Teachers</th>
+                        <th className="px-4 py-3 text-right">Students</th>
+                        <th className="px-5 py-3 text-right">Workspace</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {org.branches.slice(0, 6).map((b) => (
+                        <tr key={b.id} className="hover:bg-[var(--bg-surface-container)]/40">
+                          <td className="px-5 py-3">
+                            <Link
+                              href={`/platform/organizations/${org.slug}/branches/${b.slug}`}
+                              className="font-semibold hover:underline"
+                            >
+                              {b.name}
+                            </Link>
+                            <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                              {b.code} · {b.slug}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={b.status} dot>
+                              {b.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono-tabular">
+                            {b._count.teacherProfiles}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono-tabular">
+                            {b._count.students}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <Link href={`/platform/organizations/${org.slug}/branches/${b.slug}`}>
+                              <SecondaryButton type="button" className="py-1 px-2.5 text-[11px]">
+                                <span>View Branch</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </SecondaryButton>
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </SectionCard>
+            </div>
+          )}
+
+          {/* 2. BRANCHES */}
+          {activeTab === "branches" && (
+            <SectionCard
+              title={`Campus Branches (${org.branches.length})`}
+              description="Create branches within this organization, toggle branch lifecycle status, or open the dedicated Branch Detail workspace."
+              noPadding
+              actions={
+                <PrimaryButton
+                  type="button"
+                  onClick={() => setCreateBranchOpen(true)}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Branch</span>
+                </PrimaryButton>
+              }
+            >
+              {org.branches.length === 0 ? (
+                <EmptyState
+                  icon={<School className="w-5 h-5" />}
+                  title="No branches provisioned yet"
+                  description="Click Create Branch above to add a campus under this organization."
+                />
+              ) : (
+                <>
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">Branch</th>
+                        <th className="px-4 py-3 hidden md:table-cell">Location</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right hidden sm:table-cell">Teachers</th>
+                        <th className="px-4 py-3 text-right">Students</th>
+                        <th className="px-4 py-3 text-right hidden lg:table-cell">Staff Accounts</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {branchesPagination.paginatedItems.map((branch) => (
+                        <tr key={branch.id} className="hover:bg-[var(--bg-surface-container)]/40">
+                          <td className="px-5 py-3.5">
+                            <Link
+                              href={`/platform/organizations/${org.slug}/branches/${branch.slug}`}
+                              className="font-semibold hover:underline"
+                            >
+                              {branch.name}
+                            </Link>
+                            <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                              {branch.code} · {branch.slug}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-[var(--text-muted)] hidden md:table-cell">
+                            {branch.address ?? "—"}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={branch.status} dot>
+                              {branch.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono-tabular hidden sm:table-cell">
+                            {branch._count.teacherProfiles}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono-tabular">
+                            {branch._count.students}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono-tabular hidden lg:table-cell">
+                            {branch._count.userAccounts}
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  setConfirmBranchTarget({
+                                    id: branch.id,
+                                    name: branch.name,
+                                    status: branch.status,
+                                  })
+                                }
+                                className="py-1 px-2.5 text-[11px]"
+                              >
+                                {branch.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                              </SecondaryButton>
+                              <Link
+                                href={`/platform/organizations/${org.slug}/branches/${branch.slug}`}
+                              >
+                                <PrimaryButton type="button" className="py-1 px-2.5 text-[11px]">
+                                  <span>View Branch</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </PrimaryButton>
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <TablePagination
+                    page={branchesPagination.page}
+                    pageSize={branchesPagination.pageSize}
+                    totalItems={branchesPagination.totalItems}
+                    totalPages={branchesPagination.totalPages}
+                    startItem={branchesPagination.startItem}
+                    endItem={branchesPagination.endItem}
+                    onPageChange={branchesPagination.setPage}
+                    onPageSizeChange={branchesPagination.setPageSize}
+                  />
+                </>
+              )}
+            </SectionCard>
+          )}
+
+          {/* 3. PEOPLE & ACCESS */}
+          {activeTab === "people" && (
+            <div className="space-y-6">
+              <SectionCard
+                title={`Organization Owners & Admins (${org.userAccounts.length})`}
+                description="Organization-level accounts authorized for branch provisioning and consolidated billing."
+                noPadding
+                actions={
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => setAddOrgAdminOpen(true)}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Org Admin</span>
+                  </PrimaryButton>
+                }
+              >
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-2.5">Name / Username</th>
+                      <th className="px-4 py-2.5 hidden sm:table-cell">Contact</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-5 py-2.5 text-right">Access Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {org.userAccounts.map((u) => (
+                      <tr key={u.id}>
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-sm">{u.fullName}</p>
+                          <p className="font-mono-tabular text-[var(--text-muted)]">@{u.username}</p>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--text-muted)] hidden sm:table-cell">
+                          {u.email ?? "No email"}
+                          {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={u.mustChangePassword ? "PENDING" : u.status} dot>
+                            {u.mustChangePassword ? `${u.status} · TEMP PWD` : u.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <SecondaryButton
+                              type="button"
+                              onClick={() =>
+                                void handleToggleAccountStatus(u.id, u.fullName, u.status)
+                              }
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              {u.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                            </SecondaryButton>
+                            <SecondaryButton
+                              type="button"
+                              onClick={() =>
+                                setResetTarget({
+                                  id: u.id,
+                                  fullName: u.fullName,
+                                  username: u.username,
+                                })
+                              }
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Reset Pwd</span>
+                            </SecondaryButton>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </SectionCard>
+
+              <SectionCard
+                title={`Full Organization People Directory (${filteredDirectory.length})`}
+                description="All scoped accounts across Organization Admins, Branch Heads, Teachers, and Student Portal users."
+                noPadding
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={dirTierFilter}
+                      onChange={(e) => setDirTierFilter(e.target.value as AccountTierFilter)}
+                      className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                    >
+                      <option value="ALL">All Tiers</option>
+                      <option value="ORGANIZATION">Organization Admins</option>
+                      <option value="BRANCH_ADMIN">Branch Heads &amp; Staff</option>
+                      <option value="TEACHER">Teachers</option>
+                      <option value="STUDENT">Student Portal Accounts</option>
+                    </select>
+                    <select
+                      value={dirBranchFilter}
+                      onChange={(e) => setDirBranchFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                    >
+                      <option value="ALL">All Branches</option>
+                      {org.branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={dirSearch}
+                        onChange={(e) => setDirSearch(e.target.value)}
+                        placeholder="Search name or @username..."
+                        className="pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs w-48"
+                      />
+                    </div>
+                  </div>
+                }
+              >
+                {filteredDirectory.length === 0 ? (
+                  <EmptyState
+                    icon={<ShieldCheck className="w-5 h-5" />}
+                    title="No matching accounts"
+                    description="Adjust your tier, branch, or search filter."
+                  />
+                ) : (
+                  <>
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-5 py-3">Account</th>
+                          <th className="px-4 py-3 hidden sm:table-cell">Tier / Role</th>
+                          <th className="px-4 py-3 hidden md:table-cell">Branch</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-5 py-3 text-right">Controls</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {directoryPagination.paginatedItems.map((acc) => {
+                          const { label } = classifyAccountTier(acc);
+                          return (
+                            <tr key={acc.id} className="hover:bg-[var(--bg-surface-container)]/40">
+                              <td className="px-5 py-3">
+                                <p className="font-semibold text-sm">{acc.fullName}</p>
+                                <p className="font-mono-tabular text-[var(--text-muted)]">
+                                  @{acc.username}
+                                  {acc.studentPortalAccount
+                                    ? ` · ${acc.studentPortalAccount.student.admissionNumber}`
+                                    : ""}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3 hidden sm:table-cell">
+                                <p className="font-medium">{label}</p>
+                                <p className="text-[11px] text-[var(--text-muted)]">
+                                  {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3 text-[var(--text-muted)] hidden md:table-cell">
+                                {acc.branch ? (
+                                  <Link
+                                    href={`/platform/organizations/${org.slug}/branches/${acc.branch.slug}`}
+                                    className="hover:underline"
+                                  >
+                                    {acc.branch.name}
+                                  </Link>
+                                ) : (
+                                  "Organization Root"
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <StatusBadge
+                                  status={acc.mustChangePassword ? "PENDING" : acc.status}
+                                  dot
+                                >
+                                  {acc.mustChangePassword ? `${acc.status} · TEMP PWD` : acc.status}
+                                </StatusBadge>
+                              </td>
+                              <td className="px-5 py-3 text-right">
+                                <div className="inline-flex gap-1.5">
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      void handleToggleAccountStatus(
+                                        acc.id,
+                                        acc.fullName,
+                                        acc.status,
+                                      )
+                                    }
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    {acc.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                                  </SecondaryButton>
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      setResetTarget({
+                                        id: acc.id,
+                                        fullName: acc.fullName,
+                                        username: acc.username,
+                                      })
+                                    }
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    Reset Pwd
+                                  </SecondaryButton>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <TablePagination
+                      page={directoryPagination.page}
+                      pageSize={directoryPagination.pageSize}
+                      totalItems={directoryPagination.totalItems}
+                      totalPages={directoryPagination.totalPages}
+                      startItem={directoryPagination.startItem}
+                      endItem={directoryPagination.endItem}
+                      onPageChange={directoryPagination.setPage}
+                      onPageSizeChange={directoryPagination.setPageSize}
+                    />
+                  </>
+                )}
+              </SectionCard>
+            </div>
+          )}
+
+          {/* 4. BILLING (Term Billing + Single-Mode Private Rate) */}
+          {activeTab === "billing" && (
+            <div className="space-y-6">
+              {/* Single-mode NGN Private Pricing */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <SectionCard
+                  title="Negotiated Per-Student Rate (₦)"
+                  description="Applies strictly to future term enrollments for this organization."
+                  className="lg:col-span-5"
+                >
+                  <form onSubmit={handleSavePrivateAgreement} className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold">
+                        Custom Per-Student Term Rate (₦)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={agrAmountMajor}
+                        onChange={(e) => setAgrAmountMajor(e.target.value)}
+                        placeholder="Enter custom unit rate"
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold">Internal Notes (Optional)</label>
+                      <input
+                        type="text"
+                        value={agrNotes}
+                        onChange={(e) => setAgrNotes(e.target.value)}
+                        placeholder="Contract approval notes..."
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      />
+                    </div>
+                    <PrimaryButton type="submit" className="w-full">
+                      Save Private Pricing Rate
+                    </PrimaryButton>
+                  </form>
+                </SectionCard>
+
+                <SectionCard
+                  title="Active Organization Pricing"
+                  description="Rate applied automatically as students register for academic terms."
+                  className="lg:col-span-7"
+                  actions={
+                    billing && billing.periods.length > 0 ? (
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => setCreditModalOpen(true)}
+                        className="py-1 px-2.5 text-xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Issue Manual Credit</span>
+                      </SecondaryButton>
+                    ) : undefined
+                  }
+                >
+                  {activeAgreement ? (
+                    <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-sm">Private Organization Rate</span>
+                          <StatusBadge status="ACTIVE">ACTIVE</StatusBadge>
+                        </div>
+                        <p className="text-2xl font-bold font-mono-tabular mt-1">
+                          {formatMinorCurrency(
+                            activeAgreement.customUnitMinor ??
+                              billing?.applicablePricing?.unitPriceMinor ??
+                              0,
+                            "NGN",
+                          )}
+                        </p>
+                        <p className="text-[var(--text-muted)] mt-1">
+                          Set by @{activeAgreement.createdBy.username} on{" "}
+                          {activeAgreement.effectiveFrom.slice(0, 10)}
+                          {activeAgreement.internalNotes
+                            ? ` · ${activeAgreement.internalNotes}`
+                            : ""}
+                        </p>
+                      </div>
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => setEndAgreementId(activeAgreement.id)}
+                      >
+                        End Private Rate
+                      </SecondaryButton>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-sm">Global Standard Rate</span>
+                        <StatusBadge status="ACTIVE">DEFAULT</StatusBadge>
+                      </div>
+                      <p className="text-xl font-bold font-mono-tabular">
+                        {activeStandardRate
+                          ? formatMinorCurrency(activeStandardRate.unitAmountMinor, "NGN")
+                          : "Unconfigured"}
+                      </p>
+                      <p className="text-[var(--text-muted)]">
+                        No private rate override active. Using platform standard per-student term
+                        rate.
+                      </p>
+                    </div>
+                  )}
+                </SectionCard>
+              </div>
+
+              {billing && billing.periods.length === 0 ? (
+                <EmptyState
+                  icon={<CreditCard className="w-5 h-5" />}
+                  title="No billing periods recorded yet"
+                  description="Consolidated term charges appear automatically once branches activate terms with enrolled students."
+                />
+              ) : (
+                billing?.periods.map((period) => (
+                  <SectionCard
+                    key={period.id}
+                    title={period.displayName}
+                    description={`Period Code: ${period.periodCode} · Registered Students: ${period.registeredStudentsCount}`}
+                    actions={<StatusBadge status={period.status}>{period.status}</StatusBadge>}
+                  >
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                          <span className="text-[var(--text-muted)]">Charges</span>
+                          <p className="font-mono-tabular font-bold text-sm mt-1">
+                            {formatMinorCurrency(period.chargesTotalMinor, period.currencyCode)}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                          <span className="text-[var(--text-muted)]">Credits</span>
+                          <p className="font-mono-tabular font-bold text-sm mt-1">
+                            {formatMinorCurrency(period.creditsTotalMinor, period.currencyCode)}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                          <span className="text-[var(--text-muted)]">Payments</span>
+                          <p className="font-mono-tabular font-bold text-sm mt-1">
+                            {formatMinorCurrency(period.paymentsTotalMinor, period.currencyCode)}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                          <span className="text-[var(--text-muted)]">Outstanding</span>
+                          <p className="font-mono-tabular font-bold text-sm mt-1">
+                            {formatMinorCurrency(
+                              period.outstandingBalanceMinor,
+                              period.currencyCode,
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {period.branchBreakdown.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold">Branch Charge Breakdown</p>
+                          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-hidden">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                                <tr>
+                                  <th className="px-4 py-2">Branch / Term</th>
+                                  <th className="px-4 py-2 text-right">Billed Students</th>
+                                  <th className="px-4 py-2 text-right">Active</th>
+                                  <th className="px-4 py-2 text-right">Withdrawn</th>
+                                  <th className="px-4 py-2 text-right">Total Charges</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[var(--border-subtle)]">
+                                {period.branchBreakdown.map((b) => (
+                                  <tr key={`${b.branchId}-${b.academicTermId}`}>
+                                    <td className="px-4 py-2.5">
+                                      <span className="font-semibold">{b.branchName}</span> ·{" "}
+                                      <span className="text-[var(--text-muted)]">
+                                        {b.academicTermName}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                      {b.billedStudentCount}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                      {b.activeEnrollmentCount}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                      {b.withdrawnEnrollmentCount}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                                      {formatMinorCurrency(b.chargesTotalMinor, period.currencyCode)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {period.payments.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold">Payment Verifications</p>
+                          {period.payments.map((pay) => (
+                            <div
+                              key={pay.id}
+                              className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/40 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <span className="font-mono-tabular font-semibold">
+                                  {pay.paymentReference}
+                                </span>{" "}
+                                · {formatMinorCurrency(pay.amountMinor, pay.currencyCode)} ·{" "}
+                                <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
+                                {pay.verifiedEvidenceReference && (
+                                  <span className="ml-2 font-mono-tabular text-[var(--text-muted)]">
+                                    Evidence: {pay.verifiedEvidenceReference}
+                                  </span>
+                                )}
+                              </div>
+                              {pay.status === "PENDING" && (
+                                <div className="flex gap-2">
+                                  <PrimaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmPaymentTarget({
+                                        id: pay.id,
+                                        ref: pay.paymentReference,
+                                        amountMinor: pay.amountMinor,
+                                        currencyCode: pay.currencyCode,
+                                      })
+                                    }
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Confirm Verified</span>
+                                  </PrimaryButton>
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() => void handleFailPayment(pay.id)}
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    <XCircle className="w-3 h-3" />
+                                    <span>Mark Failed</span>
+                                  </SecondaryButton>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {period.credits.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold">Issued Manual Credits</p>
+                          <div className="space-y-1.5 text-xs">
+                            {period.credits.map((c) => (
+                              <div
+                                key={c.id}
+                                className="p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] flex flex-wrap justify-between gap-2"
+                              >
+                                <div>
+                                  <span className="font-semibold">
+                                    {formatMinorCurrency(c.amountMinor, c.currencyCode)}
+                                  </span>
+                                  {c.branch ? ` · ${c.branch.name}` : ""} — {c.reason}
+                                </div>
+                                <span className="text-[var(--text-muted)] font-mono-tabular">
+                                  {c.issuedAt.slice(0, 10)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {period.ledgerEntries.length > 0 && (
+                        <PaginatedLedgerTable entries={period.ledgerEntries} />
+                      )}
+                    </div>
+                  </SectionCard>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* 5. DOMAINS */}
+          {activeTab === "domains" && (
+            <div className="space-y-6">
+              <SectionCard
+                title="Default Platform Subdomain"
+                description="Automatically routed organization portal hostname."
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <p className="font-mono-tabular text-sm font-semibold">{defaultSubdomain}</p>
+                    <p className="text-[var(--text-muted)] mt-0.5">
+                      Resolves automatically to {org.name} when organization status is ACTIVE or
+                      SETUP.
+                    </p>
+                  </div>
+                  <StatusBadge status={org.status} dot>
+                    {org.status === "ACTIVE" || org.status === "SETUP" ? "ROUTING ACTIVE" : "LOCKED"}
+                  </StatusBadge>
+                </div>
+              </SectionCard>
+
+              {dnsInstructions && (
+                <div className="rounded-[var(--radius-lg)] border border-[var(--status-info)]/40 bg-[var(--status-info-bg)] p-4 text-xs space-y-1.5">
+                  <p className="font-semibold">
+                    DNS Configuration Required for {dnsInstructions.hostname}
+                  </p>
+                  <p>
+                    Add a <strong>TXT</strong> record at{" "}
+                    <code className="font-mono-tabular font-semibold">{dnsInstructions.txtHost}</code>{" "}
+                    with value{" "}
+                    <code className="font-mono-tabular font-semibold">{dnsInstructions.txtValue}</code>
+                    , and point CNAME to{" "}
+                    <code className="font-mono-tabular font-semibold">
+                      {dnsInstructions.cnameTarget}
+                    </code>
+                    . Save this TXT value now — only its SHA-256 hash is persisted on the backend.
+                  </p>
+                </div>
+              )}
+
+              <SectionCard
+                title={`Custom School Domains (${domains.length})`}
+                description="School-owned custom domains and branch portal hosts with explicit DNS verification and SSL tracking."
+                noPadding
+                actions={
+                  allowCustomDomains ? (
+                    <PrimaryButton
+                      type="button"
+                      onClick={() => setAddDomainOpen(true)}
+                      className="py-1.5 px-3 text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Register Custom Domain</span>
+                    </PrimaryButton>
+                  ) : (
+                    <StatusBadge tone="warning">Disabled in Platform Configuration</StatusBadge>
+                  )
+                }
+              >
+                {domains.length === 0 ? (
+                  <EmptyState
+                    icon={<Globe className="w-5 h-5" />}
+                    title="No custom domains registered"
+                    description="Register a school-owned domain (e.g. portal.school.edu.ng) to issue DNS TXT verification instructions."
+                  />
+                ) : (
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">Hostname</th>
+                        <th className="px-4 py-3 hidden sm:table-cell">Target Scope</th>
+                        <th className="px-4 py-3">Verification / Status</th>
+                        <th className="px-4 py-3 hidden md:table-cell">SSL Status</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {domains.map((dom) => (
+                        <tr key={dom.id}>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-tabular font-semibold text-sm">
+                                {dom.hostname}
+                              </span>
+                              {dom.isPrimary && <StatusBadge tone="info">PRIMARY</StatusBadge>}
+                            </div>
+                            <p className="text-[var(--text-muted)] mt-0.5">
+                              {dom.verifiedAt
+                                ? `Verified ${dom.verifiedAt.slice(0, 10)}`
+                                : "Awaiting DNS TXT verification"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5 text-[var(--text-muted)] hidden sm:table-cell">
+                            {dom.branch ? `${dom.branch.name} (${dom.branch.code})` : "Organization-wide"}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={dom.status} dot>
+                              {dom.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-4 py-3.5 hidden md:table-cell">
+                            <StatusBadge status={dom.sslStatus}>{dom.sslStatus}</StatusBadge>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="inline-flex gap-1.5">
+                              {dom.status === "PENDING_VERIFICATION" && (
+                                <PrimaryButton
+                                  type="button"
+                                  onClick={() => setVerifyTarget(dom)}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  Verify Domain
+                                </PrimaryButton>
+                              )}
+                              {dom.verifiedAt && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => void handleToggleDomainActive(dom)}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  {dom.status === "DISABLED" ? "Activate" : "Disable"}
+                                </SecondaryButton>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </SectionCard>
+            </div>
+          )}
+
+          {/* 6. SETTINGS */}
+          {activeTab === "settings" && (
+            <SectionCard
+              title="Organization Settings & Lifecycle Control"
+              description="Manage organization-level identity and lifecycle state. Branch-specific academic rules stay isolated inside each Branch workspace."
+              className="max-w-2xl"
+            >
+              <form onSubmit={handleSaveOrgSettingsForm} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold">Organization Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold">Lifecycle Status</label>
+                  <select
+                    value={editStatus === "SUSPENDED" ? "SUSPENDED" : "ACTIVE"}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as "ACTIVE" | "SUSPENDED")
+                    }
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  >
+                    <option value="ACTIVE">ACTIVE — Live Operational Access</option>
+                    <option value="SUSPENDED">SUSPENDED — Lock Org &amp; Branch Access</option>
+                  </select>
+                  <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 text-xs space-y-1">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      {LIFECYCLE_DESCRIPTIONS[editStatus === "SUSPENDED" ? "SUSPENDED" : "ACTIVE"].title}
+                    </p>
+                    <p className="text-[var(--text-muted)] leading-relaxed">
+                      {LIFECYCLE_DESCRIPTIONS[editStatus === "SUSPENDED" ? "SUSPENDED" : "ACTIVE"].summary}
+                    </p>
+                  </div>
+                </div>
+                <PrimaryButton type="submit" disabled={savingSettings}>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingSettings ? "Saving..." : "Save Organization Settings"}</span>
+                </PrimaryButton>
+              </form>
+            </SectionCard>
+          )}
+
+          {/* 7. BRANCH ACTIVITY */}
+          {activeTab === "activity" && (
+            <SectionCard
+              title={`Branch Activity (${filteredActivities.length})`}
+              description="Live operational events across this organization's branches: branch setup, teacher & student provisioning, academic sessions, and result workflows."
+              noPadding
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={activityBranchFilter}
+                    onChange={(e) => setActivityBranchFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                  >
+                    <option value="ALL">All Branches</option>
+                    {org.branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={activitySearch}
+                      onChange={(e) => setActivitySearch(e.target.value)}
+                      placeholder="Filter activity..."
+                      className="pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs w-48"
+                    />
+                  </div>
+                </div>
+              }
+            >
+              {filteredActivities.length === 0 ? (
+                <EmptyState
+                  icon={<Activity className="w-5 h-5" />}
+                  title="No matching branch activity"
+                  description="Branch creation, status changes, academic sessions, and result publications appear here."
+                />
+              ) : (
+                <>
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">Date &amp; Time</th>
+                        <th className="px-4 py-3">Branch</th>
+                        <th className="px-4 py-3">Action</th>
+                        <th className="px-4 py-3">Context</th>
+                        <th className="px-5 py-3 hidden md:table-cell">Actor</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {activityPagination.paginatedItems.map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="px-5 py-3 font-mono-tabular text-[var(--text-muted)]">
+                            {new Date(ev.occurredAt).toLocaleString()}
+                          </td>
+                          <td className="px-4 py-3 font-semibold">
+                            {ev.branchSlug ? (
+                              <Link
+                                href={`/platform/organizations/${org.slug}/branches/${ev.branchSlug}`}
+                                className="hover:underline"
+                              >
+                                {ev.branchName}
+                              </Link>
+                            ) : (
+                              ev.branchName
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge>{ev.action}</StatusBadge>
+                          </td>
+                          <td className="px-4 py-3">{ev.context}</td>
+                          <td className="px-5 py-3 hidden md:table-cell">
+                            <span className="font-medium">{ev.actorName}</span>
+                            {ev.actorUsername && (
+                              <span className="ml-1 font-mono-tabular text-[var(--text-muted)]">
+                                @{ev.actorUsername}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <TablePagination
+                    page={activityPagination.page}
+                    pageSize={activityPagination.pageSize}
+                    totalItems={activityPagination.totalItems}
+                    totalPages={activityPagination.totalPages}
+                    startItem={activityPagination.startItem}
+                    endItem={activityPagination.endItem}
+                    onPageChange={activityPagination.setPage}
+                    onPageSizeChange={activityPagination.setPageSize}
+                  />
+                </>
+              )}
+            </SectionCard>
+          )}
+        </>
+      )}
+
+      {/* Confirm Lifecycle Suspension / Archival */}
+      <ModalDialog
+        open={confirmSaveSettingsOpen}
+        onClose={() => setConfirmSaveSettingsOpen(false)}
+        title={`Confirm ${editStatus} Transition`}
+        subtitle={org?.name}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            {LIFECYCLE_DESCRIPTIONS[editStatus].summary}
+          </p>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton type="button" onClick={() => setConfirmSaveSettingsOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={savingSettings}
+              onClick={() => void executeSaveOrgSettings()}
+            >
+              Confirm {editStatus}
+            </PrimaryButton>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Create Branch Modal */}
+      <ModalDialog
+        open={createBranchOpen}
+        onClose={() => setCreateBranchOpen(false)}
+        title="Create Branch Within Organization"
+        subtitle={`Creates an independent school campus under ${org?.name ?? "this organization"}.`}
+      >
+        <form onSubmit={handleCreateBranch} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Branch Name</label>
+            <input
+              type="text"
+              required
+              value={branchName}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBranchName(v);
+                if (!branchSlugTouched) setBranchSlug(toSlugSuggestion(v));
+              }}
+              placeholder="Lekki Campus"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Branch Code</label>
+              <input
+                type="text"
+                required
+                value={branchCode}
+                onChange={(e) => setBranchCode(e.target.value.toUpperCase())}
+                placeholder="LEKKI"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Branch Slug</label>
+              <input
+                type="text"
+                required
+                value={branchSlug}
+                onChange={(e) => {
+                  setBranchSlugTouched(true);
+                  setBranchSlug(e.target.value.toLowerCase());
+                }}
+                placeholder="lekki-campus"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Location / Address (Optional)</label>
+              <input
+                type="text"
+                value={branchAddress}
+                onChange={(e) => setBranchAddress(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Phone (Optional)</label>
+              <input
+                type="text"
+                value={branchPhone}
+                onChange={(e) => setBranchPhone(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Result Entry Mode</label>
+              <select
+                value={branchEntryMode}
+                onChange={(e) =>
+                  setBranchEntryMode(e.target.value as "CLASS_TEACHER" | "SUBJECT_TEACHER")
+                }
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+              >
+                <option value="SUBJECT_TEACHER">SUBJECT_TEACHER</option>
+                <option value="CLASS_TEACHER">CLASS_TEACHER</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Approval Mode</label>
+              <select
+                value={branchApprovalMode}
+                onChange={(e) =>
+                  setBranchApprovalMode(e.target.value as "DIRECT_PUBLISH" | "REQUIRES_APPROVAL")
+                }
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+              >
+                <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
+                <option value="DIRECT_PUBLISH">DIRECT_PUBLISH</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateBranchOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Create Branch</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Confirm Branch Suspend/Activate */}
+      <ModalDialog
+        open={Boolean(confirmBranchTarget)}
+        onClose={() => setConfirmBranchTarget(null)}
+        title={
+          confirmBranchTarget?.status === "SUSPENDED"
+            ? "Activate Branch Access"
+            : "Suspend Branch Access"
+        }
+        subtitle={confirmBranchTarget?.name}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            {confirmBranchTarget?.status === "SUSPENDED"
+              ? "Restores ACTIVE access for this campus branch."
+              : "Suspending immediately revokes active branch sessions and blocks branch logins while keeping student and result records intact."}
+          </p>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton type="button" onClick={() => setConfirmBranchTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="button" onClick={() => void handleConfirmToggleBranchStatus()}>
+              Confirm
+            </PrimaryButton>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Register Custom Domain Modal */}
+      <ModalDialog
+        open={addDomainOpen}
+        onClose={() => setAddDomainOpen(false)}
+        title="Register Custom Domain"
+        subtitle="Generates DNS TXT verification instructions without asserting verification until confirmed."
+      >
+        <form onSubmit={handleCreateDomain} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Custom Hostname</label>
+            <input
+              type="text"
+              required
+              value={newHostname}
+              onChange={(e) => setNewHostname(e.target.value)}
+              placeholder="portal.greenfieldschools.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Branch Mapping (Optional)</label>
+            <select
+              value={newDomainBranchId}
+              onChange={(e) => setNewDomainBranchId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Organization-wide portal</option>
+              {org?.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={newDomainPrimary}
+              onChange={(e) => setNewDomainPrimary(e.target.checked)}
+            />
+            <span>Set as primary domain once verified</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAddDomainOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Register Domain</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Verify Domain Modal */}
+      <ModalDialog
+        open={Boolean(verifyTarget)}
+        onClose={() => setVerifyTarget(null)}
+        title="Verify Custom Domain"
+        subtitle={verifyTarget?.hostname}
+      >
+        <form onSubmit={handleVerifyDomain} className="space-y-3 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Checks live DNS TXT records at{" "}
+            <code className="font-mono-tabular">_bolxolve.{verifyTarget?.hostname}</code>, or you
+            may supply the issued verification token.
+          </p>
+          <div className="space-y-1">
+            <label className="font-semibold block">Verification Token (Optional if DNS TXT live)</label>
+            <input
+              type="text"
+              value={verifyTokenInput}
+              onChange={(e) => setVerifyTokenInput(e.target.value)}
+              placeholder="bolxolve-verify-..."
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={verifyAdminApprove}
+              onChange={(e) => setVerifyAdminApprove(e.target.checked)}
+            />
+            <span>Confirm out-of-band administrator verification (audited)</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setVerifyTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Run Verification</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Add Org Admin Modal */}
+      <ModalDialog
+        open={addOrgAdminOpen}
+        onClose={() => setAddOrgAdminOpen(false)}
+        title="Add Organization Administrator"
+        subtitle="Provisions an organization-scoped account with mandatory first-login password change."
+      >
+        <form onSubmit={handleCreateOrgAdmin} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Full Name</label>
+            <input
+              type="text"
+              required
+              value={newAdminName}
+              onChange={(e) => setNewAdminName(e.target.value)}
+              placeholder="e.g. Chinedu Okafor"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Email (Optional)</label>
+              <input
+                type="email"
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Phone (Optional)</label>
+              <input
+                type="text"
+                value={newAdminPhone}
+                onChange={(e) => setNewAdminPhone(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newAdminTempPassword}
+              onChange={(e) => setNewAdminTempPassword(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAddOrgAdminOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Create Org Admin</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Reset Account Password Modal */}
+      <ModalDialog
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null);
+          setResetTempPassword("");
+        }}
+        title="Reset Account Temporary Password"
+        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+      >
+        <form onSubmit={handleResetPassword} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">New Temporary Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={resetTempPassword}
+              onChange={(e) => setResetTempPassword(e.target.value)}
+              placeholder="Enter new temporary password"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Issue Temp Password</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* End Agreement Modal */}
+      <ModalDialog
+        open={Boolean(endAgreementId)}
+        onClose={() => setEndAgreementId(null)}
+        title="End Private Pricing Rate"
+        subtitle="Future enrollments will revert to the global standard platform rate."
+      >
+        <form onSubmit={handleEndAgreement} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Mandatory End Reason</label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={endReason}
+              onChange={(e) => setEndReason(e.target.value)}
+              placeholder="e.g. Annual negotiated rate expired"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEndAgreementId(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Confirm End Rate</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Manual Billing Credit Modal */}
+      <ModalDialog
+        open={creditModalOpen}
+        onClose={() => setCreditModalOpen(false)}
+        title="Issue Manual Billing Credit"
+        subtitle="Creates an audited credit entry without erasing original enrollment charges."
+      >
+        <form onSubmit={handleIssueCredit} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Billing Period</label>
+            <select
+              required
+              value={creditPeriodId}
+              onChange={(e) => setCreditPeriodId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {billing?.periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.displayName} (Outstanding:{" "}
+                  {formatMinorCurrency(p.outstandingBalanceMinor, p.currencyCode)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Affected Branch (Optional)</label>
+            <select
+              value={creditBranchId}
+              onChange={(e) => setCreditBranchId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Organization-wide credit</option>
+              {org?.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Credit Amount (₦)</label>
+            <input
+              type="text"
+              required
+              value={creditAmountMajor}
+              onChange={(e) => setCreditAmountMajor(e.target.value)}
+              placeholder="Enter credit amount"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Mandatory Justification Reason</label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={creditReason}
+              onChange={(e) => setCreditReason(e.target.value)}
+              placeholder="e.g. Verified withdrawal prior to mid-term exams"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreditModalOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Issue Billing Credit</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Confirm Payment Modal */}
+      <ModalDialog
+        open={Boolean(confirmPaymentTarget)}
+        onClose={() => setConfirmPaymentTarget(null)}
+        title="Confirm Verified Payment"
+        subtitle={
+          confirmPaymentTarget
+            ? `${confirmPaymentTarget.ref} · ${formatMinorCurrency(
+                confirmPaymentTarget.amountMinor,
+                confirmPaymentTarget.currencyCode,
+              )}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmPayment} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Verified Settlement Evidence Reference</label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={evidenceRef}
+              onChange={(e) => setEvidenceRef(e.target.value)}
+              placeholder="e.g. BANK-NIBSS-20261213-88412"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setConfirmPaymentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Confirm &amp; Issue Receipt</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+    </AppShell>
+  );
+}

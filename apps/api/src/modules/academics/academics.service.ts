@@ -1,0 +1,331 @@
+import { getPrismaClient } from "@bolxolve/database";
+import {
+  ERROR_CODES,
+  type AssignClassSubjectDto,
+  type AuthAccountDto,
+  type CreateAcademicSessionDto,
+  type CreateAcademicTermDto,
+  type CreateClassArmDto,
+  type CreateSchoolClassDto,
+  type CreateSubjectDto,
+} from "@bolxolve/contracts";
+import { ApiHttpError } from "../../middleware/error-handler.js";
+import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
+import { syncActiveEnrollmentsForTermTx } from "../saas/billing.service.js";
+
+export function parseIsoDateUtc(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00.000Z`);
+}
+
+export async function listSessions(actor: AuthAccountDto, requestedBranchId?: string) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.academicSession.findMany({
+    where: { branchId },
+    include: {
+      terms: { orderBy: { sequenceNumber: "asc" } },
+      _count: { select: { studentEnrollments: true, classSubjects: true } },
+    },
+    orderBy: [{ startDate: "desc" }],
+  });
+}
+
+export async function createSession(actor: AuthAccountDto, input: CreateAcademicSessionDto) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const startDate = parseIsoDateUtc(input.startDate);
+  const endDate = parseIsoDateUtc(input.endDate);
+  if (startDate >= endDate) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Session endDate must be strictly after startDate",
+    );
+  }
+
+  const prisma = getPrismaClient();
+  return prisma.academicSession.create({
+    data: {
+      branchId,
+      name: input.name,
+      code: input.code ?? null,
+      startDate,
+      endDate,
+      status: "DRAFT",
+      createdByAccountId: actor.id,
+    },
+  });
+}
+
+export async function activateSession(
+  actor: AuthAccountDto,
+  sessionId: string,
+  completePreviousActive: boolean,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.academicSession.findFirst({
+      where: { id: sessionId, branchId },
+    });
+    if (!target) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+    }
+    if (target.status === "ARCHIVED") {
+      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Archived session cannot be activated");
+    }
+
+    if (completePreviousActive) {
+      await tx.academicSession.updateMany({
+        where: { branchId, status: "ACTIVE", id: { not: sessionId } },
+        data: { status: "COMPLETED" },
+      });
+    }
+
+    return tx.academicSession.update({
+      where: { id: target.id },
+      data: { status: "ACTIVE" },
+    });
+  });
+}
+
+export async function completeSession(
+  actor: AuthAccountDto,
+  sessionId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.academicSession.findFirst({
+    where: { id: sessionId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  return prisma.academicSession.update({
+    where: { id: existing.id },
+    data: { status: "COMPLETED" },
+  });
+}
+
+export async function listSessionTerms(
+  actor: AuthAccountDto,
+  sessionId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.academicTerm.findMany({
+    where: { branchId, academicSessionId: sessionId },
+    orderBy: { sequenceNumber: "asc" },
+  });
+}
+
+export async function createSessionTerm(
+  actor: AuthAccountDto,
+  sessionId: string,
+  input: CreateAcademicTermDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const startDate = parseIsoDateUtc(input.startDate);
+  const endDate = parseIsoDateUtc(input.endDate);
+  if (startDate >= endDate) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Term endDate must be strictly after startDate",
+    );
+  }
+
+  const prisma = getPrismaClient();
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionId, branchId },
+    select: { id: true },
+  });
+  if (!session) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  return prisma.academicTerm.create({
+    data: {
+      branchId,
+      academicSessionId: session.id,
+      name: input.name,
+      sequenceNumber: input.sequenceNumber,
+      startDate,
+      endDate,
+      isPromotionTerm: input.isPromotionTerm,
+      status: "DRAFT",
+    },
+  });
+}
+
+export async function setTermStatus(
+  actor: AuthAccountDto,
+  termId: string,
+  status: "ACTIVE" | "COMPLETED",
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.academicTerm.findFirst({
+    where: { id: termId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    if (status === "ACTIVE") {
+      await tx.academicTerm.updateMany({
+        where: {
+          branchId,
+          academicSessionId: existing.academicSessionId,
+          status: "ACTIVE",
+          id: { not: existing.id },
+        },
+        data: { status: "COMPLETED" },
+      });
+    }
+
+    const updated = await tx.academicTerm.update({
+      where: { id: existing.id },
+      data: { status },
+    });
+
+    if (status === "ACTIVE") {
+      await syncActiveEnrollmentsForTermTx(tx, updated.id, actor.id);
+    }
+
+    return updated;
+  });
+}
+
+export async function listClasses(actor: AuthAccountDto, requestedBranchId?: string) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.schoolClass.findMany({
+    where: { branchId },
+    include: {
+      arms: { orderBy: [{ displayOrder: "asc" }, { name: "asc" }] },
+    },
+    orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+  });
+}
+
+export async function createClass(actor: AuthAccountDto, input: CreateSchoolClassDto) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  return prisma.schoolClass.create({
+    data: {
+      branchId,
+      name: input.name,
+      code: input.code,
+      displayOrder: input.displayOrder ?? null,
+    },
+    include: { arms: true },
+  });
+}
+
+export async function createClassArm(
+  actor: AuthAccountDto,
+  classId: string,
+  input: CreateClassArmDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const cls = await prisma.schoolClass.findFirst({
+    where: { id: classId, branchId },
+    select: { id: true },
+  });
+  if (!cls) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class not found in branch");
+  }
+
+  return prisma.classArm.create({
+    data: {
+      branchId,
+      schoolClassId: cls.id,
+      name: input.name,
+      code: input.code ?? null,
+      displayOrder: input.displayOrder ?? null,
+    },
+  });
+}
+
+export async function listSubjects(actor: AuthAccountDto, requestedBranchId?: string) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.subject.findMany({
+    where: { branchId },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function createSubject(actor: AuthAccountDto, input: CreateSubjectDto) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  return prisma.subject.create({
+    data: {
+      branchId,
+      name: input.name,
+      code: input.code,
+      description: input.description ?? null,
+    },
+  });
+}
+
+export async function listClassSubjects(
+  actor: AuthAccountDto,
+  filters: { branchId?: string; academicSessionId?: string; schoolClassId?: string },
+) {
+  const branchId = await resolveOperationalBranchId(actor, filters.branchId);
+  const prisma = getPrismaClient();
+
+  return prisma.classSubject.findMany({
+    where: {
+      branchId,
+      ...(filters.academicSessionId ? { academicSessionId: filters.academicSessionId } : {}),
+      ...(filters.schoolClassId ? { schoolClassId: filters.schoolClassId } : {}),
+    },
+    include: {
+      schoolClass: { select: { id: true, name: true, code: true } },
+      subject: { select: { id: true, name: true, code: true } },
+      academicSession: { select: { id: true, name: true, status: true } },
+    },
+    orderBy: [{ displayOrder: "asc" }, { createdAt: "asc" }],
+  });
+}
+
+export async function assignClassSubject(actor: AuthAccountDto, input: AssignClassSubjectDto) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  return prisma.classSubject.create({
+    data: {
+      branchId,
+      schoolClassId: input.schoolClassId,
+      subjectId: input.subjectId,
+      academicSessionId: input.academicSessionId,
+      displayOrder: input.displayOrder ?? null,
+    },
+    include: {
+      schoolClass: { select: { id: true, name: true, code: true } },
+      subject: { select: { id: true, name: true, code: true } },
+      academicSession: { select: { id: true, name: true, status: true } },
+    },
+  });
+}

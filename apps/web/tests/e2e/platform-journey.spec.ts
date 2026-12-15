@@ -1,0 +1,303 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  closeSeedDb,
+  ensurePlatformAdmin,
+  seedAcademicResultsAndPortal,
+} from "./e2e-seed.mjs";
+
+const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? "";
+const apiUrl = process.env.E2E_API_URL ?? "http://127.0.0.1:4010";
+
+async function signInViaUi(page: Page, username: string, password: string) {
+  await page.goto("/login");
+  await page.locator("#username").fill(username);
+  await page.locator("#password").fill(password);
+  await page.getByRole("button", { name: "Sign In" }).click();
+}
+
+async function signOutViaUi(page: Page) {
+  await page.getByRole("button", { name: "Sign Out" }).first().click();
+  await expect(page).toHaveURL(/\/login/);
+}
+
+test.afterAll(async () => {
+  await closeSeedDb();
+});
+
+test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ page }) => {
+  test.skip(!databaseUrl, "TEST_DATABASE_URL or DATABASE_URL is required");
+
+  const pageErrors: string[] = [];
+  const serverErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("response", (res) => {
+    if (res.status() >= 500) {
+      serverErrors.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  const admin = await ensurePlatformAdmin(databaseUrl);
+
+  // 1. Dual-Theme Parity Check on /login (Soft Ivory #FAF8F3 <-> Midnight #08090B)
+  await page.goto("/login");
+  const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(lightBg).toBe("rgb(250, 248, 243)");
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(darkBg).toBe("rgb(8, 9, 11)");
+  const storedTheme = await page.evaluate(() => window.localStorage.getItem("bolxolve_theme"));
+  expect(storedTheme).toBe("dark");
+
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+
+  // 2. Platform Operations UI: Overview -> Billing & Revenue (set rate) -> Organizations 4-Stage Guided Onboarding
+  await signInViaUi(page, admin.username, admin.password);
+  await expect(page).toHaveURL(/\/platform$/);
+  await expect(page.getByRole("heading", { name: "Platform Overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Platform Configuration" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Security & Audit" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Platform Administrators" }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Billing & Revenue" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/billing/);
+  await page.getByPlaceholder("Enter unit amount").fill("500");
+  await page
+    .getByPlaceholder("Pricing effective notice or justification")
+    .fill("E2E Standard Term Rate");
+  await page.getByRole("button", { name: "Publish Standard Rate" }).click();
+  await expect(page.getByText(/₦500\.00/).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Organizations" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/organizations/);
+  const orgName = `E2E Zenith Academy ${admin.suffix}`;
+  const orgSlug = `zenith-${admin.suffix}`;
+  const ownerTempPass = "OwnerTemp#2026";
+  await page.getByRole("button", { name: "Create Organization" }).click();
+  await page.getByPlaceholder("Greenfield Schools Group", { exact: true }).fill(orgName);
+  await page.getByPlaceholder("greenfield", { exact: true }).fill(orgSlug);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByPlaceholder("Owner Full Name").fill(`Amaka Nwosu ${admin.suffix}`);
+  await page.getByPlaceholder("Temporary Password (min 8 chars)").fill(ownerTempPass);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Confirm & Create Organization" }).click();
+
+  const noticeBanner = page.getByText(/Created .* with owner username @/).first();
+  await expect(noticeBanner).toBeVisible();
+  const noticeText = await noticeBanner.innerText();
+  const usernameMatch = noticeText.match(/@([a-z0-9._-]+)/i);
+  if (!usernameMatch?.[1]) {
+    throw new Error(`Expected owner username in notice text: ${noticeText}`);
+  }
+  const ownerUsername = usernameMatch[1];
+
+  await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
+  await expect(page.getByLabel("Rows per page").first()).toBeVisible();
+
+  await signOutViaUi(page);
+
+  // 3. Organization Owner forced password rotation -> /org Branch Provisioning
+  const ownerNewPass = "OwnerStrong#2026";
+  await signInViaUi(page, ownerUsername, ownerTempPass);
+  await expect(page).toHaveURL(/\/change-password/);
+  await page.locator("#currentPassword").fill(ownerTempPass);
+  await page.locator("#newPassword").fill(ownerNewPass);
+  await page.locator("#confirmPassword").fill(ownerNewPass);
+  await page.getByRole("button", { name: "Save Password & Continue" }).click();
+  await expect(page).toHaveURL(/\/org/);
+
+  await page.getByRole("button", { name: "Create Branch" }).first().click();
+  await page.getByPlaceholder("Lekki Campus", { exact: true }).fill("Ikeja Campus");
+  await page.getByPlaceholder("LEKKI", { exact: true }).fill("IKEJA");
+  await page.getByPlaceholder("lekki-campus", { exact: true }).fill("ikeja-campus");
+  await page.getByRole("button", { name: "Provision Branch" }).click();
+  await expect(page.getByText("Ikeja Campus").first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^Branches \(/i }).click();
+  await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
+  await expect(page.getByLabel("Rows per page").first()).toBeVisible();
+
+  await signOutViaUi(page);
+
+  // 4. Populate academic structure, teacher, student (triggers live term billing), v2 results & published report card
+  const seeded = await seedAcademicResultsAndPortal({
+    apiUrl,
+    orgOwnerUsername: ownerUsername,
+    orgOwnerPassword: ownerNewPass,
+    suffix: admin.suffix,
+  });
+
+  // 5. Verify all Branch Admin routes render populated data cleanly
+  await signInViaUi(page, seeded.branchHead.username, seeded.branchHead.password);
+  await expect(page).toHaveURL(/\/branch/);
+  for (const route of [
+    "/branch/academics",
+    "/branch/students",
+    "/branch/teachers",
+    "/branch/assessments",
+    "/branch/results",
+    "/branch/annual",
+    "/branch/reports",
+  ]) {
+    await page.goto(route);
+    await expect(page.locator("main")).toBeVisible();
+  }
+  await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
+  await expect(page.getByLabel("Rows per page").first()).toBeVisible();
+
+  await signOutViaUi(page);
+
+  // 6. Verify Teacher workspace & promotion routes
+  await signInViaUi(page, seeded.teacher.username, seeded.teacher.password);
+  await expect(page).toHaveURL(/\/teacher/);
+  await expect(page.getByText(/Mathematics/i).first()).toBeVisible();
+  await page.goto("/teacher/promotions");
+  await expect(page.locator("main")).toBeVisible();
+
+  await signOutViaUi(page);
+
+  // 7. Verify Student Portal: published 86.00% result, zero class rank/position (SO-04), signed PDF download
+  await signInViaUi(page, seeded.student.username, seeded.student.password);
+  await expect(page).toHaveURL(/\/student/);
+  await expect(page.getByText(seeded.studentName).first()).toBeVisible();
+  await page.getByRole("button", { name: "My Results" }).click();
+  await expect(page.getByText(/86(\.00)?/).first()).toBeVisible();
+  const portalBodyText = await page.locator("main").innerText();
+  expect(portalBodyText).not.toMatch(/Class Rank|Class Position/i);
+
+  await signOutViaUi(page);
+
+  // 8. Org Owner Consolidated Billing UI -> Issue Invoice -> Initiate Manual Bank Transfer
+  await signInViaUi(page, ownerUsername, ownerNewPass);
+  await expect(page).toHaveURL(/\/org/);
+  await page.getByRole("button", { name: /Billing & Statements/i }).first().click();
+  await expect(page.getByText(/Ikeja Campus/).first()).toBeVisible();
+  await expect(page.getByText(/₦500\.00/).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Issue Invoice Snapshot" }).click();
+  await expect(page.getByText(/Issued INVOICE/i).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Initiate Payment" }).click();
+  await page.getByPlaceholder("Enter payment amount").fill("500");
+  await page.getByRole("button", { name: "Create Payment Reference" }).click();
+  await expect(page.getByText(/PENDING/i).first()).toBeVisible();
+  await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
+  await expect(page.getByLabel("Rows per page").first()).toBeVisible();
+
+  await signOutViaUi(page);
+
+  // 9. Platform Organization Details Billing Settlement -> Confirm Verified + Issue Manual Credit
+  await signInViaUi(page, admin.username, admin.password);
+  await expect(page).toHaveURL(/\/platform$/);
+  await page.getByRole("link", { name: "Billing & Revenue" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/billing/);
+  await page
+    .locator("tr", { hasText: orgName })
+    .getByRole("button", { name: "Manage Billing" })
+    .click();
+  await expect(page).toHaveURL(/\/platform\/organizations\/zenith-[^/?]+\?tab=billing/);
+
+  await page.getByRole("button", { name: "Confirm Verified" }).first().click();
+  await page.getByPlaceholder("e.g. BANK-NIBSS-20261213-88412").fill(`BANK-E2E-${admin.suffix}`);
+  await page.getByRole("button", { name: "Confirm & Issue Receipt" }).click();
+  await expect(page.getByText(/PAID/i).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Issue Manual Credit" }).click();
+  await page.getByPlaceholder("Enter credit amount").fill("100");
+  await page
+    .getByPlaceholder("e.g. Verified withdrawal prior to mid-term exams")
+    .fill("E2E Verified Credit Adjustment");
+  await page.getByRole("button", { name: "Issue Billing Credit" }).click();
+  await expect(page.getByText(/₦100\.00/).first()).toBeVisible();
+
+  // 10. Verify 7 Org Sections, Nested 10-Section Branch Detail, Global Search & Platform Control Sections
+  await page.getByRole("button", { name: /People & Access/i }).click();
+  await expect(page.getByText(seeded.studentName).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /Billing \(/i }).click();
+  await expect(page.getByLabel("Agreement Mode")).toHaveCount(0);
+  await page.getByPlaceholder("Enter custom unit rate").fill("450");
+  await page.getByRole("button", { name: "Save Private Pricing Rate" }).click();
+  await expect(page.getByText(/₦450\.00/).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^Domains \(/i }).click();
+  await expect(page.getByText(`${orgSlug}.bolxolve.com`).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^Branch Activity \(/i }).click();
+  await expect(page.getByText(/First Term/i).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^Branches \(/i }).click();
+  await page.getByRole("button", { name: "View Branch" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/organizations\/zenith-[^/]+\/branches\/ikeja-campus/);
+  await expect(page.getByRole("button", { name: /^Classes \(/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Classes & Subjects/i })).toHaveCount(0);
+
+  // Create Class via Branch Detail UI
+  await page.getByRole("button", { name: /^Classes \(/i }).click();
+  await page.getByRole("button", { name: "Create Class" }).click();
+  await page.getByPlaceholder("e.g. JSS 2").fill("SS 1");
+  await page.getByPlaceholder("e.g. JSS2").fill("SS1");
+  await page.locator("form").getByRole("button", { name: "Create Class" }).click();
+  await expect(page.getByText("SS 1").first()).toBeVisible();
+
+  // Create Branch Administrator via Branch Detail UI
+  await page.getByRole("button", { name: /^Branch Administrators \(/i }).click();
+  await page.getByRole("button", { name: "Create Administrator" }).click();
+  await page.getByPlaceholder("Principal Full Name").fill(`E2E Branch Admin ${admin.suffix}`);
+  await page
+    .getByPlaceholder("Temporary Password (min 8 chars)")
+    .fill("BranchAdmin#2026");
+  await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
+  await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
+
+  // Create Teacher via Branch Detail UI
+  await page.getByRole("button", { name: /^Teachers \(/i }).click();
+  await page.getByRole("button", { name: "Create Teacher" }).click();
+  await page.getByPlaceholder("Teacher Full Name").fill(`E2E Extra Teacher ${admin.suffix}`);
+  await page.getByPlaceholder("Teacher Temporary Password").fill("ExtraTeacher#2026");
+  await page.locator("form").getByRole("button", { name: "Create Teacher" }).click();
+  await expect(page.getByText(`E2E Extra Teacher ${admin.suffix}`).first()).toBeVisible();
+
+  // Register Student via Branch Detail UI
+  await page.getByRole("button", { name: /^Students \(/i }).click();
+  await expect(page.getByText(/Zainab/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Register Student" }).click();
+  await page.getByPlaceholder("ADM-2026-001").fill(`ADM-E2E-${admin.suffix.slice(0, 4)}`);
+  await page.getByPlaceholder("First Name").fill("Ngozi");
+  await page.getByPlaceholder("Last Name").fill("Eze");
+  await page.locator("form").getByRole("button", { name: "Register Student" }).click();
+  await expect(page.getByText(/Eze, Ngozi/i).first()).toBeVisible();
+
+  await expect(page.getByRole("button", { name: "Result Management Overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Result Management Overview" }).click();
+  await expect(
+    page.getByText(/Individual student scores are kept private to authorized branch educators/i),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Platform Configuration" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/config/);
+  await expect(page.getByRole("heading", { name: "Platform Configuration" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Security & Audit" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/audit/);
+  await expect(
+    page
+      .locator("tbody")
+      .getByText(/ORG_CREATED|PRICING_AGREEMENT_SET|PAYMENT_CONFIRMED|CREDIT_ISSUED/i)
+      .first(),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Platform Administrators" }).first().click();
+  await expect(page).toHaveURL(/\/platform\/admins/);
+  await expect(page.getByText(admin.username).first()).toBeVisible();
+
+  const globalSearch = page.getByLabel("Global platform search");
+  await globalSearch.fill("Zainab");
+  await expect(page.getByText(/Ikeja Campus/i).first()).toBeVisible();
+
+  expect(pageErrors).toEqual([]);
+  expect(serverErrors).toEqual([]);
+});

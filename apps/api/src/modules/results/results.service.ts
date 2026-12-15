@@ -1,0 +1,1125 @@
+import { getPrismaClient, type Prisma } from "@bolxolve/database";
+import {
+  ERROR_CODES,
+  type AuthAccountDto,
+  type InitializeResultSheetDto,
+  type SaveResultScoresDto,
+} from "@bolxolve/contracts";
+import {
+  CALCULATION_POLICY_VERSION,
+  evaluateGradingScale,
+  roundHalfUp2dp,
+  type GradingBandInput,
+} from "@bolxolve/utils";
+import { ApiHttpError } from "../../middleware/error-handler.js";
+import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
+
+const EDITABLE_SHEET_STATUSES = new Set([
+  "DRAFT",
+  "RETURNED_FOR_CORRECTION",
+  "REOPENED",
+]);
+
+function armFilterCompatible(
+  sheetArmId: string | null,
+  assignmentArmId: string | null,
+): boolean {
+  if (sheetArmId === null) {
+    return assignmentArmId === null;
+  }
+  return assignmentArmId === null || assignmentArmId === sheetArmId;
+}
+
+async function resolveSheetEditingAssignment(
+  actor: AuthAccountDto,
+  tx: Prisma.TransactionClient,
+  sheet: {
+    id: string;
+    branchId: string;
+    classArmId: string | null;
+    resultEntryModeSnapshot: "CLASS_TEACHER" | "SUBJECT_TEACHER";
+    classSubject: { schoolClassId: string; academicSessionId: string };
+    academicTerm: { startDate: Date; endDate: Date };
+    classSubjectId: string;
+  },
+) {
+  const profile = await tx.teacherProfile.findFirst({
+    where: { branchId: sheet.branchId, accountId: actor.id },
+    select: { id: true },
+  });
+  if (!profile) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only teachers with a branch profile can modify or submit this result sheet",
+    );
+  }
+
+  const termStart = sheet.academicTerm.startDate;
+  const termEnd = sheet.academicTerm.endDate;
+
+  if (sheet.resultEntryModeSnapshot === "CLASS_TEACHER") {
+    const ctas = await tx.classTeacherAssignment.findMany({
+      where: {
+        branchId: sheet.branchId,
+        teacherProfileId: profile.id,
+        schoolClassId: sheet.classSubject.schoolClassId,
+        academicSessionId: sheet.classSubject.academicSessionId,
+        status: "ACTIVE",
+        effectiveFrom: { lte: termEnd },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: termStart } }],
+      },
+    });
+    const match = ctas.find((c) => armFilterCompatible(sheet.classArmId, c.classArmId));
+    if (!match) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Active Class Teacher assignment is required for CLASS_TEACHER mode result entry",
+      );
+    }
+    return {
+      assignmentType: "CLASS_TEACHER" as const,
+      classTeacherAssignmentId: match.id,
+      teachingAssignmentId: null,
+    };
+  }
+
+  const tas = await tx.teachingAssignment.findMany({
+    where: {
+      branchId: sheet.branchId,
+      teacherProfileId: profile.id,
+      classSubjectId: sheet.classSubjectId,
+      status: "ACTIVE",
+      effectiveFrom: { lte: termEnd },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: termStart } }],
+    },
+  });
+  const match = tas.find((t) => armFilterCompatible(sheet.classArmId, t.classArmId));
+  if (!match) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Active Subject Teaching assignment is required in SUBJECT_TEACHER mode (Class Teacher status alone cannot bypass)",
+    );
+  }
+  return {
+    assignmentType: "SUBJECT_TEACHER" as const,
+    classTeacherAssignmentId: null,
+    teachingAssignmentId: match.id,
+  };
+}
+
+async function isAccountClassTeacherForSheet(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  sheet: {
+    branchId: string;
+    classArmId: string | null;
+    classSubject: { schoolClassId: string; academicSessionId: string };
+    academicTerm: { startDate: Date; endDate: Date };
+  },
+): Promise<boolean> {
+  const profile = await tx.teacherProfile.findFirst({
+    where: { branchId: sheet.branchId, accountId },
+    select: { id: true },
+  });
+  if (!profile) return false;
+
+  const ctas = await tx.classTeacherAssignment.findMany({
+    where: {
+      branchId: sheet.branchId,
+      teacherProfileId: profile.id,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      academicSessionId: sheet.classSubject.academicSessionId,
+      status: "ACTIVE",
+      effectiveFrom: { lte: sheet.academicTerm.endDate },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: sheet.academicTerm.startDate } }],
+    },
+  });
+  return ctas.some((c) => armFilterCompatible(sheet.classArmId, c.classArmId));
+}
+
+export async function publishSheetVersionAtomic(
+  tx: Prisma.TransactionClient,
+  sheetId: string,
+  publisherAccountId: string,
+  actionLabel = "PUBLISHED",
+) {
+  const fullSheet = await tx.resultSheet.findUniqueOrThrow({
+    where: { id: sheetId },
+    include: {
+      classSubject: {
+        include: {
+          schoolClass: { select: { id: true, name: true, code: true } },
+          subject: { select: { id: true, name: true, code: true } },
+        },
+      },
+      academicTerm: { select: { id: true, name: true, sequenceNumber: true, academicSessionId: true } },
+      classArm: { select: { id: true, name: true } },
+      assessmentStructure: {
+        include: {
+          components: { orderBy: { displayOrder: "asc" } },
+          gradingScale: { include: { bands: { orderBy: { displayOrder: "asc" } } } },
+        },
+      },
+      studentSubjectResults: {
+        include: {
+          studentEnrollment: {
+            include: {
+              student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
+            },
+          },
+          assessmentScores: {
+            include: { assessmentComponent: { select: { id: true, code: true, maxScore: true } } },
+          },
+        },
+      },
+    },
+  });
+
+  const nextVersion = fullSheet.currentVersion + 1;
+  const publishedAt = new Date();
+
+  const snapshot = {
+    versionNumber: nextVersion,
+    calculationPolicyVersion: CALCULATION_POLICY_VERSION,
+    publishedAt: publishedAt.toISOString(),
+    resultEntryMode: fullSheet.resultEntryModeSnapshot,
+    approvalMode: fullSheet.approvalModeSnapshot,
+    class: fullSheet.classSubject.schoolClass,
+    classArm: fullSheet.classArm,
+    subject: fullSheet.classSubject.subject,
+    academicTerm: fullSheet.academicTerm,
+    results: fullSheet.studentSubjectResults.map((ssr) => ({
+      studentSubjectResultId: ssr.id,
+      studentEnrollmentId: ssr.studentEnrollmentId,
+      student: ssr.studentEnrollment.student,
+      subjectTermStatus: ssr.subjectTermStatus,
+      totalScore: ssr.totalScore !== null ? Number(ssr.totalScore) : null,
+      percentageUnrounded: ssr.percentage !== null ? Number(ssr.percentage) : null,
+      percentageDisplay: ssr.percentage !== null ? roundHalfUp2dp(Number(ssr.percentage)) : null,
+      gradeLabel: ssr.gradeLabel,
+      gradeRemark: ssr.gradeRemark,
+      teacherRemark: ssr.teacherRemark,
+      scores: ssr.assessmentScores.map((sc) => ({
+        componentId: sc.assessmentComponentId,
+        componentCode: sc.assessmentComponent.code,
+        maxScore: Number(sc.assessmentComponent.maxScore),
+        entryStatus: sc.entryStatus,
+        score: sc.score !== null ? Number(sc.score) : null,
+      })),
+    })),
+  };
+
+  const version = await tx.resultSheetVersion.create({
+    data: {
+      branchId: fullSheet.branchId,
+      resultSheetId: fullSheet.id,
+      versionNumber: nextVersion,
+      publishedSnapshot: snapshot,
+      publishedByAccountId: publisherAccountId,
+      publishedAt,
+    },
+  });
+
+  const updatedSheet = await tx.resultSheet.update({
+    where: { id: fullSheet.id },
+    data: {
+      status: "PUBLISHED",
+      publishedByAccountId: publisherAccountId,
+      publishedAt,
+      currentVersion: nextVersion,
+    },
+  });
+
+  await tx.resultAuditLog.create({
+    data: {
+      branchId: fullSheet.branchId,
+      resultSheetId: fullSheet.id,
+      actorAccountId: publisherAccountId,
+      action: actionLabel,
+      afterData: { versionNumber: nextVersion, publishedVersionId: version.id },
+    },
+  });
+
+  // Mark any existing FINALIZED AnnualResult for enrolled students as NEEDS_RECALCULATION
+  const enrollmentIds = fullSheet.studentSubjectResults.map((s) => s.studentEnrollmentId);
+  if (enrollmentIds.length > 0) {
+    await tx.annualResult.updateMany({
+      where: {
+        branchId: fullSheet.branchId,
+        academicSessionId: fullSheet.academicTerm.academicSessionId,
+        studentEnrollmentId: { in: enrollmentIds },
+        status: "FINALIZED",
+      },
+      data: { status: "NEEDS_RECALCULATION" },
+    });
+  }
+
+  return { sheet: updatedSheet, version };
+}
+
+export async function listResultSheets(
+  actor: AuthAccountDto,
+  filters: { branchId?: string; academicTermId?: string; status?: string },
+) {
+  const branchId = await resolveOperationalBranchId(actor, filters.branchId);
+  const prisma = getPrismaClient();
+
+  return prisma.resultSheet.findMany({
+    where: {
+      branchId,
+      ...(filters.academicTermId ? { academicTermId: filters.academicTermId } : {}),
+      ...(filters.status ? { status: filters.status as never } : {}),
+    },
+    include: {
+      classSubject: {
+        include: {
+          schoolClass: { select: { id: true, name: true, code: true } },
+          subject: { select: { id: true, name: true, code: true } },
+        },
+      },
+      academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+      classArm: { select: { id: true, name: true } },
+      _count: { select: { studentSubjectResults: true, versions: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
+export async function getResultSheetDetail(
+  actor: AuthAccountDto,
+  sheetId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const sheet = await prisma.resultSheet.findFirst({
+    where: { id: sheetId, branchId },
+    include: {
+      classSubject: {
+        include: {
+          schoolClass: { select: { id: true, name: true, code: true } },
+          subject: { select: { id: true, name: true, code: true } },
+        },
+      },
+      academicTerm: true,
+      classArm: true,
+      assessmentStructure: {
+        include: {
+          components: { orderBy: { displayOrder: "asc" } },
+          gradingScale: { include: { bands: { orderBy: { displayOrder: "asc" } } } },
+        },
+      },
+      studentSubjectResults: {
+        include: {
+          studentEnrollment: {
+            include: {
+              student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
+            },
+          },
+          assessmentScores: true,
+        },
+        orderBy: {
+          studentEnrollment: { student: { lastName: "asc" } },
+        },
+      },
+      submissions: { orderBy: { submissionNumber: "desc" } },
+      resultReviews: { orderBy: { reviewedAt: "desc" } },
+      versions: { orderBy: { versionNumber: "desc" } },
+      auditLogs: { orderBy: { createdAt: "desc" }, take: 50 },
+    },
+  });
+
+  if (!sheet) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found in branch");
+  }
+  return sheet;
+}
+
+export async function initializeResultSheet(
+  actor: AuthAccountDto,
+  input: InitializeResultSheetDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  const createdSheetId = await prisma.$transaction(async (tx) => {
+    const settings = await tx.branchSettings.findUnique({
+      where: { branchId },
+    });
+    if (!settings) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "BranchSettings not initialized");
+    }
+
+    const cs = await tx.classSubject.findFirst({
+      where: { id: input.classSubjectId, branchId },
+      select: { id: true, schoolClassId: true, academicSessionId: true },
+    });
+    const term = await tx.academicTerm.findFirst({
+      where: { id: input.academicTermId, branchId },
+      select: { id: true, academicSessionId: true, startDate: true, endDate: true },
+    });
+    if (!cs || !term || cs.academicSessionId !== term.academicSessionId) {
+      throw new ApiHttpError(
+        422,
+        ERROR_CODES.CONSTRAINT_VIOLATION,
+        "ClassSubject and AcademicTerm must belong to the same branch and session",
+      );
+    }
+
+    const sheet = await tx.resultSheet.create({
+      data: {
+        branchId,
+        classSubjectId: cs.id,
+        academicTermId: term.id,
+        classArmId: input.classArmId ?? null,
+        assessmentStructureId: input.assessmentStructureId,
+        resultEntryModeSnapshot: settings.resultEntryMode,
+        approvalModeSnapshot: settings.approvalMode,
+        status: "DRAFT",
+        createdByAccountId: actor.id,
+      },
+    });
+
+    const placements = await tx.studentClassPlacement.findMany({
+      where: {
+        branchId,
+        schoolClassId: cs.schoolClassId,
+        ...(input.classArmId ? { classArmId: input.classArmId } : {}),
+        effectiveFrom: { lte: term.endDate },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: term.startDate } }],
+        studentEnrollment: {
+          academicSessionId: term.academicSessionId,
+          status: "ACTIVE",
+        },
+      },
+      orderBy: { effectiveFrom: "desc" },
+    });
+
+    const seenEnrollments = new Set<string>();
+    for (const placement of placements) {
+      if (seenEnrollments.has(placement.studentEnrollmentId)) continue;
+      seenEnrollments.add(placement.studentEnrollmentId);
+
+      await tx.studentSubjectResult.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          studentEnrollmentId: placement.studentEnrollmentId,
+          studentClassPlacementId: placement.id,
+          subjectTermStatus: "MISSING",
+        },
+      });
+    }
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "SHEET_INITIALIZED",
+        afterData: {
+          rosterCount: seenEnrollments.size,
+          resultEntryMode: settings.resultEntryMode,
+          approvalMode: settings.approvalMode,
+        },
+      },
+    });
+
+    return sheet.id;
+  });
+
+  return getResultSheetDetail(actor, createdSheetId, branchId);
+}
+
+export async function syncResultSheetRoster(
+  actor: AuthAccountDto,
+  sheetId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true } },
+      },
+    });
+    if (!sheet) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
+    }
+    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Cannot synchronize roster when result sheet is locked or published",
+      );
+    }
+
+    const existingRows = await tx.studentSubjectResult.findMany({
+      where: { resultSheetId: sheet.id },
+      select: { studentEnrollmentId: true },
+    });
+    const existingSet = new Set(existingRows.map((r) => r.studentEnrollmentId));
+
+    const placements = await tx.studentClassPlacement.findMany({
+      where: {
+        branchId,
+        schoolClassId: sheet.classSubject.schoolClassId,
+        ...(sheet.classArmId ? { classArmId: sheet.classArmId } : {}),
+        effectiveFrom: { lte: sheet.academicTerm.endDate },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: sheet.academicTerm.startDate } }],
+        studentEnrollment: {
+          academicSessionId: sheet.academicTerm.academicSessionId,
+          status: "ACTIVE",
+        },
+      },
+      orderBy: { effectiveFrom: "desc" },
+    });
+
+    let addedCount = 0;
+    for (const placement of placements) {
+      if (existingSet.has(placement.studentEnrollmentId)) continue;
+      existingSet.add(placement.studentEnrollmentId);
+
+      await tx.studentSubjectResult.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          studentEnrollmentId: placement.studentEnrollmentId,
+          studentClassPlacementId: placement.id,
+          subjectTermStatus: "MISSING",
+        },
+      });
+      addedCount += 1;
+    }
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "ROSTER_SYNCHRONIZED",
+        afterData: { addedCount },
+      },
+    });
+
+    return { addedCount };
+  });
+}
+
+export async function saveResultSheetScores(
+  actor: AuthAccountDto,
+  sheetId: string,
+  input: SaveResultScoresDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true } },
+        assessmentStructure: {
+          include: {
+            components: true,
+            gradingScale: { include: { bands: { orderBy: { displayOrder: "asc" } } } },
+          },
+        },
+      },
+    });
+    if (!sheet) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
+    }
+    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.IMMUTABLE_RECORD,
+        `Scores cannot be modified while sheet status is ${sheet.status}`,
+      );
+    }
+
+    await resolveSheetEditingAssignment(actor, tx, sheet);
+
+    const componentMap = new Map(sheet.assessmentStructure.components.map((c) => [c.id, c]));
+    const touchedSsrIds = new Set<string>();
+
+    for (const entry of input.entries) {
+      const comp = componentMap.get(entry.assessmentComponentId);
+      if (!comp) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Assessment component does not belong to this sheet",
+        );
+      }
+      if (entry.entryStatus === "SCORED" && entry.score !== null) {
+        if (entry.score > Number(comp.maxScore)) {
+          throw new ApiHttpError(
+            422,
+            ERROR_CODES.CONSTRAINT_VIOLATION,
+            `Score ${entry.score} exceeds component maxScore ${Number(comp.maxScore)}`,
+          );
+        }
+      }
+
+      const ssr = await tx.studentSubjectResult.findFirst({
+        where: { id: entry.studentSubjectResultId, resultSheetId: sheet.id, branchId },
+        select: { id: true },
+      });
+      if (!ssr) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Student result row does not belong to this result sheet",
+        );
+      }
+
+      await tx.assessmentScore.upsert({
+        where: {
+          studentSubjectResultId_assessmentComponentId: {
+            studentSubjectResultId: entry.studentSubjectResultId,
+            assessmentComponentId: entry.assessmentComponentId,
+          },
+        },
+        update: {
+          entryStatus: entry.entryStatus,
+          score: entry.score,
+          recordedByAccountId: actor.id,
+        },
+        create: {
+          branchId,
+          studentSubjectResultId: entry.studentSubjectResultId,
+          assessmentComponentId: entry.assessmentComponentId,
+          entryStatus: entry.entryStatus,
+          score: entry.score,
+          recordedByAccountId: actor.id,
+        },
+      });
+
+      if (entry.teacherRemark !== undefined) {
+        await tx.studentSubjectResult.update({
+          where: { id: entry.studentSubjectResultId },
+          data: { teacherRemark: entry.teacherRemark },
+        });
+      }
+
+      touchedSsrIds.add(entry.studentSubjectResultId);
+    }
+
+    const gradingBands: GradingBandInput[] = sheet.assessmentStructure.gradingScale.bands.map(
+      (b) => ({
+        minPercentage: Number(b.minPercentage),
+        maxPercentage: Number(b.maxPercentage),
+        gradeLabel: b.gradeLabel,
+        remark: b.remark,
+      }),
+    );
+
+    const allComponents = sheet.assessmentStructure.components;
+    const now = new Date();
+
+    for (const ssrId of touchedSsrIds) {
+      const scores = await tx.assessmentScore.findMany({
+        where: { studentSubjectResultId: ssrId },
+      });
+      const scoreByCompId = new Map(scores.map((s) => [s.assessmentComponentId, s]));
+
+      let hasMissing = false;
+      let hasAbsent = false;
+      let scoredSum = 0;
+      let scoredMax = 0;
+      let scoredCount = 0;
+      let exemptedCount = 0;
+      let notApplicableCount = 0;
+
+      for (const comp of allComponents) {
+        const sc = scoreByCompId.get(comp.id);
+        if (!sc || sc.entryStatus === "MISSING") {
+          if (comp.isRequired) hasMissing = true;
+          continue;
+        }
+        if (sc.entryStatus === "ABSENT") {
+          hasAbsent = true;
+          continue;
+        }
+        if (sc.entryStatus === "EXEMPTED") {
+          exemptedCount += 1;
+          continue;
+        }
+        if (sc.entryStatus === "NOT_APPLICABLE") {
+          notApplicableCount += 1;
+          continue;
+        }
+        if (sc.entryStatus === "SCORED" && sc.score !== null) {
+          scoredSum += Number(sc.score);
+          scoredMax += Number(comp.maxScore);
+          scoredCount += 1;
+        }
+      }
+
+      if (hasMissing) {
+        await tx.studentSubjectResult.update({
+          where: { id: ssrId },
+          data: {
+            subjectTermStatus: "MISSING",
+            totalScore: null,
+            percentage: null,
+            gradeLabel: null,
+            gradeRemark: null,
+            calculatedAt: now,
+          },
+        });
+      } else if (hasAbsent) {
+        await tx.studentSubjectResult.update({
+          where: { id: ssrId },
+          data: {
+            subjectTermStatus: "ABSENT",
+            totalScore: null,
+            percentage: null,
+            gradeLabel: null,
+            gradeRemark: null,
+            calculatedAt: now,
+          },
+        });
+      } else if (scoredCount === 0) {
+        const terminalStatus =
+          notApplicableCount > 0 && exemptedCount === 0 ? "NOT_APPLICABLE" : "EXEMPTED";
+        await tx.studentSubjectResult.update({
+          where: { id: ssrId },
+          data: {
+            subjectTermStatus: terminalStatus,
+            totalScore: null,
+            percentage: null,
+            gradeLabel: null,
+            gradeRemark: null,
+            calculatedAt: now,
+          },
+        });
+      } else {
+        const pctUnrounded = scoredMax > 0 ? (scoredSum / scoredMax) * 100 : 0;
+        const grade = evaluateGradingScale(pctUnrounded, gradingBands);
+        await tx.studentSubjectResult.update({
+          where: { id: ssrId },
+          data: {
+            subjectTermStatus: "SCORED",
+            totalScore: scoredSum,
+            percentage: pctUnrounded,
+            gradeLabel: grade?.gradeLabel ?? null,
+            gradeRemark: grade?.remark ?? null,
+            calculatedAt: now,
+          },
+        });
+      }
+    }
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: sheet.status === "REOPENED" ? "REOPENED_SCORES_UPDATED" : "SCORES_SAVED",
+        afterData: { updatedRows: [...touchedSsrIds] },
+        reason: input.reason ?? null,
+      },
+    });
+
+    return tx.studentSubjectResult.findMany({
+      where: { id: { in: [...touchedSsrIds] } },
+      include: { assessmentScores: true },
+    });
+  });
+}
+
+export async function submitResultSheet(
+  actor: AuthAccountDto,
+  sheetId: string,
+  submissionNote?: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true } },
+        studentSubjectResults: { select: { id: true, subjectTermStatus: true } },
+        _count: { select: { submissions: true } },
+      },
+    });
+    if (!sheet) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
+    }
+    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
+      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Result sheet is already submitted or published");
+    }
+
+    const unresolvedMissing = sheet.studentSubjectResults.filter(
+      (r) => r.subjectTermStatus === "MISSING",
+    );
+    if (unresolvedMissing.length > 0) {
+      throw new ApiHttpError(
+        422,
+        ERROR_CODES.CONSTRAINT_VIOLATION,
+        `${unresolvedMissing.length} student row(s) are still MISSING; enter scores or set ABSENT/EXEMPTED/NOT_APPLICABLE before submitting.`,
+      );
+    }
+
+    const authority = await resolveSheetEditingAssignment(actor, tx, sheet);
+
+    await tx.assessmentStructure.update({
+      where: { id: sheet.assessmentStructureId },
+      data: { status: "LOCKED" },
+    });
+
+    const submission = await tx.resultSheetSubmission.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        submissionNumber: sheet._count.submissions + 1,
+        submitterAccountId: actor.id,
+        classTeacherAssignmentId: authority.classTeacherAssignmentId,
+        teachingAssignmentId: authority.teachingAssignmentId,
+        status: "SUBMITTED",
+        submissionNote: submissionNote ?? null,
+      },
+    });
+
+    const now = new Date();
+    let nextStatus:
+      | "UNDER_CLASS_TEACHER_REVIEW"
+      | "UNDER_BRANCH_REVIEW"
+      | "PUBLISHED";
+    let selfReviewRouted = false;
+
+    if (sheet.resultEntryModeSnapshot === "CLASS_TEACHER") {
+      nextStatus =
+        sheet.approvalModeSnapshot === "DIRECT_PUBLISH"
+          ? "PUBLISHED"
+          : "UNDER_BRANCH_REVIEW";
+    } else {
+      const submitterIsCt = await isAccountClassTeacherForSheet(tx, actor.id, sheet);
+      if (submitterIsCt) {
+        // Self-review conflict: cannot review own submission -> route to Branch Approval!
+        nextStatus = "UNDER_BRANCH_REVIEW";
+        selfReviewRouted = true;
+      } else {
+        nextStatus = "UNDER_CLASS_TEACHER_REVIEW";
+      }
+    }
+
+    if (nextStatus === "PUBLISHED") {
+      await tx.resultSheetSubmission.update({
+        where: { id: submission.id },
+        data: { status: "ACCEPTED" },
+      });
+      await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: {
+          submittedByAccountId: actor.id,
+          submittedAt: now,
+        },
+      });
+      const published = await publishSheetVersionAtomic(
+        tx,
+        sheet.id,
+        actor.id,
+        "DIRECT_PUBLISHED_ON_SUBMIT",
+      );
+      return { submission, selfReviewRouted, ...published };
+    }
+
+    const updatedSheet = await tx.resultSheet.update({
+      where: { id: sheet.id },
+      data: {
+        status: nextStatus,
+        submittedByAccountId: actor.id,
+        submittedAt: now,
+      },
+    });
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "SUBMITTED",
+        afterData: {
+          submissionId: submission.id,
+          nextStatus,
+          selfReviewRouted,
+        },
+      },
+    });
+
+    return { sheet: updatedSheet, submission, selfReviewRouted };
+  });
+}
+
+export async function reviewAsClassTeacher(
+  actor: AuthAccountDto,
+  sheetId: string,
+  decision: "APPROVED" | "RETURNED_FOR_CORRECTION",
+  reviewNote?: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        submissions: { orderBy: { submissionNumber: "desc" }, take: 1 },
+      },
+    });
+    if (!sheet || sheet.status !== "UNDER_CLASS_TEACHER_REVIEW" || !sheet.submissions[0]) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Result sheet is not awaiting Class Teacher review",
+      );
+    }
+
+    const submission = sheet.submissions[0];
+    const reviewCount = await tx.resultReview.count({
+      where: { submissionId: submission.id, reviewStage: "CLASS_TEACHER_REVIEW" },
+    });
+
+    const review = await tx.resultReview.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        submissionId: submission.id,
+        reviewStage: "CLASS_TEACHER_REVIEW",
+        decision,
+        reviewedByAccountId: actor.id,
+        reviewNote: reviewNote ?? null,
+        reviewSequence: reviewCount + 1,
+      },
+    });
+
+    if (decision === "RETURNED_FOR_CORRECTION") {
+      await tx.resultSheetSubmission.update({
+        where: { id: submission.id },
+        data: { status: "RETURNED_FOR_CORRECTION" },
+      });
+      const updated = await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: { status: "RETURNED_FOR_CORRECTION" },
+      });
+      await tx.resultAuditLog.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          actorAccountId: actor.id,
+          action: "CLASS_TEACHER_RETURNED",
+          reason: reviewNote ?? null,
+        },
+      });
+      return { sheet: updated, review };
+    }
+
+    await tx.resultSheetSubmission.update({
+      where: { id: submission.id },
+      data: { status: "ACCEPTED" },
+    });
+
+    if (sheet.approvalModeSnapshot === "DIRECT_PUBLISH") {
+      const published = await publishSheetVersionAtomic(
+        tx,
+        sheet.id,
+        actor.id,
+        "CLASS_TEACHER_DIRECT_PUBLISHED",
+      );
+      return { review, ...published };
+    }
+
+    const updated = await tx.resultSheet.update({
+      where: { id: sheet.id },
+      data: { status: "UNDER_BRANCH_REVIEW" },
+    });
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "CLASS_TEACHER_APPROVED",
+        reason: reviewNote ?? null,
+      },
+    });
+    return { sheet: updated, review };
+  });
+}
+
+export async function decideAsBranchApprover(
+  actor: AuthAccountDto,
+  sheetId: string,
+  decision: "APPROVED" | "RETURNED_FOR_CORRECTION",
+  publishImmediately: boolean,
+  reviewNote?: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        submissions: { orderBy: { submissionNumber: "desc" }, take: 1 },
+      },
+    });
+    if (!sheet || sheet.status !== "UNDER_BRANCH_REVIEW" || !sheet.submissions[0]) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Result sheet is not awaiting Branch approval",
+      );
+    }
+
+    const submission = sheet.submissions[0];
+    const reviewCount = await tx.resultReview.count({
+      where: { submissionId: submission.id, reviewStage: "BRANCH_APPROVAL" },
+    });
+
+    const review = await tx.resultReview.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        submissionId: submission.id,
+        reviewStage: "BRANCH_APPROVAL",
+        decision,
+        reviewedByAccountId: actor.id,
+        reviewNote: reviewNote ?? null,
+        reviewSequence: reviewCount + 1,
+      },
+    });
+
+    if (decision === "RETURNED_FOR_CORRECTION") {
+      await tx.resultSheetSubmission.update({
+        where: { id: submission.id },
+        data: { status: "RETURNED_FOR_CORRECTION" },
+      });
+      const updated = await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: { status: "RETURNED_FOR_CORRECTION" },
+      });
+      await tx.resultAuditLog.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          actorAccountId: actor.id,
+          action: "BRANCH_RETURNED",
+          reason: reviewNote ?? null,
+        },
+      });
+      return { sheet: updated, review };
+    }
+
+    await tx.resultSheetSubmission.update({
+      where: { id: submission.id },
+      data: { status: "ACCEPTED" },
+    });
+
+    if (publishImmediately && actor.permissions.includes("results.publish")) {
+      const published = await publishSheetVersionAtomic(
+        tx,
+        sheet.id,
+        actor.id,
+        "BRANCH_APPROVED_AND_PUBLISHED",
+      );
+      return { review, ...published };
+    }
+
+    const updated = await tx.resultSheet.update({
+      where: { id: sheet.id },
+      data: { status: "APPROVED" },
+    });
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "BRANCH_APPROVED",
+        reason: reviewNote ?? null,
+      },
+    });
+    return { sheet: updated, review };
+  });
+}
+
+export async function publishApprovedResultSheet(
+  actor: AuthAccountDto,
+  sheetId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      select: { id: true, status: true },
+    });
+    if (!sheet || sheet.status !== "APPROVED") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Only APPROVED result sheets can be explicitly published",
+      );
+    }
+
+    return publishSheetVersionAtomic(tx, sheet.id, actor.id, "PUBLISHED");
+  });
+}
+
+export async function reopenPublishedResultSheet(
+  actor: AuthAccountDto,
+  sheetId: string,
+  reason: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  return prisma.$transaction(async (tx) => {
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+    });
+    if (!sheet || sheet.status !== "PUBLISHED") {
+      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Only PUBLISHED result sheets can be reopened");
+    }
+
+    const updated = await tx.resultSheet.update({
+      where: { id: sheet.id },
+      data: { status: "REOPENED" },
+    });
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "REOPENED",
+        beforeData: { status: sheet.status, currentVersion: sheet.currentVersion },
+        afterData: { status: "REOPENED" },
+        reason,
+      },
+    });
+
+    return { sheet: updated };
+  });
+}

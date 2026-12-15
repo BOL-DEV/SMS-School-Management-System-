@@ -1,0 +1,46 @@
+{
+  "name": "@bolxolve/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stage 8 PostgreSQL and Prisma database foundation (plus Migration 0005 cumulative, annual and notification extensions) for the BOLXOLVE School Management Platform.",
+  "engines": {
+    "node": ">=26.14.0 <27"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:format": "prisma format",
+    "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
+    "db:seed": "tsx prisma/seed/permissions.ts",
+    "db:seed:demo": "tsx prisma/seed/local-demo.ts",
+    "test:db": "node --test tests/*.test.mjs",
+    "verify:static": "node scripts/verify-stage8.mjs",
+    "verify:dr": "node scripts/verify-backup-restore.mjs",
+    "security:audit": "npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "dotenv": "18.0.10",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@bolxolve/config": "*",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1",
+    "typescript": "7.0.2",
+    "tsx": "4.23.15"
+  }
+}

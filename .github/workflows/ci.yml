@@ -1,0 +1,79 @@
+name: BOLXOLVE CI Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: bolxolve
+          POSTGRES_PASSWORD: bolxolve_ci_password
+          POSTGRES_DB: school_management_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://bolxolve:bolxolve_ci_password@127.0.0.1:5432/school_management_test?schema=public
+      DIRECT_URL: postgresql://bolxolve:bolxolve_ci_password@127.0.0.1:5432/school_management_test?schema=public
+      TEST_DATABASE_URL: postgresql://bolxolve:bolxolve_ci_password@127.0.0.1:5432/school_management_test?schema=public
+      REPORT_SIGNING_SECRET: ci-only-ephemeral-signing-secret-32chars
+      COOKIE_SECURE: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26.14.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.14.0"
+          cache: npm
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Generate Prisma client and verify schema
+        run: |
+          npm run db:generate
+          npm run db:validate
+          npm run db:verify
+
+      - name: Typecheck & build all monorepo workspaces
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Apply migrations and run idempotent permission seed
+        run: |
+          npm run db:migrate:deploy
+          npm run db:seed
+
+      - name: Execute unit, database integrity, and API integration tests
+        run: |
+          npm run test:unit
+          npm run test:db
+          npm run test:api
+
+      - name: Install Chromium for Playwright & run full browser E2E suite
+        run: |
+          npx --workspace=@bolxolve/web playwright install chromium --with-deps
+          npm run test:e2e
+
+      - name: Run dependency vulnerability audit (critical gate + advisory report)
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high || true

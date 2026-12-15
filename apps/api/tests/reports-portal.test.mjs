@@ -1,0 +1,307 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { disconnectPrisma } from "@bolxolve/database";
+import {
+  bootstrapTenantWorkspace,
+  HttpSessionClient,
+  startEphemeralTestServer,
+} from "./helpers/http-fixture.mjs";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+test(
+  "Slice 7 E2E: incomplete-subject report gate (SO-05), TERM & ANNUAL PDFs, signed downloads, InAppNotifications & self-only Student Portal",
+  { skip: !testDatabaseUrl },
+  async () => {
+    const { prisma, server, baseUrl } = await startEphemeralTestServer(testDatabaseUrl);
+    let suffix = "";
+
+    try {
+      const ws = await bootstrapTenantWorkspace(prisma, baseUrl, {
+        resultEntryMode: "CLASS_TEACHER",
+        approvalMode: "DIRECT_PUBLISH",
+      });
+      suffix = ws.suffix;
+      const head = ws.branchHeadClient;
+
+      const s1 = (
+        await head.request("POST", "/api/v1/academics/sessions", {
+          name: "2026/2027",
+          startDate: "2026-09-01",
+          endDate: "2027-07-31",
+        })
+      ).data.session;
+      await head.request("POST", `/api/v1/academics/sessions/${s1.id}/activate`, {});
+      const term1 = (
+        await head.request("POST", `/api/v1/academics/sessions/${s1.id}/terms`, {
+          name: "First Term",
+          sequenceNumber: 1,
+          startDate: "2026-09-01",
+          endDate: "2026-12-18",
+        })
+      ).data.term;
+
+      const jss1 = (
+        await head.request("POST", "/api/v1/academics/classes", { name: "JSS 1", code: "JSS1" })
+      ).data.schoolClass;
+      const mathSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "Mathematics", code: "MTH" })
+      ).data.subject;
+      const engSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "English", code: "ENG" })
+      ).data.subject;
+
+      const csMath = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: jss1.id,
+          subjectId: mathSub.id,
+          academicSessionId: s1.id,
+        })
+      ).data.classSubject;
+      const csEng = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: jss1.id,
+          subjectId: engSub.id,
+          academicSessionId: s1.id,
+        })
+      ).data.classSubject;
+
+      // Enroll Student A & Student B
+      const stuARes = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-A-${suffix}`,
+        firstName: "Aisha",
+        lastName: "Danjuma",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: jss1.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      const stuBRes = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-B-${suffix}`,
+        firstName: "Kelechi",
+        lastName: "Uche",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: jss1.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      const stuAId = stuARes.data.student.id;
+      const stuBId = stuBRes.data.student.id;
+      const enrollAId = stuARes.data.enrollment.id;
+
+      // Teacher setup
+      const ctRes = await head.request("POST", "/api/v1/teachers", {
+        fullName: `Form Master ${suffix}`,
+        temporaryPassword: "FormMaster#2026",
+        roleNames: ["Class Teacher"],
+      });
+      await head.request("POST", "/api/v1/teachers/class-assignments", {
+        teacherProfileId: ctRes.data.teacherProfile.id,
+        schoolClassId: jss1.id,
+        academicSessionId: s1.id,
+        effectiveFrom: "2026-09-01",
+      });
+      const ctClient = new HttpSessionClient(baseUrl);
+      await ctClient.request("POST", "/api/v1/auth/login", {
+        username: ctRes.data.account.username,
+        password: "FormMaster#2026",
+      });
+      await ctClient.request("POST", "/api/v1/auth/change-password", {
+        currentPassword: "FormMaster#2026",
+        newPassword: "FormMasterFinal#2026",
+      });
+
+      const scale = (
+        await head.request("POST", "/api/v1/assessments/grading-scales", {
+          name: "JSS Scale",
+          version: 1,
+          bands: [
+            { minPercentage: 70, maxPercentage: 100, gradeLabel: "A", remark: "Excellent", displayOrder: 1 },
+            { minPercentage: 0, maxPercentage: 69.99, gradeLabel: "B", remark: "Good", displayOrder: 2 },
+          ],
+        })
+      ).data.gradingScale;
+      await head.request("POST", `/api/v1/assessments/grading-scales/${scale.id}/activate`, {});
+
+      // Publish ONLY Math first -> English is still missing!
+      const mathStruct = (
+        await head.request("POST", "/api/v1/assessments/structures", {
+          classSubjectId: csMath.id,
+          academicTermId: term1.id,
+          gradingScaleId: scale.id,
+          components: [{ name: "Exam", code: "EXAM", maxScore: 100, displayOrder: 1 }],
+        })
+      ).data.structure;
+      const mathInit = await head.request("POST", "/api/v1/results/sheets/initialize", {
+        classSubjectId: csMath.id,
+        academicTermId: term1.id,
+        assessmentStructureId: mathStruct.id,
+      });
+      await ctClient.request("PUT", `/api/v1/results/sheets/${mathInit.data.sheet.id}/scores`, {
+        entries: mathInit.data.sheet.studentSubjectResults.map((r) => ({
+          studentSubjectResultId: r.id,
+          assessmentComponentId: mathStruct.components[0].id,
+          entryStatus: "SCORED",
+          score: 80,
+        })),
+      });
+      await ctClient.request("POST", `/api/v1/results/sheets/${mathInit.data.sheet.id}/submit`, {});
+
+      // Create & activate Report Template
+      const tmplRes = await head.request("POST", "/api/v1/reports/templates", {
+        name: "Default Terminal Report",
+      });
+      assert.equal(tmplRes.status, 201);
+      const tmplVerId = tmplRes.data.version.id;
+      await head.request(
+        "POST",
+        `/api/v1/reports/templates/${tmplRes.data.template.id}/versions/${tmplVerId}/activate`,
+        {},
+      );
+
+      // SO-05 Incomplete Subject Gate: batch generation MUST fail (422) listing missing ENG
+      const blockedBatch = await head.request("POST", "/api/v1/reports/batches", {
+        reportScope: "TERM",
+        academicTermId: term1.id,
+        schoolClassId: jss1.id,
+        templateVersionId: tmplVerId,
+        autoPublish: false,
+      });
+      assert.equal(blockedBatch.status, 422);
+      assert.match(blockedBatch.data.error.message, /ENG/);
+
+      // Now publish English too (Student A = 90, Student B = 60)
+      const engStruct = (
+        await head.request("POST", "/api/v1/assessments/structures", {
+          classSubjectId: csEng.id,
+          academicTermId: term1.id,
+          gradingScaleId: scale.id,
+          components: [{ name: "Exam", code: "EXAM", maxScore: 100, displayOrder: 1 }],
+        })
+      ).data.structure;
+      const engInit = await head.request("POST", "/api/v1/results/sheets/initialize", {
+        classSubjectId: csEng.id,
+        academicTermId: term1.id,
+        assessmentStructureId: engStruct.id,
+      });
+      await ctClient.request("PUT", `/api/v1/results/sheets/${engInit.data.sheet.id}/scores`, {
+        entries: engInit.data.sheet.studentSubjectResults.map((r) => ({
+          studentSubjectResultId: r.id,
+          assessmentComponentId: engStruct.components[0].id,
+          entryStatus: "SCORED",
+          score: r.studentEnrollment.student.id === stuAId ? 90 : 60,
+        })),
+      });
+      await ctClient.request("POST", `/api/v1/results/sheets/${engInit.data.sheet.id}/submit`, {});
+
+      // Comment for Student A
+      await ctClient.request("PUT", "/api/v1/reports/comments", {
+        studentEnrollmentId: enrollAId,
+        academicTermId: term1.id,
+        commentType: "CLASS_TEACHER",
+        body: "Consistent term focus.",
+      });
+
+      // Provision Student A & Student B portal logins BEFORE publishing report cards so notifications fire
+      const portARes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuAId,
+        temporaryPassword: "StudentA#2026",
+      });
+      const portBRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuBId,
+        temporaryPassword: "StudentB#2026",
+      });
+      assert.equal(portARes.status, 201);
+      assert.equal(portBRes.status, 201);
+
+      const stuAClient = new HttpSessionClient(baseUrl);
+      await stuAClient.request("POST", "/api/v1/auth/login", {
+        username: portARes.data.account.username,
+        password: "StudentA#2026",
+      });
+      await stuAClient.request("POST", "/api/v1/auth/change-password", {
+        currentPassword: "StudentA#2026",
+        newPassword: "StudentAFinal#2026",
+      });
+
+      // While StudentPortalSettings.portalEnabled === false, student portal overview must reject (403)
+      assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 403);
+
+      // Enable Student Portal
+      assert.equal(
+        (await head.request("PUT", "/api/v1/portal/settings", { portalEnabled: true })).status,
+        200,
+      );
+
+      // Generate & publish TERM report cards + FINALIZE annual + generate ANNUAL report cards!
+      const termBatch = await head.request("POST", "/api/v1/reports/batches", {
+        reportScope: "TERM",
+        academicTermId: term1.id,
+        schoolClassId: jss1.id,
+        templateVersionId: tmplVerId,
+        autoPublish: true,
+      });
+      assert.equal(termBatch.status, 201);
+      assert.equal(termBatch.data.cards.length, 2);
+
+      await head.request("POST", "/api/v1/results/annual/finalize", {
+        academicSessionId: s1.id,
+      });
+      const annualBatch = await head.request("POST", "/api/v1/reports/batches", {
+        reportScope: "ANNUAL",
+        academicSessionId: s1.id,
+        schoolClassId: jss1.id,
+        templateVersionId: tmplVerId,
+        autoPublish: true,
+      });
+      assert.equal(annualBatch.status, 201);
+      assert.equal(annualBatch.data.cards.length, 2);
+
+      // Student A sees own published Term + Cumulative + Annual + Report Cards, and receives InAppNotifications!
+      const stuOverview = await stuAClient.request("GET", "/api/v1/portal/me/overview");
+      assert.equal(stuOverview.status, 200);
+      assert.equal(stuOverview.data.student.id, stuAId);
+      assert.equal(stuOverview.data.enrollments[0].publishedTermResults.length, 2);
+      assert.equal(stuOverview.data.enrollments[0].annualResult.overallAverageDisplay, 85);
+      assert.equal(stuOverview.data.enrollments[0].publishedReportCards.length, 2);
+
+      const notifs = await stuAClient.request("GET", "/api/v1/notifications");
+      assert.equal(notifs.status, 200);
+      assert.equal(notifs.data.unreadCount, 2);
+      await stuAClient.request("POST", `/api/v1/notifications/${notifs.data.notifications[0].id}/read`, {});
+      const notifsAfter = await stuAClient.request("GET", "/api/v1/notifications");
+      assert.equal(notifsAfter.data.unreadCount, 1);
+
+      // Student A can download own signed PDF (%PDF-1.4), and CANNOT request download URL for Student B's card (403)
+      const stuACardId = stuOverview.data.enrollments[0].publishedReportCards[0].id;
+      const signedRes = await stuAClient.request(
+        "GET",
+        `/api/v1/portal/me/report-cards/${stuACardId}/download-url`,
+      );
+      assert.equal(signedRes.status, 200);
+      const pdfHttpRes = await fetch(`${baseUrl}${signedRes.data.downloadPath}`);
+      assert.equal(pdfHttpRes.status, 200);
+      assert.equal(pdfHttpRes.headers.get("content-type"), "application/pdf");
+      const pdfText = await pdfHttpRes.text();
+      assert.ok(pdfText.startsWith("%PDF-1.4"));
+
+      const stuBCard = termBatch.data.cards.find((c) => c.studentEnrollmentId !== enrollAId);
+      assert.ok(stuBCard);
+      const crossStudentAttempt = await stuAClient.request(
+        "GET",
+        `/api/v1/portal/me/report-cards/${stuBCard.id}/download-url`,
+      );
+      assert.equal(crossStudentAttempt.status, 403);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (suffix) {
+        await prisma.authSession.deleteMany({
+          where: { account: { username: { contains: suffix } } },
+        });
+      }
+      await disconnectPrisma();
+    }
+  },
+);

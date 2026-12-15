@@ -1,0 +1,32 @@
+{
+  "name": "bolxolve-school-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.14.0 <27"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "database"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@bolxolve/api run dev",
+    "dev:web": "npm --workspace=@bolxolve/web run dev",
+    "build": "npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/database run build && npm --workspace=@bolxolve/api run build && npm --workspace=@bolxolve/web run build",
+    "typecheck": "npm --workspace=@bolxolve/contracts run typecheck && npm --workspace=@bolxolve/utils run typecheck && npm --workspace=@bolxolve/database run typecheck && npm --workspace=@bolxolve/api run typecheck && npm --workspace=@bolxolve/web run typecheck",
+    "test:unit": "npm --workspace=@bolxolve/utils run test",
+    "test:api": "npm --workspace=@bolxolve/api run test",
+    "test:db": "npm --workspace=@bolxolve/database run test:db",
+    "test:e2e": "npm --workspace=@bolxolve/web run test:e2e",
+    "db:verify": "npm --workspace=@bolxolve/database run verify:static",
+    "db:validate": "npm --workspace=@bolxolve/database run db:validate",
+    "db:generate": "npm --workspace=@bolxolve/database run db:generate",
+    "db:migrate:deploy": "npm --workspace=@bolxolve/database run db:migrate:deploy",
+    "db:migrate:status": "npm --workspace=@bolxolve/database run db:migrate:status",
+    "db:seed": "npm --workspace=@bolxolve/database run db:seed",
+    "db:seed:demo": "npm --workspace=@bolxolve/database run db:seed:demo",
+    "db:verify:dr": "npm --workspace=@bolxolve/database run verify:dr"
+  }
+}

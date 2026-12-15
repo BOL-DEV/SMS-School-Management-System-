@@ -1,0 +1,181 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { disconnectPrisma } from "@bolxolve/database";
+import {
+  bootstrapTenantWorkspace,
+  startEphemeralTestServer,
+} from "./helpers/http-fixture.mjs";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+test(
+  "Slice 3 E2E: sessions, terms, armless & armed classes, subjects, student admission, placements & transfers",
+  { skip: !testDatabaseUrl },
+  async () => {
+    const { prisma, server, baseUrl } = await startEphemeralTestServer(testDatabaseUrl);
+    let suffix = "";
+
+    try {
+      const ws = await bootstrapTenantWorkspace(prisma, baseUrl);
+      suffix = ws.suffix;
+      const head = ws.branchHeadClient;
+
+      // 1. Academic Sessions + Single Active constraint
+      const s1 = await head.request("POST", "/api/v1/academics/sessions", {
+        name: "2026/2027 Session",
+        code: "26-27",
+        startDate: "2026-09-01",
+        endDate: "2027-07-31",
+      });
+      assert.equal(s1.status, 201);
+      const s1Id = s1.data.session.id;
+
+      const s2 = await head.request("POST", "/api/v1/academics/sessions", {
+        name: "2027/2028 Session",
+        code: "27-28",
+        startDate: "2027-09-01",
+        endDate: "2028-07-31",
+      });
+      assert.equal(s2.status, 201);
+      const s2Id = s2.data.session.id;
+
+      assert.equal(
+        (await head.request("POST", `/api/v1/academics/sessions/${s1Id}/activate`, {})).status,
+        200,
+      );
+
+      // Activating a second active session without completePreviousActive must fail (409)
+      const secondActive = await head.request(
+        "POST",
+        `/api/v1/academics/sessions/${s2Id}/activate`,
+        { completePreviousActive: false },
+      );
+      assert.equal(secondActive.status, 409);
+
+      // 2. Academic Terms: valid bounds + out-of-range rejection + promotion term
+      const badTerm = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
+        name: "Bad Term",
+        sequenceNumber: 1,
+        startDate: "2026-08-01",
+        endDate: "2026-12-01",
+      });
+      assert.equal(badTerm.status, 422);
+
+      const term1 = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
+        name: "First Term",
+        sequenceNumber: 1,
+        startDate: "2026-09-01",
+        endDate: "2026-12-18",
+      });
+      assert.equal(term1.status, 201);
+      const term3 = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
+        name: "Third Term",
+        sequenceNumber: 3,
+        startDate: "2027-04-20",
+        endDate: "2027-07-25",
+        isPromotionTerm: true,
+      });
+      assert.equal(term3.status, 201);
+
+      // 3. Classes (with optional arms & armless class) + Subjects + Offerings
+      const jss1 = await head.request("POST", "/api/v1/academics/classes", {
+        name: "JSS 1",
+        code: "JSS1",
+      });
+      assert.equal(jss1.status, 201);
+      const jss1Id = jss1.data.schoolClass.id;
+
+      const armA = await head.request("POST", `/api/v1/academics/classes/${jss1Id}/arms`, {
+        name: "Gold",
+        code: "GLD",
+      });
+      assert.equal(armA.status, 201);
+      const armB = await head.request("POST", `/api/v1/academics/classes/${jss1Id}/arms`, {
+        name: "Silver",
+        code: "SLV",
+      });
+      assert.equal(armB.status, 201);
+
+      const ss3Armless = await head.request("POST", "/api/v1/academics/classes", {
+        name: "SS 3",
+        code: "SS3",
+      });
+      assert.equal(ss3Armless.status, 201);
+      const ss3Id = ss3Armless.data.schoolClass.id;
+
+      const math = await head.request("POST", "/api/v1/academics/subjects", {
+        name: "Mathematics",
+        code: "MTH",
+      });
+      assert.equal(math.status, 201);
+
+      const cs1 = await head.request("POST", "/api/v1/academics/class-subjects", {
+        schoolClassId: jss1Id,
+        subjectId: math.data.subject.id,
+        academicSessionId: s1Id,
+      });
+      assert.equal(cs1.status, 201);
+
+      // 4. Student registration + atomic enrollment + previousAdmissionReference + intra-session transfer
+      const reg1 = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-001-${suffix}`,
+        firstName: "Zainab",
+        lastName: "Bello",
+        previousAdmissionReference: "OLD-LEKKI-2025-88",
+        initialEnrollment: {
+          academicSessionId: s1Id,
+          schoolClassId: jss1Id,
+          classArmId: armA.data.arm.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      assert.equal(reg1.status, 201);
+      assert.equal(reg1.data.student.previousAdmissionReference, "OLD-LEKKI-2025-88");
+      const enrollment1Id = reg1.data.enrollment.id;
+
+      // Intra-session transfer from Arm A to Arm B on 2026-10-15
+      const transferRes = await head.request(
+        "POST",
+        `/api/v1/students/enrollments/${enrollment1Id}/transfer`,
+        {
+          targetClassId: jss1Id,
+          targetClassArmId: armB.data.arm.id,
+          effectiveDate: "2026-10-15",
+          changeReason: "INTRA_SESSION_TRANSFER",
+        },
+      );
+      assert.equal(transferRes.status, 200);
+      assert.equal(transferRes.data.closedPlacement.effectiveTo.slice(0, 10), "2026-10-14");
+      assert.equal(transferRes.data.newPlacement.classArm.id, armB.data.arm.id);
+
+      // Verify armless class enrollment succeeds with null arm
+      const reg2 = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-002-${suffix}`,
+        firstName: "Emeka",
+        lastName: "Nwosu",
+        initialEnrollment: {
+          academicSessionId: s1Id,
+          schoolClassId: ss3Id,
+          classArmId: null,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      assert.equal(reg2.status, 201);
+
+      // Cross-branch isolation check: Branch A Head passing branchBId must be rejected (403)
+      const crossBranch = await head.request(
+        "GET",
+        `/api/v1/academics/sessions?branchId=${ws.branchBId}`,
+      );
+      assert.equal(crossBranch.status, 403);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (suffix) {
+        await prisma.authSession.deleteMany({
+          where: { account: { username: { contains: suffix } } },
+        });
+      }
+      await disconnectPrisma();
+    }
+  },
+);

@@ -1,0 +1,354 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { disconnectPrisma } from "@bolxolve/database";
+import {
+  bootstrapTenantWorkspace,
+  HttpSessionClient,
+  startEphemeralTestServer,
+} from "./helpers/http-fixture.mjs";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+test(
+  "Slice 5 E2E: grading scales, score entry guards, self-review routing, immutable publish v1/v2 & reopen audit",
+  { skip: !testDatabaseUrl },
+  async () => {
+    const { prisma, server, baseUrl } = await startEphemeralTestServer(testDatabaseUrl);
+    let suffix = "";
+
+    try {
+      const ws = await bootstrapTenantWorkspace(prisma, baseUrl, {
+        resultEntryMode: "SUBJECT_TEACHER",
+        approvalMode: "REQUIRES_APPROVAL",
+      });
+      suffix = ws.suffix;
+      const head = ws.branchHeadClient;
+
+      // Setup session, term, class, 2 subjects, 2 students
+      const session = (
+        await head.request("POST", "/api/v1/academics/sessions", {
+          name: "2026/2027",
+          startDate: "2026-09-01",
+          endDate: "2027-07-31",
+        })
+      ).data.session;
+      await head.request("POST", `/api/v1/academics/sessions/${session.id}/activate`, {});
+
+      const term1 = (
+        await head.request("POST", `/api/v1/academics/sessions/${session.id}/terms`, {
+          name: "First Term",
+          sequenceNumber: 1,
+          startDate: "2026-09-01",
+          endDate: "2026-12-18",
+        })
+      ).data.term;
+
+      const cls = (
+        await head.request("POST", "/api/v1/academics/classes", { name: "JSS 2", code: "JSS2" })
+      ).data.schoolClass;
+      const mathSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "Mathematics", code: "MTH" })
+      ).data.subject;
+      const engSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "English", code: "ENG" })
+      ).data.subject;
+
+      const csMath = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: cls.id,
+          subjectId: mathSub.id,
+          academicSessionId: session.id,
+        })
+      ).data.classSubject;
+      const csEng = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: cls.id,
+          subjectId: engSub.id,
+          academicSessionId: session.id,
+        })
+      ).data.classSubject;
+
+      await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-S1-${suffix}`,
+        firstName: "Amina",
+        lastName: "Yusuf",
+        initialEnrollment: {
+          academicSessionId: session.id,
+          schoolClassId: cls.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-S2-${suffix}`,
+        firstName: "Chidi",
+        lastName: "Okafor",
+        initialEnrollment: {
+          academicSessionId: session.id,
+          schoolClassId: cls.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+
+      // Onboard Class Teacher (also teaches English for self-review conflict test) & Math Subject Teacher
+      const ctRes = await head.request("POST", "/api/v1/teachers", {
+        fullName: `Class Teacher ${suffix}`,
+        temporaryPassword: "PassWord#111",
+        roleNames: ["Class Teacher", "Subject Teacher"],
+      });
+      const stRes = await head.request("POST", "/api/v1/teachers", {
+        fullName: `Math Teacher ${suffix}`,
+        temporaryPassword: "PassWord#222",
+        roleNames: ["Subject Teacher"],
+      });
+
+      await head.request("POST", "/api/v1/teachers/class-assignments", {
+        teacherProfileId: ctRes.data.teacherProfile.id,
+        schoolClassId: cls.id,
+        academicSessionId: session.id,
+        effectiveFrom: "2026-09-01",
+      });
+      await head.request("POST", "/api/v1/teachers/teaching-assignments", {
+        teacherProfileId: stRes.data.teacherProfile.id,
+        classSubjectId: csMath.id,
+        effectiveFrom: "2026-09-01",
+      });
+      await head.request("POST", "/api/v1/teachers/teaching-assignments", {
+        teacherProfileId: ctRes.data.teacherProfile.id,
+        classSubjectId: csEng.id,
+        effectiveFrom: "2026-09-01",
+      });
+
+      const ctClient = new HttpSessionClient(baseUrl);
+      await ctClient.request("POST", "/api/v1/auth/login", {
+        username: ctRes.data.account.username,
+        password: "PassWord#111",
+      });
+      await ctClient.request("POST", "/api/v1/auth/change-password", {
+        currentPassword: "PassWord#111",
+        newPassword: "CtStrong#111",
+      });
+
+      const stClient = new HttpSessionClient(baseUrl);
+      await stClient.request("POST", "/api/v1/auth/login", {
+        username: stRes.data.account.username,
+        password: "PassWord#222",
+      });
+      await stClient.request("POST", "/api/v1/auth/change-password", {
+        currentPassword: "PassWord#222",
+        newPassword: "StStrong#222",
+      });
+
+      // Configure Grading Scale & Assessment Structures
+      const scaleRes = await head.request("POST", "/api/v1/assessments/grading-scales", {
+        name: "Nigerian 5-Band",
+        version: 1,
+        bands: [
+          { minPercentage: 70, maxPercentage: 100, gradeLabel: "A", remark: "Excellent", displayOrder: 1 },
+          { minPercentage: 60, maxPercentage: 69.99, gradeLabel: "B", remark: "Very Good", displayOrder: 2 },
+          { minPercentage: 50, maxPercentage: 59.99, gradeLabel: "C", remark: "Credit", displayOrder: 3 },
+          { minPercentage: 40, maxPercentage: 49.99, gradeLabel: "D", remark: "Pass", displayOrder: 4 },
+          { minPercentage: 0, maxPercentage: 39.99, gradeLabel: "F", remark: "Fail", displayOrder: 5 },
+        ],
+      });
+      assert.equal(scaleRes.status, 201);
+      const scaleId = scaleRes.data.gradingScale.id;
+      await head.request("POST", `/api/v1/assessments/grading-scales/${scaleId}/activate`, {});
+
+      const mathStruct = (
+        await head.request("POST", "/api/v1/assessments/structures", {
+          classSubjectId: csMath.id,
+          academicTermId: term1.id,
+          gradingScaleId: scaleId,
+          components: [
+            { name: "Continuous Assessment", code: "CA", maxScore: 30, displayOrder: 1 },
+            { name: "Exam", code: "EXAM", maxScore: 70, displayOrder: 2 },
+          ],
+        })
+      ).data.structure;
+      await head.request("POST", `/api/v1/assessments/structures/${mathStruct.id}/activate`, {});
+
+      const engStruct = (
+        await head.request("POST", "/api/v1/assessments/structures", {
+          classSubjectId: csEng.id,
+          academicTermId: term1.id,
+          gradingScaleId: scaleId,
+          components: [{ name: "Exam", code: "EXAM", maxScore: 100, displayOrder: 1 }],
+        })
+      ).data.structure;
+      await head.request("POST", `/api/v1/assessments/structures/${engStruct.id}/activate`, {});
+
+      // Initialize Math ResultSheet
+      const mathInit = await head.request("POST", "/api/v1/results/sheets/initialize", {
+        classSubjectId: csMath.id,
+        academicTermId: term1.id,
+        assessmentStructureId: mathStruct.id,
+      });
+      assert.equal(mathInit.status, 201);
+      const mathSheetId = mathInit.data.sheet.id;
+      const rows = mathInit.data.sheet.studentSubjectResults;
+      assert.equal(rows.length, 2);
+
+      const compCa = mathStruct.components.find((c) => c.code === "CA");
+      const compExam = mathStruct.components.find((c) => c.code === "EXAM");
+
+      // Class Teacher CANNOT enter Math scores in SUBJECT_TEACHER mode (403)
+      const unauthorizedEdit = await ctClient.request(
+        "PUT",
+        `/api/v1/results/sheets/${mathSheetId}/scores`,
+        {
+          entries: [
+            {
+              studentSubjectResultId: rows[0].id,
+              assessmentComponentId: compCa.id,
+              entryStatus: "SCORED",
+              score: 25,
+            },
+          ],
+        },
+      );
+      assert.equal(unauthorizedEdit.status, 403);
+
+      // Score above maxScore fails cleanly (422)
+      const overMax = await stClient.request(
+        "PUT",
+        `/api/v1/results/sheets/${mathSheetId}/scores`,
+        {
+          entries: [
+            {
+              studentSubjectResultId: rows[0].id,
+              assessmentComponentId: compCa.id,
+              entryStatus: "SCORED",
+              score: 45,
+            },
+          ],
+        },
+      );
+      assert.equal(overMax.status, 422);
+
+      // Trying to submit while rows are MISSING fails cleanly (422)
+      assert.equal(
+        (await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {})).status,
+        422,
+      );
+
+      // Subject Teacher saves scores (student 0 = 25 + 45 = 70.00 -> A, student 1 = genuine 0 + 0 = 0.00 -> F)
+      const saved = await stClient.request("PUT", `/api/v1/results/sheets/${mathSheetId}/scores`, {
+        entries: [
+          { studentSubjectResultId: rows[0].id, assessmentComponentId: compCa.id, entryStatus: "SCORED", score: 25 },
+          { studentSubjectResultId: rows[0].id, assessmentComponentId: compExam.id, entryStatus: "SCORED", score: 45 },
+          { studentSubjectResultId: rows[1].id, assessmentComponentId: compCa.id, entryStatus: "SCORED", score: 0 },
+          { studentSubjectResultId: rows[1].id, assessmentComponentId: compExam.id, entryStatus: "SCORED", score: 0 },
+        ],
+      });
+      assert.equal(saved.status, 200);
+      const r0 = saved.data.updatedRows.find((r) => r.id === rows[0].id);
+      const r1 = saved.data.updatedRows.find((r) => r.id === rows[1].id);
+      assert.equal(r0.gradeLabel, "A");
+      assert.equal(r1.subjectTermStatus, "SCORED");
+      assert.equal(r1.gradeLabel, "F");
+
+      // Submit -> Class Teacher review -> Branch approval + publish (v1)
+      const submitted = await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {});
+      assert.equal(submitted.status, 200);
+      assert.equal(submitted.data.sheet.status, "UNDER_CLASS_TEACHER_REVIEW");
+
+      // Self-review blocked (Math Teacher cannot review own submission)
+      assert.equal(
+        (
+          await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`, {
+            decision: "APPROVED",
+          })
+        ).status,
+        403,
+      );
+
+      const ctReview = await ctClient.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`,
+        { decision: "APPROVED", reviewNote: "Verified" },
+      );
+      assert.equal(ctReview.status, 200);
+      assert.equal(ctReview.data.sheet.status, "UNDER_BRANCH_REVIEW");
+
+      const branchPub = await head.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/branch-decision`,
+        { decision: "APPROVED", publishImmediately: true },
+      );
+      assert.equal(branchPub.status, 200);
+      assert.equal(branchPub.data.sheet.status, "PUBLISHED");
+      assert.equal(branchPub.data.version.versionNumber, 1);
+
+      // Reopen v1 -> correct score -> republish v2 while preserving v1
+      const reopened = await head.request("POST", `/api/v1/results/sheets/${mathSheetId}/reopen`, {
+        reason: "Exam script remarking approved",
+      });
+      assert.equal(reopened.status, 200);
+      assert.equal(reopened.data.sheet.status, "REOPENED");
+
+      await stClient.request("PUT", `/api/v1/results/sheets/${mathSheetId}/scores`, {
+        entries: [
+          { studentSubjectResultId: rows[1].id, assessmentComponentId: compCa.id, entryStatus: "SCORED", score: 20 },
+          { studentSubjectResultId: rows[1].id, assessmentComponentId: compExam.id, entryStatus: "SCORED", score: 40 },
+        ],
+        reason: "Script remarked",
+      });
+      await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {});
+      await ctClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`, {
+        decision: "APPROVED",
+      });
+      const branchPub2 = await head.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/branch-decision`,
+        { decision: "APPROVED", publishImmediately: true },
+      );
+      assert.equal(branchPub2.status, 200);
+      assert.equal(branchPub2.data.version.versionNumber, 2);
+
+      // Verify v1 and v2 versions both preserved
+      const detail = await head.request("GET", `/api/v1/results/sheets/${mathSheetId}`);
+      assert.equal(detail.data.sheet.versions.length, 2);
+
+      // Self-review conflict routing test: switch Branch approval to DIRECT_PUBLISH, then Class Teacher submits English!
+      await head.request("PUT", `/api/v1/branches/${ws.branchAId}/settings`, {
+        approvalMode: "DIRECT_PUBLISH",
+      });
+      const engInit = await head.request("POST", "/api/v1/results/sheets/initialize", {
+        classSubjectId: csEng.id,
+        academicTermId: term1.id,
+        assessmentStructureId: engStruct.id,
+      });
+      const engSheetId = engInit.data.sheet.id;
+      const engRows = engInit.data.sheet.studentSubjectResults;
+      const engComp = engStruct.components[0];
+
+      await ctClient.request("PUT", `/api/v1/results/sheets/${engSheetId}/scores`, {
+        entries: [
+          { studentSubjectResultId: engRows[0].id, assessmentComponentId: engComp.id, entryStatus: "SCORED", score: 85 },
+          { studentSubjectResultId: engRows[1].id, assessmentComponentId: engComp.id, entryStatus: "ABSENT", score: null },
+        ],
+      });
+      const engSubmit = await ctClient.request("POST", `/api/v1/results/sheets/${engSheetId}/submit`, {});
+      assert.equal(engSubmit.status, 200);
+      assert.equal(engSubmit.data.selfReviewRouted, true);
+      assert.equal(engSubmit.data.sheet.status, "UNDER_BRANCH_REVIEW");
+
+      // Branch Head resolves BRANCH_APPROVAL despite DIRECT_PUBLISH without deadlock!
+      const engApprove = await head.request(
+        "POST",
+        `/api/v1/results/sheets/${engSheetId}/branch-decision`,
+        { decision: "APPROVED", publishImmediately: true },
+      );
+      assert.equal(engApprove.status, 200);
+      assert.equal(engApprove.data.sheet.status, "PUBLISHED");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (suffix) {
+        await prisma.authSession.deleteMany({
+          where: { account: { username: { contains: suffix } } },
+        });
+      }
+      await disconnectPrisma();
+    }
+  },
+);

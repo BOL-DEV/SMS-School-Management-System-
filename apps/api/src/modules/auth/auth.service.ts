@@ -1,0 +1,266 @@
+import { getPrismaClient } from "@bolxolve/database";
+import {
+  ERROR_CODES,
+  type AuthAccountDto,
+  type ChangePasswordRequestDto,
+  type LoginRequestDto,
+  type LoginResponseDto,
+} from "@bolxolve/contracts";
+import { ApiHttpError } from "../../middleware/error-handler.js";
+import { toAuthAccountDto } from "../../middleware/auth.js";
+import { SESSION_TTL_MS } from "../../security/cookies.js";
+import {
+  generateOpaqueToken,
+  hashPassword,
+  sha256Hex,
+  verifyPassword,
+} from "../../security/password.js";
+import { loginRateLimiter } from "../../security/rate-limit.js";
+import { normalizeUsername } from "../../security/username.js";
+import { recordPlatformAudit } from "../platform/audit.service.js";
+
+const LOGIN_RATE_LIMIT = 15;
+const LOGIN_RATE_WINDOW_MS = 15 * 60 * 1000;
+
+export interface IssuedSessionResult {
+  response: LoginResponseDto;
+  sessionToken: string;
+  csrfToken: string;
+  expiresAt: Date;
+}
+
+const AUTH_ACCOUNT_INCLUDE = {
+  organization: { select: { slug: true, name: true, status: true } },
+  branch: {
+    select: {
+      slug: true,
+      name: true,
+      status: true,
+      organization: { select: { id: true, slug: true, name: true, status: true } },
+    },
+  },
+  accountRoles: {
+    include: {
+      role: {
+        select: {
+          name: true,
+          rolePermissions: {
+            include: { permission: { select: { key: true } } },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+export async function loginWithPassword(
+  input: LoginRequestDto,
+  clientIp: string,
+): Promise<IssuedSessionResult> {
+  const username = normalizeUsername(input.username);
+  const rateKey = `${clientIp}:${username}`;
+  loginRateLimiter.assertAllowed(rateKey, LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_MS);
+
+  const prisma = getPrismaClient();
+  const account = await prisma.userAccount.findUnique({
+    where: { username },
+    include: AUTH_ACCOUNT_INCLUDE,
+  });
+
+  if (!account) {
+    await recordPlatformAudit({
+      actorUsername: username,
+      actionType: "AUTH_LOGIN_FAILED",
+      severity: "WARNING",
+      summary: `Failed sign-in attempt for unknown username "@${username}"`,
+      ipAddress: clientIp,
+    });
+    throw new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Invalid username or password");
+  }
+
+  const valid = await verifyPassword(input.password, account.passwordHash);
+  if (!valid) {
+    await recordPlatformAudit({
+      actorAccountId: account.id,
+      actorUsername: account.username,
+      organizationId: account.organizationId ?? account.branch?.organization.id ?? null,
+      branchId: account.branchId ?? null,
+      actionType: "AUTH_LOGIN_FAILED",
+      severity: "WARNING",
+      summary: `Invalid password provided for "@${account.username}"`,
+      ipAddress: clientIp,
+    });
+    throw new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Invalid username or password");
+  }
+
+  if (account.status === "SUSPENDED" || account.status === "LOCKED") {
+    await recordPlatformAudit({
+      actorAccountId: account.id,
+      actorUsername: account.username,
+      organizationId: account.organizationId ?? account.branch?.organization.id ?? null,
+      branchId: account.branchId ?? null,
+      actionType: "AUTH_LOGIN_BLOCKED",
+      severity: "WARNING",
+      summary: `Blocked sign-in for ${account.status.toLowerCase()} account "@${account.username}"`,
+      ipAddress: clientIp,
+    });
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      `Account is ${account.status.toLowerCase()}. Contact your school administrator.`,
+    );
+  }
+
+  if (
+    account.scopeType === "ORGANIZATION" &&
+    (account.organization?.status === "SUSPENDED" || account.organization?.status === "ARCHIVED")
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.SUBSCRIPTION_SUSPENDED,
+      `School organization access is ${account.organization.status.toLowerCase()}.`,
+    );
+  }
+
+  if (account.scopeType === "BRANCH") {
+    if (account.branch?.status !== "ACTIVE") {
+      throw new ApiHttpError(403, ERROR_CODES.FORBIDDEN, "Branch account access is inactive.");
+    }
+    if (
+      account.branch.organization.status === "SUSPENDED" ||
+      account.branch.organization.status === "ARCHIVED"
+    ) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.SUBSCRIPTION_SUSPENDED,
+        `School organization access is ${account.branch.organization.status.toLowerCase()}.`,
+      );
+    }
+  }
+
+  loginRateLimiter.reset(rateKey);
+
+  const sessionToken = generateOpaqueToken();
+  const csrfToken = generateOpaqueToken();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const now = new Date();
+
+  const updatedAccount = await prisma.$transaction(async (tx) => {
+    await tx.authSession.create({
+      data: {
+        accountId: account.id,
+        refreshTokenHash: sha256Hex(sessionToken),
+        deviceLabel: input.deviceLabel ?? null,
+        lastUsedAt: now,
+        expiresAt,
+      },
+    });
+
+    return tx.userAccount.update({
+      where: { id: account.id },
+      data: { lastLoginAt: now },
+      include: AUTH_ACCOUNT_INCLUDE,
+    });
+  });
+
+  const dto = toAuthAccountDto(updatedAccount);
+  return {
+    response: {
+      account: dto,
+      csrfToken,
+      mustChangePassword: dto.mustChangePassword,
+    },
+    sessionToken,
+    csrfToken,
+    expiresAt,
+  };
+}
+
+export async function changeOwnPassword(
+  accountId: string,
+  input: ChangePasswordRequestDto,
+): Promise<IssuedSessionResult> {
+  const prisma = getPrismaClient();
+  const account = await prisma.userAccount.findUnique({
+    where: { id: accountId },
+    select: { id: true, passwordHash: true, status: true },
+  });
+
+  if (!account) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Account not found");
+  }
+
+  const currentValid = await verifyPassword(input.currentPassword, account.passwordHash);
+  if (!currentValid) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Current password is incorrect");
+  }
+
+  if (input.currentPassword === input.newPassword) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "New password must differ from your current password",
+    );
+  }
+
+  const newHash = await hashPassword(input.newPassword);
+  const sessionToken = generateOpaqueToken();
+  const csrfToken = generateOpaqueToken();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const now = new Date();
+
+  const updatedAccount = await prisma.$transaction(async (tx) => {
+    await tx.authSession.updateMany({
+      where: { accountId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+
+    await tx.authSession.create({
+      data: {
+        accountId,
+        refreshTokenHash: sha256Hex(sessionToken),
+        deviceLabel: "password-rotation",
+        lastUsedAt: now,
+        expiresAt,
+      },
+    });
+
+    return tx.userAccount.update({
+      where: { id: accountId },
+      data: {
+        passwordHash: newHash,
+        mustChangePassword: false,
+        status: account.status === "PENDING_ACTIVATION" ? "ACTIVE" : account.status,
+      },
+      include: AUTH_ACCOUNT_INCLUDE,
+    });
+  });
+
+  const dto: AuthAccountDto = toAuthAccountDto(updatedAccount);
+  return {
+    response: {
+      account: dto,
+      csrfToken,
+      mustChangePassword: dto.mustChangePassword,
+    },
+    sessionToken,
+    csrfToken,
+    expiresAt,
+  };
+}
+
+export async function revokeSingleSession(sessionId: string): Promise<void> {
+  const prisma = getPrismaClient();
+  await prisma.authSession.updateMany({
+    where: { id: sessionId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
+export async function revokeAllAccountSessions(accountId: string): Promise<void> {
+  const prisma = getPrismaClient();
+  await prisma.authSession.updateMany({
+    where: { accountId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}

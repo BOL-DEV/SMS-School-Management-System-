@@ -1,0 +1,155 @@
+import { Router } from "express";
+import {
+  enrollStudentSchema,
+  PERMISSIONS,
+  promoteStudentsSchema,
+  registerStudentSchema,
+  transferPlacementSchema,
+  withdrawEnrollmentSchema,
+} from "@bolxolve/contracts";
+import { promoteStudentsManual } from "./promotion.service.js";
+import {
+  authenticateSession,
+  requireCsrf,
+  requirePasswordChanged,
+  requirePermission,
+  type AuthenticatedRequest,
+} from "../../middleware/auth.js";
+import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
+import {
+  enrollExistingStudent,
+  getStudentDetail,
+  listStudents,
+  registerStudent,
+  transferStudentPlacement,
+  withdrawStudentEnrollment,
+} from "./students.service.js";
+
+const router = Router();
+router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+
+router.get("/", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const students = await listStudents(authReq.auth!.account, {
+      branchId: typeof req.query.branchId === "string" ? req.query.branchId : undefined,
+      academicSessionId:
+        typeof req.query.academicSessionId === "string" ? req.query.academicSessionId : undefined,
+      schoolClassId:
+        typeof req.query.schoolClassId === "string" ? req.query.schoolClassId : undefined,
+      search: typeof req.query.search === "string" ? req.query.search : undefined,
+    });
+    res.status(200).json({ students });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/",
+  requirePermission(PERMISSIONS.STUDENTS_CREATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = registerStudentSchema.parse(req.body);
+    const created = await registerStudent(authReq.auth!.account, input);
+    res.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:studentId", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+    const student = await getStudentDetail(
+      authReq.auth!.account,
+      String(req.params.studentId),
+      branchId,
+    );
+    res.status(200).json({ student });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/:studentId/enrollments",
+  requirePermission(PERMISSIONS.STUDENTS_ENROLL, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = enrollStudentSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await enrollExistingStudent(
+        authReq.auth!.account,
+        String(req.params.studentId),
+        input,
+        branchId,
+      );
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/enrollments/:enrollmentId/transfer",
+  requirePermission(PERMISSIONS.STUDENTS_UPDATE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = transferPlacementSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await transferStudentPlacement(
+        authReq.auth!.account,
+        String(req.params.enrollmentId),
+        input,
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/enrollments/:enrollmentId/withdraw",
+  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.STUDENTS_ENROLL),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      withdrawEnrollmentSchema.parse(req.body ?? {});
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await withdrawStudentEnrollment(
+        authReq.auth!.account,
+        String(req.params.enrollmentId),
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post("/promotions", requirePermission(PERMISSIONS.STUDENTS_PROMOTE), async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = promoteStudentsSchema.parse(req.body);
+    const result = await promoteStudentsManual(authReq.auth!.account, input);
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+export const studentsModule: PlatformModuleDefinition = {
+  name: "students",
+  basePath: "/students",
+  responsibility: "Student admission, session enrollments and placement history",
+  router,
+};

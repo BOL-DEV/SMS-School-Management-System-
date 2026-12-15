@@ -1,0 +1,969 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import type { AuthAccountDto, NotificationItemDto } from "@bolxolve/contracts";
+import {
+  Activity,
+  Award,
+  Bell,
+  BookOpen,
+  Building2,
+  Calculator,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  CreditCard,
+  FileText,
+  GraduationCap,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Menu,
+  Moon,
+  School,
+  Search,
+  Settings,
+  Shield,
+  ShieldAlert,
+  Sun,
+  TrendingUp,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
+import { apiFetch } from "@/lib/api-client";
+
+export type AppShellNavId =
+  | "platform"
+  | "platform-orgs"
+  | "platform-billing"
+  | "platform-config"
+  | "platform-audit"
+  | "platform-admins"
+  | "org"
+  | "branch"
+  | "academics"
+  | "students"
+  | "teachers"
+  | "teacher"
+  | "assessments"
+  | "results"
+  | "annual"
+  | "promotions"
+  | "reports"
+  | "student"
+  | "login"
+  | "change-password";
+
+interface GlobalSearchResultItem {
+  entityType:
+    | "ORGANIZATION"
+    | "BRANCH"
+    | "ORGANIZATION_ADMIN"
+    | "BRANCH_ADMIN"
+    | "TEACHER"
+    | "STUDENT";
+  id: string;
+  title: string;
+  subtitle: string;
+  organizationName: string;
+  organizationSlug: string;
+  branchName: string | null;
+  branchSlug: string | null;
+  status: string;
+  href: string;
+}
+
+interface AppShellProps {
+  children: ReactNode;
+  activeNav?: AppShellNavId;
+  account?: AuthAccountDto | null;
+  topMeta?: ReactNode;
+}
+
+interface NavEntry {
+  id: AppShellNavId;
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  group: "Platform Control" | "Overview" | "Organization" | "School" | "Academics" | "System";
+  show: boolean;
+}
+
+function getInitials(fullName?: string | null): string {
+  if (!fullName) return "BX";
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+}
+
+export function AppShell({ children, activeNav = "platform", account, topMeta }: AppShellProps) {
+  const router = useRouter();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isDark, setIsDark] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItemDto[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const [globalSearchResults, setGlobalSearchResults] = useState<GlobalSearchResultItem[]>([]);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [globalSearching, setGlobalSearching] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const saved = typeof window !== "undefined" ? window.localStorage.getItem("bolxolve_theme") : null;
+    const shouldDark =
+      saved === "dark" || (!saved && document.documentElement.classList.contains("dark"));
+    document.documentElement.classList.toggle("dark", shouldDark);
+    setIsDark(shouldDark);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!account || account.mustChangePassword) {
+      return;
+    }
+    apiFetch<{ notifications: NotificationItemDto[]; unreadCount: number }>("/api/v1/notifications")
+      .then((res) => {
+        if (active) {
+          setNotifications(res.notifications);
+          setUnreadCount(res.unreadCount);
+        }
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
+  useEffect(() => {
+    if (account?.scopeType !== "PLATFORM") return;
+    const q = globalSearchQuery.trim();
+    if (q.length < 2) {
+      setGlobalSearchResults([]);
+      setGlobalSearching(false);
+      return;
+    }
+    let active = true;
+    setGlobalSearching(true);
+    const timer = setTimeout(() => {
+      apiFetch<{ results: GlobalSearchResultItem[] }>(
+        `/api/v1/platform/search?q=${encodeURIComponent(q)}`,
+      )
+        .then((res) => {
+          if (active) {
+            setGlobalSearchResults(res.results);
+            setGlobalSearchOpen(true);
+          }
+        })
+        .catch(() => {
+          if (active) setGlobalSearchResults([]);
+        })
+        .finally(() => {
+          if (active) setGlobalSearching(false);
+        });
+    }, 220);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [account?.scopeType, globalSearchQuery]);
+
+  const handleMarkAllRead = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/v1/notifications/read-all", { method: "POST" });
+      setUnreadCount(0);
+      setNotifications((prev) =>
+        prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })),
+      );
+    } catch {
+      // ignore cleanly
+    }
+  };
+
+  const toggleTheme = () => {
+    const next = !isDark;
+    setIsDark(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("dark", next);
+    }
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("bolxolve_theme", next ? "dark" : "light");
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await apiFetch("/api/v1/auth/logout", { method: "POST" });
+    } catch {
+      // Clear navigation cleanly even if session already expired
+    } finally {
+      setSigningOut(false);
+      router.push("/login");
+    }
+  };
+
+  const isStudentPortalOnly =
+    Boolean(account?.permissions.includes("portal.self_access")) &&
+    !account?.permissions.includes("results.enter") &&
+    !account?.permissions.includes("academics.manage");
+
+  const canManageBranch =
+    !account ||
+    account.permissions.includes("academics.manage") ||
+    account.permissions.includes("students.manage") ||
+    account.permissions.includes("teachers.manage") ||
+    account.permissions.includes("results.publish") ||
+    account.permissions.includes("reports.manage");
+
+  const canTeach =
+    !account ||
+    account.permissions.includes("results.enter") ||
+    account.permissions.includes("results.review") ||
+    account.permissions.includes("promotions.manage");
+
+  const rawNavEntries: NavEntry[] = [
+    {
+      id: "platform",
+      href: "/platform",
+      label: "Overview",
+      icon: Activity,
+      group: "Platform Control",
+      show: !account || account.scopeType === "PLATFORM",
+    },
+    {
+      id: "platform-orgs",
+      href: "/platform/organizations",
+      label: "Organizations",
+      icon: Building2,
+      group: "Platform Control",
+      show: !account || account.scopeType === "PLATFORM",
+    },
+    {
+      id: "platform-billing",
+      href: "/platform/billing",
+      label: "Billing & Revenue",
+      icon: CreditCard,
+      group: "Platform Control",
+      show: !account || account.scopeType === "PLATFORM",
+    },
+    {
+      id: "platform-config",
+      href: "/platform/config",
+      label: "Platform Configuration",
+      icon: Settings,
+      group: "Platform Control",
+      show: account?.scopeType === "PLATFORM",
+    },
+    {
+      id: "platform-audit",
+      href: "/platform/audit",
+      label: "Security & Audit",
+      icon: ShieldAlert,
+      group: "Platform Control",
+      show: account?.scopeType === "PLATFORM",
+    },
+    {
+      id: "platform-admins",
+      href: "/platform/admins",
+      label: "Platform Administrators",
+      icon: Shield,
+      group: "Platform Control",
+      show: account?.scopeType === "PLATFORM",
+    },
+    {
+      id: "org",
+      href: "/org",
+      label: "Organization Console",
+      icon: Building2,
+      group: "Organization",
+      show: !account || account.scopeType === "ORGANIZATION",
+    },
+    {
+      id: "branch",
+      href: "/branch",
+      label: "Branch Overview",
+      icon: School,
+      group: "Overview",
+      show: (!account || account.scopeType === "BRANCH") && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "teacher",
+      href: "/teacher",
+      label: "Teacher Workspace",
+      icon: UserCheck,
+      group: "Overview",
+      show: (!account || account.scopeType === "BRANCH") && !isStudentPortalOnly && canTeach,
+    },
+    {
+      id: "students",
+      href: "/branch/students",
+      label: "Students",
+      icon: GraduationCap,
+      group: "School",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "teachers",
+      href: "/branch/teachers",
+      label: "Teachers & Assignments",
+      icon: Users,
+      group: "School",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "academics",
+      href: "/branch/academics",
+      label: "Classes & Academics",
+      icon: BookOpen,
+      group: "School",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "assessments",
+      href: "/branch/assessments",
+      label: "Scales & Assessments",
+      icon: ClipboardCheck,
+      group: "Academics",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "results",
+      href: "/branch/results",
+      label: "Results Console",
+      icon: Calculator,
+      group: "Academics",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+    },
+    {
+      id: "annual",
+      href: "/branch/annual",
+      label: "Cumulative & Annual",
+      icon: Award,
+      group: "Academics",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+    },
+    {
+      id: "promotions",
+      href: "/teacher/promotions",
+      label: "Promotions",
+      icon: TrendingUp,
+      group: "Academics",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+    },
+    {
+      id: "reports",
+      href: "/branch/reports",
+      label: "Reports & Portal",
+      icon: FileText,
+      group: "Academics",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+    },
+    {
+      id: "student",
+      href: "/student",
+      label: "Student Portal",
+      icon: GraduationCap,
+      group: "Overview",
+      show:
+        account?.scopeType === "BRANCH" && Boolean(account.permissions.includes("portal.self_access")),
+    },
+    {
+      id: "change-password",
+      href: "/change-password",
+      label: "Password Security",
+      icon: KeyRound,
+      group: "System",
+      show: Boolean(account),
+    },
+    {
+      id: "login",
+      href: "/login",
+      label: "Sign In",
+      icon: LogIn,
+      group: "System",
+      show: !account,
+    },
+  ];
+  const navEntries = rawNavEntries.filter((item) => item.show);
+
+  const groupedOrder: Array<NavEntry["group"]> = [
+    "Platform Control",
+    "Overview",
+    "Organization",
+    "School",
+    "Academics",
+    "System",
+  ];
+
+  const portalSubtitle =
+    account?.scopeType === "PLATFORM"
+      ? "Platform Operations"
+      : account?.scopeType === "ORGANIZATION"
+        ? "Organization Owner"
+        : isStudentPortalOnly
+          ? "Student Portal"
+          : "Branch Portal";
+
+  // Standalone Auth Shell: clean centered layout without dashboard sidebar links
+  if (
+    activeNav === "login" ||
+    activeNav === "change-password"
+  ) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <header className="sticky top-0 z-30 h-[56px] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-sm font-bold leading-none tracking-tight">BOLXOLVE</span>
+              <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5">
+                School Management Platform
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+              title={isDark ? "Switch to Soft Ivory (Light)" : "Switch to Midnight (Dark)"}
+              className="p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            {account && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{signingOut ? "Signing out..." : "Sign Out"}</span>
+              </button>
+            )}
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center w-full px-4 py-8">
+          <div className="w-full">{children}</div>
+        </main>
+      </div>
+    );
+  }
+
+  // Stitch Student Portal uses a dedicated horizontal top navigation shell without admin sidebar
+  if (isStudentPortalOnly && activeNav === "student") {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <header className="sticky top-0 z-30 h-[56px] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold tracking-tight">BOLXOLVE</span>
+                <span className="hidden sm:inline-block text-[var(--border-strong)]">/</span>
+                <span className="hidden sm:inline-block text-xs font-medium text-[var(--text-muted)] truncate">
+                  {account?.organizationName ?? "School"}
+                  {account?.branchName ? ` — ${account.branchName}` : ""}
+                </span>
+              </div>
+            </div>
+            <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-semibold">
+              Student Portal
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {topMeta}
+            {account && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  aria-label="Toggle notifications"
+                  className="relative inline-flex items-center justify-center p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-mono-tabular text-[10px] font-bold flex items-center justify-center">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <NotificationsDropdown
+                    notifications={notifications}
+                    unreadCount={unreadCount}
+                    onMarkAllRead={handleMarkAllRead}
+                  />
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle color theme"
+              className="inline-flex items-center justify-center p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{signingOut ? "Signing out..." : "Sign Out"}</span>
+            </button>
+          </div>
+        </header>
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-6">{children}</main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* 248px / 64px Persistent Stitch Sidebar */}
+      <aside
+        className={`hidden md:flex flex-col justify-between shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[width] duration-150 ${collapsed ? "w-[64px]" : "w-[248px]"
+          }`}
+      >
+        <div className="flex flex-col min-h-0 flex-1">
+          {/* Brand Header */}
+          <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+              </div>
+              {!collapsed && (
+                <div className="flex flex-col truncate">
+                  <span className="text-sm font-bold leading-none tracking-tight">BOLXOLVE</span>
+                  <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
+                    {portalSubtitle}
+                  </span>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCollapsed((prev) => !prev)}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="p-1 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+            >
+              {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            </button>
+          </div>
+
+          {/* Grouped Role-Specific Navigation */}
+          <nav className="flex-1 p-3 space-y-4 overflow-y-auto" aria-label="Workspace Navigation">
+            {groupedOrder.map((group) => {
+              const entries = navEntries.filter((n) => n.group === group);
+              if (entries.length === 0) return null;
+              return (
+                <div key={group} className="flex flex-col gap-1">
+                  {!collapsed && (
+                    <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      {group}
+                    </span>
+                  )}
+                  {entries.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = item.id === activeNav;
+                    return (
+                      <Link
+                        key={item.id}
+                        href={item.href}
+                        title={collapsed ? item.label : undefined}
+                        className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-[13px] font-medium transition-colors ${isActive
+                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
+                          : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)] hover:text-[var(--text-primary)]"
+                          }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </Link>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* User Footer */}
+        {account && (
+          <div className="p-3 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-xs font-bold shrink-0">
+                {getInitials(account.fullName)}
+              </span>
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold truncate">{account.fullName}</p>
+                  <p className="text-[11px] text-[var(--text-muted)] truncate">
+                    @{account.username} · {account.roles[0] ?? account.scopeType}
+                  </p>
+                </div>
+              )}
+            </div>
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{signingOut ? "Signing out..." : "Sign Out"}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-[260px] bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] flex flex-col">
+            <div className="h-[56px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                <span className="text-sm font-bold">BOLXOLVE</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation"
+                className="p-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+              {groupedOrder.map((group) => {
+                const entries = navEntries.filter((n) => n.group === group);
+                if (entries.length === 0) return null;
+                return (
+                  <div key={group} className="flex flex-col gap-1">
+                    <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      {group}
+                    </span>
+                    {entries.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = item.id === activeNav;
+                      return (
+                        <Link
+                          key={item.id}
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-xs font-medium ${isActive
+                            ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
+                            : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)]"
+                            }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </nav>
+            {account && (
+              <div className="p-3 border-t border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] text-xs font-medium"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* 56px Sticky Top Header */}
+        <header className="h-[56px] shrink-0 sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation"
+              className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-semibold tracking-tight truncate">
+                {account?.organizationName ?? "BOLXOLVE Platform"}
+              </span>
+              {account?.branchName && (
+                <>
+                  <span className="text-[var(--border-strong)]">/</span>
+                  <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-semibold truncate">
+                    {account.branchName}
+                  </span>
+                </>
+              )}
+              {!account?.branchName && account?.scopeType === "ORGANIZATION" && (
+                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--status-info-bg)] text-[var(--status-info)] text-[11px] font-semibold">
+                  All Branches
+                </span>
+              )}
+            </div>
+          </div>
+
+          {account?.scopeType === "PLATFORM" && (
+            <div className="relative flex-1 max-w-md hidden sm:block">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={globalSearchQuery}
+                onFocus={() => {
+                  if (globalSearchResults.length > 0) setGlobalSearchOpen(true);
+                }}
+                onChange={(e) => {
+                  setGlobalSearchQuery(e.target.value);
+                  if (!e.target.value.trim()) setGlobalSearchOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setGlobalSearchOpen(false);
+                }}
+                placeholder="Search orgs, branches, owners, teachers, students..."
+                aria-label="Global platform search"
+                className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs focus:outline-none focus:border-[var(--border-strong)]"
+              />
+              {globalSearchOpen && globalSearchQuery.trim().length >= 2 && (
+                <div className="absolute left-0 right-0 mt-1.5 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-50 max-h-96 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+                  <div className="px-3 py-2 flex items-center justify-between text-[11px] text-[var(--text-muted)] bg-[var(--bg-surface-container)]/50">
+                    <span>
+                      {globalSearching
+                        ? "Searching platform..."
+                        : `${globalSearchResults.length} result(s)`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearchOpen(false)}
+                      className="hover:text-[var(--text-primary)]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {!globalSearching && globalSearchResults.length === 0 ? (
+                    <div className="p-4 text-xs text-[var(--text-muted)]">
+                      No matching organizations, branches, staff, teachers, or students.
+                    </div>
+                  ) : (
+                    globalSearchResults.map((res) => (
+                      <Link
+                        key={`${res.entityType}-${res.id}`}
+                        href={res.href}
+                        onClick={() => {
+                          setGlobalSearchOpen(false);
+                          setGlobalSearchQuery("");
+                        }}
+                        className="block px-3.5 py-2.5 hover:bg-[var(--bg-surface-container)] transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold truncate">{res.title}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
+                            {res.entityType.replace("_", " ")}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                          {res.subtitle}
+                          {res.organizationName && res.entityType !== "ORGANIZATION"
+                            ? ` · ${res.organizationName}`
+                            : ""}
+                          {res.branchName && res.entityType !== "BRANCH"
+                            ? ` / ${res.branchName}`
+                            : ""}
+                        </p>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 shrink-0">
+            {topMeta}
+            {account && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen((prev) => !prev);
+                    setProfileMenuOpen(false);
+                  }}
+                  aria-label={`Notifications (${unreadCount} unread)`}
+                  className="relative p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-mono-tabular text-[10px] font-bold flex items-center justify-center">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <NotificationsDropdown
+                    notifications={notifications}
+                    unreadCount={unreadCount}
+                    onMarkAllRead={handleMarkAllRead}
+                  />
+                )}
+              </div>
+            )}
+
+            {account ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen((prev) => !prev);
+                    setNotifOpen(false);
+                  }}
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-[10px] font-bold">
+                    {getInitials(account.fullName)}
+                  </span>
+                  <span className="hidden lg:inline truncate max-w-[140px]">
+                    {account.roles[0] ?? account.scopeType}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                </button>
+                {profileMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-60 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-xl z-50 space-y-1 text-xs">
+                    <div className="px-2.5 py-2 border-b border-[var(--border-subtle)]">
+                      <p className="font-semibold truncate">{account.fullName}</p>
+                      <p className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
+                        @{account.username} · {account.scopeType}
+                      </p>
+                    </div>
+                    <Link
+                      href="/change-password"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-[var(--radius-md)] hover:bg-[var(--bg-surface-container)]"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                      <span>Password Security</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        void handleSignOut();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[var(--radius-md)] hover:bg-[var(--bg-surface-container)] text-left text-[var(--status-error)]"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex items-center px-3 py-1.5 rounded-[var(--radius-md)] bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] text-xs font-semibold hover:bg-[var(--brand-primary-hover)]"
+              >
+                Sign In
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+              title={isDark ? "Switch to Soft Ivory (Light)" : "Switch to Midnight (Dark)"}
+              className="p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-8 py-6 space-y-6">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function NotificationsDropdown({
+  notifications,
+  unreadCount,
+  onMarkAllRead,
+}: {
+  notifications: NotificationItemDto[];
+  unreadCount: number;
+  onMarkAllRead: (e: FormEvent) => Promise<void>;
+}) {
+  return (
+    <div className="absolute right-0 mt-2 w-80 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xl z-50 space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold">Notifications</span>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={(e) => void onMarkAllRead(e)}
+            className="text-[11px] underline text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            Mark all read
+          </button>
+        )}
+      </div>
+      {notifications.length === 0 ? (
+        <p className="text-xs text-[var(--text-muted)] py-2">No notifications yet.</p>
+      ) : (
+        <div className="max-h-64 overflow-y-auto space-y-1.5">
+          {notifications.map((n) => (
+            <div
+              key={n.id}
+              className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] p-2.5 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold truncate">{n.title}</p>
+                {!n.readAt && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand-primary)] shrink-0" />
+                )}
+              </div>
+              <p className="text-[var(--text-muted)] mt-0.5 leading-snug">{n.body}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

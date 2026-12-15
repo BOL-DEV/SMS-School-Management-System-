@@ -1,0 +1,296 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { disconnectPrisma } from "@bolxolve/database";
+import {
+  bootstrapTenantWorkspace,
+  HttpSessionClient,
+  startEphemeralTestServer,
+} from "./helpers/http-fixture.mjs";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+test(
+  "Slice 6 E2E: progressive cumulative, ABSENT resolution gate, AnnualResult finalization & recalculation, Class Teacher promotion",
+  { skip: !testDatabaseUrl },
+  async () => {
+    const { prisma, server, baseUrl } = await startEphemeralTestServer(testDatabaseUrl);
+    let suffix = "";
+
+    try {
+      const ws = await bootstrapTenantWorkspace(prisma, baseUrl, {
+        resultEntryMode: "CLASS_TEACHER",
+        approvalMode: "DIRECT_PUBLISH",
+      });
+      suffix = ws.suffix;
+      const head = ws.branchHeadClient;
+
+      // Setup 2026/2027 (Terms 1 + 2 promotion) & destination 2027/2028 session
+      const s1 = (
+        await head.request("POST", "/api/v1/academics/sessions", {
+          name: "2026/2027",
+          startDate: "2026-09-01",
+          endDate: "2027-07-31",
+        })
+      ).data.session;
+      await head.request("POST", `/api/v1/academics/sessions/${s1.id}/activate`, {});
+      const s2 = (
+        await head.request("POST", "/api/v1/academics/sessions", {
+          name: "2027/2028",
+          startDate: "2027-09-01",
+          endDate: "2028-07-31",
+        })
+      ).data.session;
+
+      const t1 = (
+        await head.request("POST", `/api/v1/academics/sessions/${s1.id}/terms`, {
+          name: "First Term",
+          sequenceNumber: 1,
+          startDate: "2026-09-01",
+          endDate: "2026-12-18",
+        })
+      ).data.term;
+      const t2 = (
+        await head.request("POST", `/api/v1/academics/sessions/${s1.id}/terms`, {
+          name: "Promotion Term",
+          sequenceNumber: 2,
+          startDate: "2027-01-10",
+          endDate: "2027-07-25",
+          isPromotionTerm: true,
+        })
+      ).data.term;
+
+      const pri5 = (
+        await head.request("POST", "/api/v1/academics/classes", { name: "Primary 5", code: "PR5" })
+      ).data.schoolClass;
+      const pri6 = (
+        await head.request("POST", "/api/v1/academics/classes", { name: "Primary 6", code: "PR6" })
+      ).data.schoolClass;
+      const mathSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "Mathematics", code: "MTH" })
+      ).data.subject;
+      const sciSub = (
+        await head.request("POST", "/api/v1/academics/subjects", { name: "Science", code: "SCI" })
+      ).data.subject;
+
+      const csMath = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: pri5.id,
+          subjectId: mathSub.id,
+          academicSessionId: s1.id,
+        })
+      ).data.classSubject;
+      const csSci = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: pri5.id,
+          subjectId: sciSub.id,
+          academicSessionId: s1.id,
+        })
+      ).data.classSubject;
+
+      const stu = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-CU-${suffix}`,
+        firstName: "Tunde",
+        lastName: "Balogun",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: pri5.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      const studentId = stu.data.student.id;
+      const enrollment1Id = stu.data.enrollment.id;
+
+      // Onboard Class Teacher & login
+      const ctRes = await head.request("POST", "/api/v1/teachers", {
+        fullName: `Primary Five Teacher ${suffix}`,
+        temporaryPassword: "PriFive#2026",
+        roleNames: ["Class Teacher"],
+      });
+      await head.request("POST", "/api/v1/teachers/class-assignments", {
+        teacherProfileId: ctRes.data.teacherProfile.id,
+        schoolClassId: pri5.id,
+        academicSessionId: s1.id,
+        effectiveFrom: "2026-09-01",
+      });
+      const ctClient = new HttpSessionClient(baseUrl);
+      await ctClient.request("POST", "/api/v1/auth/login", {
+        username: ctRes.data.account.username,
+        password: "PriFive#2026",
+      });
+      await ctClient.request("POST", "/api/v1/auth/change-password", {
+        currentPassword: "PriFive#2026",
+        newPassword: "PriFiveFinal#2026",
+      });
+
+      const scale = (
+        await head.request("POST", "/api/v1/assessments/grading-scales", {
+          name: "Primary Scale",
+          version: 1,
+          bands: [
+            { minPercentage: 70, maxPercentage: 100, gradeLabel: "A", remark: "Excellent", displayOrder: 1 },
+            { minPercentage: 0, maxPercentage: 69.99, gradeLabel: "C", remark: "Credit", displayOrder: 2 },
+          ],
+        })
+      ).data.gradingScale;
+      await head.request("POST", `/api/v1/assessments/grading-scales/${scale.id}/activate`, {});
+
+      // Math T1 (80), Math T2 (90) -> Math Avg = 85.00; Sci T1 (70), Sci T2 (ABSENT initially)
+      for (const [csId, tObj, scoreOrAbsent] of [
+        [csMath.id, t1, { status: "SCORED", score: 80 }],
+        [csMath.id, t2, { status: "SCORED", score: 90 }],
+        [csSci.id, t1, { status: "SCORED", score: 70 }],
+        [csSci.id, t2, { status: "ABSENT", score: null }],
+      ]) {
+        const st = (
+          await head.request("POST", "/api/v1/assessments/structures", {
+            classSubjectId: csId,
+            academicTermId: tObj.id,
+            gradingScaleId: scale.id,
+            components: [{ name: "Total", code: "TOT", maxScore: 100, displayOrder: 1 }],
+          })
+        ).data.structure;
+        const init = await head.request("POST", "/api/v1/results/sheets/initialize", {
+          classSubjectId: csId,
+          academicTermId: tObj.id,
+          assessmentStructureId: st.id,
+        });
+        const shId = init.data.sheet.id;
+        const ssrId = init.data.sheet.studentSubjectResults[0].id;
+        await ctClient.request("PUT", `/api/v1/results/sheets/${shId}/scores`, {
+          entries: [
+            {
+              studentSubjectResultId: ssrId,
+              assessmentComponentId: st.components[0].id,
+              entryStatus: scoreOrAbsent.status,
+              score: scoreOrAbsent.score,
+            },
+          ],
+        });
+        const sub = await ctClient.request("POST", `/api/v1/results/sheets/${shId}/submit`, {});
+        assert.equal(sub.status, 200);
+        assert.equal(sub.data.sheet.status, "PUBLISHED");
+      }
+
+      // 1. Progressive cumulative must show PROVISIONAL while Science T2 is ABSENT
+      const cumProv = await head.request("GET", `/api/v1/results/enrollments/${enrollment1Id}/cumulative`);
+      assert.equal(cumProv.status, 200);
+      assert.equal(cumProv.data.calculation.status, "PROVISIONAL");
+      assert.equal(cumProv.data.calculation.hasUnresolvedEntries, true);
+
+      // Finalizing AnnualResult while ABSENT remains must be blocked (422)
+      const blockedAnnual = await head.request("POST", "/api/v1/results/annual/finalize", {
+        academicSessionId: s1.id,
+        studentEnrollmentIds: [enrollment1Id],
+      });
+      assert.equal(blockedAnnual.status, 422);
+
+      // 2. Branch Head resolves ABSENT Science T2 -> EXEMPTED (with audit reason) -> auto-republishes sheet v2!
+      const sheets = (await head.request("GET", "/api/v1/results/sheets")).data.sheets;
+      const sciT2Sheet = sheets.find(
+        (x) => x.classSubject.subject.code === "SCI" && x.academicTerm.name === "Promotion Term",
+      );
+      const sciT2Detail = (await head.request("GET", `/api/v1/results/sheets/${sciT2Sheet.id}`)).data.sheet;
+      const absentSsrId = sciT2Detail.studentSubjectResults[0].id;
+
+      const resolved = await head.request(
+        "POST",
+        `/api/v1/results/subject-results/${absentSsrId}/resolve-exception`,
+        {
+          resolutionStatus: "EXEMPTED",
+          reason: "Verified medical exemption certificate on file",
+        },
+      );
+      assert.equal(resolved.status, 200);
+      assert.equal(resolved.data.studentSubjectResult.subjectTermStatus, "EXEMPTED");
+
+      // Cumulative is now READY: Math = (80+90)/2 = 85.00; Science = 70.00 (1 eligible term); Overall = (85+70)/2 = 77.50 (A)
+      const cumReady = await head.request("GET", `/api/v1/results/enrollments/${enrollment1Id}/cumulative`);
+      assert.equal(cumReady.data.calculation.status, "READY");
+      assert.equal(cumReady.data.calculation.overallAverageDisplay, 77.5);
+      assert.equal(cumReady.data.calculation.gradeLabel, "A");
+
+      // 3. Finalize AnnualResult v1 -> recalculate after a score change -> v1 SUPERSEDED, v2 FINALIZED!
+      const annual1 = await head.request("POST", "/api/v1/results/annual/finalize", {
+        academicSessionId: s1.id,
+        studentEnrollmentIds: [enrollment1Id],
+      });
+      assert.equal(annual1.status, 201);
+      assert.equal(annual1.data.annualResults[0].versionNumber, 1);
+      assert.equal(Number(annual1.data.annualResults[0].overallAverageDisplay), 77.5);
+      assert.equal(annual1.data.annualResults[0].subjects.length, 2);
+
+      // Reopen & adjust Sci T1 from 70 to 90 -> Math=85, Sci=90 -> Overall=87.50; verify old annual flips to NEEDS_RECALCULATION
+      const sciT1Sheet = sheets.find(
+        (x) => x.classSubject.subject.code === "SCI" && x.academicTerm.name === "First Term",
+      );
+      const sciT1Detail = (await head.request("GET", `/api/v1/results/sheets/${sciT1Sheet.id}`)).data.sheet;
+      await head.request("POST", `/api/v1/results/sheets/${sciT1Sheet.id}/reopen`, {
+        reason: "Practical lab mark added",
+      });
+      await ctClient.request("PUT", `/api/v1/results/sheets/${sciT1Sheet.id}/scores`, {
+        entries: [
+          {
+            studentSubjectResultId: sciT1Detail.studentSubjectResults[0].id,
+            assessmentComponentId: sciT1Detail.assessmentStructure.components[0].id,
+            entryStatus: "SCORED",
+            score: 90,
+          },
+        ],
+      });
+      await ctClient.request("POST", `/api/v1/results/sheets/${sciT1Sheet.id}/submit`, {});
+
+      const midAnnuals = (await head.request("GET", `/api/v1/results/enrollments/${enrollment1Id}/annual`)).data.annualResults;
+      assert.equal(midAnnuals[0].status, "NEEDS_RECALCULATION");
+
+      const annual2 = await head.request("POST", "/api/v1/results/annual/finalize", {
+        academicSessionId: s1.id,
+        studentEnrollmentIds: [enrollment1Id],
+        reason: "Recalculated after lab mark update",
+      });
+      assert.equal(annual2.status, 201);
+      assert.equal(annual2.data.annualResults[0].versionNumber, 2);
+      assert.equal(Number(annual2.data.annualResults[0].overallAverageDisplay), 87.5);
+
+      const finalAnnuals = (await head.request("GET", `/api/v1/results/enrollments/${enrollment1Id}/annual`)).data.annualResults;
+      assert.equal(finalAnnuals.length, 2);
+      assert.equal(finalAnnuals[0].status, "FINALIZED");
+      assert.equal(finalAnnuals[1].status, "SUPERSEDED");
+
+      // 4. Promotion (Class Teacher-only per SO-01): Branch Head lacks CTA & students.promote -> rejected (403); Class Teacher succeeds!
+      assert.equal(
+        (
+          await head.request("POST", "/api/v1/students/promotions", {
+            promotionTermId: t2.id,
+            targetAcademicSessionId: s2.id,
+            items: [{ studentId, sourceEnrollmentId: enrollment1Id, targetClassId: pri6.id }],
+          })
+        ).status,
+        403,
+      );
+
+      const promoted = await ctClient.request("POST", "/api/v1/students/promotions", {
+        promotionTermId: t2.id,
+        targetAcademicSessionId: s2.id,
+        items: [
+          {
+            studentId,
+            sourceEnrollmentId: enrollment1Id,
+            targetClassId: pri6.id,
+            note: "Promoted to Primary 6",
+          },
+        ],
+      });
+      assert.equal(promoted.status, 201);
+      assert.equal(promoted.data.promotions[0].targetPlacement.changeReason, "PROMOTION");
+      assert.equal(promoted.data.promotions[0].targetPlacement.schoolClassId, pri6.id);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (suffix) {
+        await prisma.authSession.deleteMany({
+          where: { account: { username: { contains: suffix } } },
+        });
+      }
+      await disconnectPrisma();
+    }
+  },
+);

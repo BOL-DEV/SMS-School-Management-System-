@@ -1,0 +1,2160 @@
+// BOLXOLVE School Management Platform — Stage 8 schema baseline
+// Generated as the Stage 8 implementation baseline for Working Specification v1.9.
+// Tenant integrity beyond simple FKs is applied in the reviewed SQL migrations.
+// Do not use `db push` in shared or production environments; use Prisma Migrate.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationStatus {
+  SETUP
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+
+  @@map("organization_status")
+}
+
+enum BranchStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+
+  @@map("branch_status")
+}
+
+enum AccountScope {
+  PLATFORM
+  ORGANIZATION
+  BRANCH
+
+  @@map("account_scope")
+}
+
+enum AccountStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  SUSPENDED
+  LOCKED
+
+  @@map("account_status")
+}
+
+enum AcademicSessionStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+
+  @@map("academic_session_status")
+}
+
+enum AcademicTermStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  COMPLETED
+
+  @@map("academic_term_status")
+}
+
+enum RecordStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("record_status")
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  WITHDRAWN
+  TRANSFERRED
+  GRADUATED
+
+  @@map("student_status")
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  WITHDRAWN
+  TRANSFERRED_OUT
+  CANCELLED
+
+  @@map("enrollment_status")
+}
+
+enum PlacementChangeReason {
+  INITIAL
+  INTRA_SESSION_TRANSFER
+  PROMOTION
+  REPEAT
+  MANUAL_PLACEMENT
+
+  @@map("placement_change_reason")
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  OTHER
+
+  @@map("employment_type")
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  INACTIVE
+  LEFT
+
+  @@map("employment_status")
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  ENDED
+  REVOKED
+
+  @@map("assignment_status")
+}
+
+enum AssignmentSource {
+  DIRECT
+  APPROVED_REQUEST
+
+  @@map("assignment_source")
+}
+
+enum TeachingRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("teaching_request_status")
+}
+
+enum ResultEntryMode {
+  CLASS_TEACHER
+  SUBJECT_TEACHER
+
+  @@map("result_entry_mode")
+}
+
+enum ApprovalMode {
+  REQUIRES_APPROVAL
+  DIRECT_PUBLISH
+
+  @@map("approval_mode")
+}
+
+enum ScoreTreatment {
+  ZERO
+  EXCLUDE
+  REQUIRE_RESOLUTION
+
+  @@map("score_treatment")
+}
+
+enum GradingScaleStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+
+  @@map("grading_scale_status")
+}
+
+enum AssessmentStructureStatus {
+  DRAFT
+  ACTIVE
+  LOCKED
+
+  @@map("assessment_structure_status")
+}
+
+enum ResultSheetStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_CLASS_TEACHER_REVIEW
+  UNDER_BRANCH_REVIEW
+  APPROVED
+  RETURNED_FOR_CORRECTION
+  PUBLISHED
+  REOPENED
+
+  @@map("result_sheet_status")
+}
+
+enum AssessmentEntryStatus {
+  SCORED
+  ABSENT
+  MISSING
+  EXEMPTED
+  NOT_APPLICABLE
+
+  @@map("assessment_entry_status")
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  ACCEPTED
+  RETURNED_FOR_CORRECTION
+  SUPERSEDED
+
+  @@map("submission_status")
+}
+
+enum ReviewStage {
+  CLASS_TEACHER_REVIEW
+  BRANCH_APPROVAL
+
+  @@map("review_stage")
+}
+
+enum ReviewDecision {
+  APPROVED
+  RETURNED_FOR_CORRECTION
+
+  @@map("review_decision")
+}
+
+enum TemplateVersionStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+
+  @@map("template_version_status")
+}
+
+enum ReportCommentType {
+  CLASS_TEACHER
+  BRANCH_HEAD
+  GENERAL
+
+  @@map("report_comment_type")
+}
+
+enum GenerationBatchStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  PARTIAL_FAILURE
+  FAILED
+
+  @@map("generation_batch_status")
+}
+
+enum GeneratedReportStatus {
+  GENERATED
+  PUBLISHED
+  SUPERSEDED
+  REVOKED
+
+  @@map("generated_report_status")
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+
+  @@map("billing_interval")
+}
+
+enum EntitlementValueType {
+  BOOLEAN
+  INTEGER
+  TEXT
+
+  @@map("entitlement_value_type")
+}
+
+enum PlanVersionStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+
+  @@map("plan_version_status")
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  GRACE_PERIOD
+  SUSPENDED
+  CANCELED
+  EXPIRED
+
+  @@map("subscription_status")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  OVERDUE
+  VOID
+  UNCOLLECTIBLE
+
+  @@map("invoice_status")
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+
+  @@map("payment_status")
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+
+  @@map("webhook_processing_status")
+}
+
+enum SubscriptionActorType {
+  USER
+  PLATFORM_ADMIN
+  PAYMENT_PROVIDER
+  SYSTEM
+
+  @@map("subscription_actor_type")
+}
+
+enum DomainType {
+  CUSTOM_DOMAIN
+
+  @@map("domain_type")
+}
+
+enum DomainStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  ACTIVE
+  FAILED
+  DISABLED
+
+  @@map("domain_status")
+}
+
+enum DomainVerificationMethod {
+  DNS_TXT
+
+  @@map("domain_verification_method")
+}
+
+enum SslStatus {
+  NOT_REQUESTED
+  PENDING
+  ACTIVE
+  FAILED
+
+  @@map("ssl_status")
+}
+
+enum CumulativeVisibilityMode {
+  AFTER_EACH_TERM_PUBLICATION
+  MANUAL_RELEASE
+  ANNUAL_ONLY
+
+  @@map("cumulative_visibility_mode")
+}
+
+enum AnnualResultMode {
+  REQUIRED
+  OPTIONAL
+
+  @@map("annual_result_mode")
+}
+
+enum CumulativeResultStatus {
+  PROVISIONAL
+  READY
+  FINALIZED
+  NEEDS_RECALCULATION
+  SUPERSEDED
+
+  @@map("cumulative_result_status")
+}
+
+enum ReportScope {
+  TERM
+  ANNUAL
+
+  @@map("report_scope")
+}
+
+enum PricingAgreementMode {
+  CUSTOM_UNIT_RATE
+  FIXED_DISCOUNT
+  PERCENTAGE_DISCOUNT
+
+  @@map("pricing_agreement_mode")
+}
+
+enum PricingAgreementStatus {
+  ACTIVE
+  ENDED
+  SUPERSEDED
+
+  @@map("pricing_agreement_status")
+}
+
+enum BillingPeriodStatus {
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  GRACE_PERIOD
+  SUSPENDED
+
+  @@map("billing_period_status")
+}
+
+enum BillingLedgerEntryType {
+  ENROLLMENT_CHARGE
+  ADDITIONAL_ENROLLMENT_CHARGE
+  BILLING_CREDIT
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  PAYMENT_REVERSAL
+  REFUND
+  CREDIT_APPLIED
+
+  @@map("billing_ledger_entry_type")
+}
+
+enum TermBillingDocumentType {
+  INVOICE
+  RECEIPT
+  STATEMENT_SNAPSHOT
+
+  @@map("term_billing_document_type")
+}
+
+enum EnrollmentChargeStatus {
+  ACTIVE
+  PARTIALLY_CREDITED
+  FULLY_CREDITED
+
+  @@map("enrollment_charge_status")
+}
+
+model SchoolOrganization {
+  id              String                      @id @default(uuid()) @db.Uuid
+  name            String                      @db.VarChar(180)
+  slug            String                      @db.VarChar(80)
+  status          OrganizationStatus          @default(SETUP)
+  country         String                      @default("Nigeria") @db.VarChar(80)
+  timezone        String                      @default("Africa/Lagos") @db.VarChar(80)
+  logoUrl         String?                     @map("logo_url") @db.Text
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branches        Branch[]                    @relation("Branch_organizationId_SchoolOrganization")
+  userAccounts    UserAccount[]               @relation("UserAccount_organizationId_SchoolOrganization")
+  roles           Role[]                      @relation("Role_organizationId_SchoolOrganization")
+  billingProfile  OrganizationBillingProfile? @relation("OrganizationBillingProfile_organizationId_SchoolOrganization")
+  subscriptions   Subscription[]              @relation("Subscription_organizationId_SchoolOrganization")
+  billingInvoices BillingInvoice[]            @relation("BillingInvoice_organizationId_SchoolOrganization")
+  domains                OrganizationDomain[]           @relation("OrganizationDomain_organizationId_SchoolOrganization")
+  usageSnapshots         OrganizationUsageSnapshot[]    @relation("OrganizationUsageSnapshot_organizationId_SchoolOrganization")
+  notifications          InAppNotification[]            @relation("InAppNotification_organizationId_SchoolOrganization")
+  pricingAgreements      OrganizationPricingAgreement[] @relation("OrganizationPricingAgreement_organizationId_SchoolOrganization")
+  billingPeriods         OrganizationBillingPeriod[]    @relation("OrganizationBillingPeriod_organizationId_SchoolOrganization")
+  termEnrollmentCharges  TermEnrollmentCharge[]         @relation("TermEnrollmentCharge_organizationId_SchoolOrganization")
+  billingLedgerEntries   BillingLedgerEntry[]           @relation("BillingLedgerEntry_organizationId_SchoolOrganization")
+  billingCredits         BillingCredit[]                @relation("BillingCredit_organizationId_SchoolOrganization")
+  termBillingDocuments   TermBillingDocument[]          @relation("TermBillingDocument_organizationId_SchoolOrganization")
+  termBillingPayments    TermBillingPayment[]           @relation("TermBillingPayment_organizationId_SchoolOrganization")
+  platformAuditLogs      PlatformAuditLog[]             @relation("PlatformAuditLog_organizationId_SchoolOrganization")
+
+  @@unique([slug])
+  @@index([status])
+  @@map("school_organization")
+}
+
+model Branch {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  organizationId              String                      @map("organization_id") @db.Uuid
+  name                        String                      @db.VarChar(160)
+  code                        String                      @db.VarChar(40)
+  slug                        String                      @db.VarChar(80)
+  status                      BranchStatus                @default(ACTIVE)
+  address                     String?                     @db.Text
+  phoneNumber                 String?                     @map("phone_number") @db.VarChar(40)
+  createdAt                   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization                SchoolOrganization          @relation("Branch_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  userAccounts                UserAccount[]               @relation("UserAccount_branchId_Branch")
+  roles                       Role[]                      @relation("Role_branchId_Branch")
+  academicSessions            AcademicSession[]           @relation("AcademicSession_branchId_Branch")
+  academicTerms               AcademicTerm[]              @relation("AcademicTerm_branchId_Branch")
+  schoolClasses               SchoolClass[]               @relation("SchoolClass_branchId_Branch")
+  classArms                   ClassArm[]                  @relation("ClassArm_branchId_Branch")
+  students                    Student[]                   @relation("Student_branchId_Branch")
+  studentEnrollments          StudentEnrollment[]         @relation("StudentEnrollment_branchId_Branch")
+  studentClassPlacements      StudentClassPlacement[]     @relation("StudentClassPlacement_branchId_Branch")
+  subjects                    Subject[]                   @relation("Subject_branchId_Branch")
+  classSubjects               ClassSubject[]              @relation("ClassSubject_branchId_Branch")
+  studentPromotionRecords     StudentPromotionRecord[]    @relation("StudentPromotionRecord_branchId_Branch")
+  teacherProfiles             TeacherProfile[]            @relation("TeacherProfile_branchId_Branch")
+  classTeacherAssignments     ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_branchId_Branch")
+  teachingAssignments         TeachingAssignment[]        @relation("TeachingAssignment_branchId_Branch")
+  teachingAssignmentRequests  TeachingAssignmentRequest[] @relation("TeachingAssignmentRequest_branchId_Branch")
+  branchSettings              BranchSettings?             @relation("BranchSettings_branchId_Branch")
+  gradingScales               GradingScale[]              @relation("GradingScale_branchId_Branch")
+  gradingScaleBands           GradingScaleBand[]          @relation("GradingScaleBand_branchId_Branch")
+  assessmentStructures        AssessmentStructure[]       @relation("AssessmentStructure_branchId_Branch")
+  assessmentComponents        AssessmentComponent[]       @relation("AssessmentComponent_branchId_Branch")
+  resultSheets                ResultSheet[]               @relation("ResultSheet_branchId_Branch")
+  studentSubjectResults       StudentSubjectResult[]      @relation("StudentSubjectResult_branchId_Branch")
+  assessmentScores            AssessmentScore[]           @relation("AssessmentScore_branchId_Branch")
+  resultSheetSubmissions      ResultSheetSubmission[]     @relation("ResultSheetSubmission_branchId_Branch")
+  resultReviews               ResultReview[]              @relation("ResultReview_branchId_Branch")
+  resultSheetVersions         ResultSheetVersion[]        @relation("ResultSheetVersion_branchId_Branch")
+  resultAuditLogs             ResultAuditLog[]            @relation("ResultAuditLog_branchId_Branch")
+  reportCardTemplates         ReportCardTemplate[]        @relation("ReportCardTemplate_branchId_Branch")
+  reportCardTemplateVersions  ReportCardTemplateVersion[] @relation("ReportCardTemplateVersion_branchId_Branch")
+  reportCardComments          ReportCardComment[]         @relation("ReportCardComment_branchId_Branch")
+  reportCardGenerationBatches ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_branchId_Branch")
+  generatedReportCards        GeneratedReportCard[]       @relation("GeneratedReportCard_branchId_Branch")
+  cumulativeResultSnapshots   CumulativeResultSnapshot[]  @relation("CumulativeResultSnapshot_branchId_Branch")
+  annualResults               AnnualResult[]              @relation("AnnualResult_branchId_Branch")
+  annualResultSubjects        AnnualResultSubject[]       @relation("AnnualResultSubject_branchId_Branch")
+  studentPortalAccounts       StudentPortalAccount[]      @relation("StudentPortalAccount_branchId_Branch")
+  studentPortalSettings       StudentPortalSettings?      @relation("StudentPortalSettings_branchId_Branch")
+  domains                     OrganizationDomain[]        @relation("OrganizationDomain_branchId_Branch")
+  notifications               InAppNotification[]         @relation("InAppNotification_branchId_Branch")
+  termEnrollmentCharges       TermEnrollmentCharge[]      @relation("TermEnrollmentCharge_branchId_Branch")
+  billingLedgerEntries        BillingLedgerEntry[]        @relation("BillingLedgerEntry_branchId_Branch")
+  billingCredits              BillingCredit[]             @relation("BillingCredit_branchId_Branch")
+  platformAuditLogs           PlatformAuditLog[]          @relation("PlatformAuditLog_branchId_Branch")
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@map("branch")
+}
+
+model UserAccount {
+  id                                 String                      @id @default(uuid()) @db.Uuid
+  username                           String                      @db.VarChar(80)
+  fullName                           String                      @map("full_name") @db.VarChar(180)
+  passwordHash                       String                      @map("password_hash") @db.VarChar(255)
+  email                              String?                     @db.VarChar(254)
+  emailVerifiedAt                    DateTime?                   @map("email_verified_at") @db.Timestamptz(6)
+  phoneNumber                        String?                     @map("phone_number") @db.VarChar(40)
+  scopeType                          AccountScope                @map("scope_type")
+  organizationId                     String?                     @map("organization_id") @db.Uuid
+  branchId                           String?                     @map("branch_id") @db.Uuid
+  status                             AccountStatus               @default(PENDING_ACTIVATION)
+  mustChangePassword                 Boolean                     @default(true) @map("must_change_password")
+  lastLoginAt                        DateTime?                   @map("last_login_at") @db.Timestamptz(6)
+  createdAt                          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization                       SchoolOrganization?         @relation("UserAccount_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch                             Branch?                     @relation("UserAccount_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  accountRoles                       AccountRole[]               @relation("AccountRole_accountId_UserAccount")
+  roleAssignmentsMade                AccountRole[]               @relation("AccountRole_assignedByAccountId_UserAccount")
+  authSessions                       AuthSession[]               @relation("AuthSession_accountId_UserAccount")
+  academicSessionsCreated            AcademicSession[]           @relation("AcademicSession_createdByAccountId_UserAccount")
+  studentEnrollmentsCreated          StudentEnrollment[]         @relation("StudentEnrollment_createdByAccountId_UserAccount")
+  placementsRecorded                 StudentClassPlacement[]     @relation("StudentClassPlacement_recordedByAccountId_UserAccount")
+  studentPromotionsPerformed         StudentPromotionRecord[]    @relation("StudentPromotionRecord_performedByAccountId_UserAccount")
+  teacherProfile                     TeacherProfile?             @relation("TeacherProfile_accountId_UserAccount")
+  classTeacherAssignmentsMade        ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_assignedByAccountId_UserAccount")
+  teachingAssignmentsMade            TeachingAssignment[]        @relation("TeachingAssignment_assignedByAccountId_UserAccount")
+  teachingAssignmentRequestsReviewed TeachingAssignmentRequest[] @relation("TeachingAssignmentRequest_reviewedByAccountId_UserAccount")
+  resultSheetsCreated                ResultSheet[]               @relation("ResultSheet_createdByAccountId_UserAccount")
+  resultSheetsSubmitted              ResultSheet[]               @relation("ResultSheet_submittedByAccountId_UserAccount")
+  resultSheetsPublished              ResultSheet[]               @relation("ResultSheet_publishedByAccountId_UserAccount")
+  scoresRecorded                     AssessmentScore[]           @relation("AssessmentScore_recordedByAccountId_UserAccount")
+  resultSubmissions                  ResultSheetSubmission[]     @relation("ResultSheetSubmission_submitterAccountId_UserAccount")
+  resultReviewsMade                  ResultReview[]              @relation("ResultReview_reviewedByAccountId_UserAccount")
+  resultVersionsPublished            ResultSheetVersion[]        @relation("ResultSheetVersion_publishedByAccountId_UserAccount")
+  resultAuditEvents                  ResultAuditLog[]            @relation("ResultAuditLog_actorAccountId_UserAccount")
+  reportTemplatesCreated             ReportCardTemplate[]        @relation("ReportCardTemplate_createdByAccountId_UserAccount")
+  reportTemplateVersionsCreated      ReportCardTemplateVersion[] @relation("ReportCardTemplateVersion_createdByAccountId_UserAccount")
+  reportCardCommentsCreated          ReportCardComment[]         @relation("ReportCardComment_createdByAccountId_UserAccount")
+  reportBatchesStarted               ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_startedByAccountId_UserAccount")
+  reportsGenerated                   GeneratedReportCard[]       @relation("GeneratedReportCard_generatedByAccountId_UserAccount")
+  reportsPublished                   GeneratedReportCard[]       @relation("GeneratedReportCard_publishedByAccountId_UserAccount")
+  reportsRevoked                     GeneratedReportCard[]       @relation("GeneratedReportCard_revokedByAccountId_UserAccount")
+  studentPortalAccount               StudentPortalAccount?       @relation("StudentPortalAccount_accountId_UserAccount")
+  studentPortalAccountsCreated       StudentPortalAccount[]      @relation("StudentPortalAccount_createdByAccountId_UserAccount")
+  studentPortalSettingsUpdated       StudentPortalSettings[]     @relation("StudentPortalSettings_updatedByAccountId_UserAccount")
+  subscriptionEvents                 SubscriptionEvent[]         @relation("SubscriptionEvent_actorAccountId_UserAccount")
+  cumulativeSnapshotsReleased        CumulativeResultSnapshot[]  @relation("CumulativeResultSnapshot_releasedByAccountId_UserAccount")
+  annualResultsFinalized             AnnualResult[]                 @relation("AnnualResult_finalizedByAccountId_UserAccount")
+  notificationsReceived              InAppNotification[]            @relation("InAppNotification_recipientAccountId_UserAccount")
+  platformPricingCreated             PlatformPricingRate[]          @relation("PlatformPricingRate_createdByAccountId_UserAccount")
+  platformPricingEnded               PlatformPricingRate[]          @relation("PlatformPricingRate_endedByAccountId_UserAccount")
+  orgAgreementsCreated               OrganizationPricingAgreement[] @relation("OrganizationPricingAgreement_createdByAccountId_UserAccount")
+  orgAgreementsUpdated               OrganizationPricingAgreement[] @relation("OrganizationPricingAgreement_updatedByAccountId_UserAccount")
+  orgAgreementsEnded                 OrganizationPricingAgreement[] @relation("OrganizationPricingAgreement_endedByAccountId_UserAccount")
+  billingLedgerActorEntries          BillingLedgerEntry[]           @relation("BillingLedgerEntry_actorAccountId_UserAccount")
+  billingCreditsIssued               BillingCredit[]                @relation("BillingCredit_issuedByAccountId_UserAccount")
+  termBillingDocsIssued              TermBillingDocument[]          @relation("TermBillingDocument_issuedByAccountId_UserAccount")
+  termPaymentsInitiated              TermBillingPayment[]           @relation("TermBillingPayment_initiatedByAccountId_UserAccount")
+  termPaymentsConfirmed              TermBillingPayment[]           @relation("TermBillingPayment_confirmedByAccountId_UserAccount")
+  platformConfigsUpdated             PlatformConfig[]               @relation("PlatformConfig_updatedByAccountId_UserAccount")
+  platformAuditLogsActed             PlatformAuditLog[]             @relation("PlatformAuditLog_actorAccountId_UserAccount")
+
+  @@unique([username])
+  @@unique([branchId, id])
+  @@index([organizationId, status])
+  @@index([branchId, status])
+  @@index([email])
+  @@map("user_account")
+}
+
+model Role {
+  id              String              @id @default(uuid()) @db.Uuid
+  name            String              @db.VarChar(100)
+  scopeType       AccountScope        @map("scope_type")
+  organizationId  String?             @map("organization_id") @db.Uuid
+  branchId        String?             @map("branch_id") @db.Uuid
+  isSystemRole    Boolean             @default(false) @map("is_system_role")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization    SchoolOrganization? @relation("Role_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch          Branch?             @relation("Role_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  rolePermissions RolePermission[]    @relation("RolePermission_roleId_Role")
+  accountRoles    AccountRole[]       @relation("AccountRole_roleId_Role")
+
+  @@index([organizationId])
+  @@index([branchId])
+  @@map("role")
+}
+
+model Permission {
+  id              String           @id @default(uuid()) @db.Uuid
+  key             String           @db.VarChar(120)
+  description     String?          @db.Text
+  module          String           @db.VarChar(60)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  rolePermissions RolePermission[] @relation("RolePermission_permissionId_Permission")
+
+  @@unique([key])
+  @@map("permission")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.Uuid
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  role         Role       @relation("RolePermission_roleId_Role", fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation("RolePermission_permissionId_Permission", fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permission")
+}
+
+model AccountRole {
+  id                  String       @id @default(uuid()) @db.Uuid
+  accountId           String       @map("account_id") @db.Uuid
+  roleId              String       @map("role_id") @db.Uuid
+  assignedByAccountId String?      @map("assigned_by_account_id") @db.Uuid
+  assignedAt          DateTime     @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  account             UserAccount  @relation("AccountRole_accountId_UserAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  role                Role         @relation("AccountRole_roleId_Role", fields: [roleId], references: [id], onDelete: Cascade)
+  assignedBy          UserAccount? @relation("AccountRole_assignedByAccountId_UserAccount", fields: [assignedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, roleId])
+  @@index([roleId])
+  @@map("account_role")
+}
+
+model AuthSession {
+  id               String      @id @default(uuid()) @db.Uuid
+  accountId        String      @map("account_id") @db.Uuid
+  refreshTokenHash String      @map("refresh_token_hash") @db.VarChar(255)
+  deviceLabel      String?     @map("device_label") @db.VarChar(160)
+  lastUsedAt       DateTime?   @map("last_used_at") @db.Timestamptz(6)
+  expiresAt        DateTime    @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime?   @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  account          UserAccount @relation("AuthSession_accountId_UserAccount", fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([refreshTokenHash])
+  @@index([accountId, expiresAt])
+  @@index([accountId, revokedAt])
+  @@map("auth_session")
+}
+
+model AcademicSession {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  branchId                String                   @map("branch_id") @db.Uuid
+  name                    String                   @db.VarChar(100)
+  code                    String?                  @db.VarChar(50)
+  startDate               DateTime                 @map("start_date") @db.Date
+  endDate                 DateTime                 @map("end_date") @db.Date
+  status                  AcademicSessionStatus    @default(DRAFT)
+  createdByAccountId      String                   @map("created_by_account_id") @db.Uuid
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                  Branch                   @relation("AcademicSession_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy               UserAccount              @relation("AcademicSession_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  terms                   AcademicTerm[]           @relation("AcademicTerm_academicSessionId_AcademicSession")
+  studentEnrollments      StudentEnrollment[]      @relation("StudentEnrollment_academicSessionId_AcademicSession")
+  classSubjects               ClassSubject[]              @relation("ClassSubject_academicSessionId_AcademicSession")
+  classTeacherAssignments     ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_academicSessionId_AcademicSession")
+  cumulativeResultSnapshots   CumulativeResultSnapshot[]  @relation("CumulativeResultSnapshot_academicSessionId_AcademicSession")
+  annualResults               AnnualResult[]              @relation("AnnualResult_academicSessionId_AcademicSession")
+  reportCardGenerationBatches ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_academicSessionId_AcademicSession")
+  generatedReportCards        GeneratedReportCard[]       @relation("GeneratedReportCard_academicSessionId_AcademicSession")
+
+  @@unique([branchId, name])
+  @@unique([branchId, id])
+  @@index([branchId, status])
+  @@map("academic_session")
+}
+
+model AcademicTerm {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  branchId                    String                      @map("branch_id") @db.Uuid
+  academicSessionId           String                      @map("academic_session_id") @db.Uuid
+  name                        String                      @db.VarChar(80)
+  sequenceNumber              Int                         @map("sequence_number")
+  startDate                   DateTime                    @map("start_date") @db.Date
+  endDate                     DateTime                    @map("end_date") @db.Date
+  isPromotionTerm             Boolean                     @default(false) @map("is_promotion_term")
+  status                      AcademicTermStatus          @default(DRAFT)
+  createdAt                   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                      Branch                      @relation("AcademicTerm_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  academicSession             AcademicSession             @relation("AcademicTerm_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  promotionRecords            StudentPromotionRecord[]    @relation("StudentPromotionRecord_promotionTermId_AcademicTerm")
+  assessmentStructures        AssessmentStructure[]       @relation("AssessmentStructure_academicTermId_AcademicTerm")
+  resultSheets                ResultSheet[]               @relation("ResultSheet_academicTermId_AcademicTerm")
+  reportCardComments          ReportCardComment[]         @relation("ReportCardComment_academicTermId_AcademicTerm")
+  reportCardGenerationBatches ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_academicTermId_AcademicTerm")
+  generatedReportCards        GeneratedReportCard[]       @relation("GeneratedReportCard_academicTermId_AcademicTerm")
+  termEnrollmentCharges       TermEnrollmentCharge[]      @relation("TermEnrollmentCharge_academicTermId_AcademicTerm")
+  billingLedgerEntries        BillingLedgerEntry[]        @relation("BillingLedgerEntry_academicTermId_AcademicTerm")
+  billingCredits              BillingCredit[]             @relation("BillingCredit_academicTermId_AcademicTerm")
+
+  @@unique([academicSessionId, sequenceNumber])
+  @@unique([branchId, id])
+  @@unique([branchId, academicSessionId, id])
+  @@index([branchId, academicSessionId])
+  @@index([branchId, isPromotionTerm])
+  @@map("academic_term")
+}
+
+model SchoolClass {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  branchId                    String                      @map("branch_id") @db.Uuid
+  name                        String                      @db.VarChar(80)
+  code                        String                      @db.VarChar(40)
+  displayOrder                Int?                        @map("display_order")
+  status                      RecordStatus                @default(ACTIVE)
+  createdAt                   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                      Branch                      @relation("SchoolClass_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  arms                        ClassArm[]                  @relation("ClassArm_schoolClassId_SchoolClass")
+  studentPlacements           StudentClassPlacement[]     @relation("StudentClassPlacement_schoolClassId_SchoolClass")
+  classSubjects               ClassSubject[]              @relation("ClassSubject_schoolClassId_SchoolClass")
+  classTeacherAssignments     ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_schoolClassId_SchoolClass")
+  reportCardGenerationBatches ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_schoolClassId_SchoolClass")
+
+  @@unique([branchId, code])
+  @@unique([branchId, id])
+  @@index([branchId, status])
+  @@map("school_class")
+}
+
+model ClassArm {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  branchId                    String                      @map("branch_id") @db.Uuid
+  schoolClassId               String                      @map("school_class_id") @db.Uuid
+  name                        String                      @db.VarChar(60)
+  code                        String?                     @db.VarChar(40)
+  displayOrder                Int?                        @map("display_order")
+  status                      RecordStatus                @default(ACTIVE)
+  createdAt                   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                      Branch                      @relation("ClassArm_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  schoolClass                 SchoolClass                 @relation("ClassArm_schoolClassId_SchoolClass", fields: [schoolClassId], references: [id], onDelete: Restrict)
+  studentPlacements           StudentClassPlacement[]     @relation("StudentClassPlacement_classArmId_ClassArm")
+  classTeacherAssignments     ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_classArmId_ClassArm")
+  teachingAssignments         TeachingAssignment[]        @relation("TeachingAssignment_classArmId_ClassArm")
+  teachingAssignmentRequests  TeachingAssignmentRequest[] @relation("TeachingAssignmentRequest_classArmId_ClassArm")
+  resultSheets                ResultSheet[]               @relation("ResultSheet_classArmId_ClassArm")
+  reportCardGenerationBatches ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_classArmId_ClassArm")
+
+  @@unique([schoolClassId, name])
+  @@unique([branchId, schoolClassId, id])
+  @@index([branchId, schoolClassId])
+  @@map("class_arm")
+}
+
+model Student {
+  id               String                   @id @default(uuid()) @db.Uuid
+  branchId         String                   @map("branch_id") @db.Uuid
+  admissionNumber  String                   @map("admission_number") @db.VarChar(50)
+  firstName        String                   @map("first_name") @db.VarChar(100)
+  lastName         String                   @map("last_name") @db.VarChar(100)
+  middleName       String?                  @map("middle_name") @db.VarChar(100)
+  preferredName    String?                  @map("preferred_name") @db.VarChar(100)
+  dateOfBirth      DateTime?                @map("date_of_birth") @db.Date
+  gender           String?                  @db.VarChar(30)
+  photoUrl         String?                  @map("photo_url") @db.Text
+  admissionDate    DateTime?                @map("admission_date") @db.Date
+  phoneNumber      String?                  @map("phone_number") @db.VarChar(40)
+  email                      String?                  @db.VarChar(254)
+  previousAdmissionReference String?                  @map("previous_admission_reference") @db.VarChar(80)
+  status                     StudentStatus            @default(ACTIVE)
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch           Branch                   @relation("Student_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  enrollments      StudentEnrollment[]      @relation("StudentEnrollment_studentId_Student")
+  promotionRecords StudentPromotionRecord[] @relation("StudentPromotionRecord_studentId_Student")
+  portalAccount    StudentPortalAccount?    @relation("StudentPortalAccount_studentId_Student")
+
+  @@unique([branchId, admissionNumber])
+  @@unique([branchId, id])
+  @@index([branchId, status])
+  @@index([branchId, lastName, firstName])
+  @@map("student")
+}
+
+model StudentEnrollment {
+  id                       String                   @id @default(uuid()) @db.Uuid
+  branchId                 String                   @map("branch_id") @db.Uuid
+  studentId                String                   @map("student_id") @db.Uuid
+  academicSessionId        String                   @map("academic_session_id") @db.Uuid
+  enrollmentDate           DateTime                 @map("enrollment_date") @db.Date
+  status                   EnrollmentStatus         @default(ACTIVE)
+  createdByAccountId       String                   @map("created_by_account_id") @db.Uuid
+  createdAt                DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                   Branch                   @relation("StudentEnrollment_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  student                  Student                  @relation("StudentEnrollment_studentId_Student", fields: [studentId], references: [id], onDelete: Restrict)
+  academicSession          AcademicSession          @relation("StudentEnrollment_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  createdBy                UserAccount              @relation("StudentEnrollment_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  classPlacements          StudentClassPlacement[]  @relation("StudentClassPlacement_studentEnrollmentId_StudentEnrollment")
+  promotionRecordsAsSource StudentPromotionRecord[] @relation("StudentPromotionRecord_sourceEnrollmentId_StudentEnrollment")
+  promotionRecordsAsTarget StudentPromotionRecord?  @relation("StudentPromotionRecord_targetEnrollmentId_StudentEnrollment")
+  subjectResults            StudentSubjectResult[]     @relation("StudentSubjectResult_studentEnrollmentId_StudentEnrollment")
+  reportCardComments        ReportCardComment[]        @relation("ReportCardComment_studentEnrollmentId_StudentEnrollment")
+  generatedReportCards      GeneratedReportCard[]      @relation("GeneratedReportCard_studentEnrollmentId_StudentEnrollment")
+  cumulativeResultSnapshots CumulativeResultSnapshot[] @relation("CumulativeResultSnapshot_studentEnrollmentId_StudentEnrollment")
+  annualResults             AnnualResult[]             @relation("AnnualResult_studentEnrollmentId_StudentEnrollment")
+  termEnrollmentCharges     TermEnrollmentCharge[]     @relation("TermEnrollmentCharge_studentEnrollmentId_StudentEnrollment")
+
+  @@unique([branchId, studentId, academicSessionId])
+  @@unique([branchId, id])
+  @@unique([branchId, studentId, id])
+  @@index([branchId, academicSessionId, status])
+  @@index([studentId])
+  @@map("student_enrollment")
+}
+
+model StudentClassPlacement {
+  id                       String                   @id @default(uuid()) @db.Uuid
+  branchId                 String                   @map("branch_id") @db.Uuid
+  studentEnrollmentId      String                   @map("student_enrollment_id") @db.Uuid
+  schoolClassId            String                   @map("school_class_id") @db.Uuid
+  classArmId               String?                  @map("class_arm_id") @db.Uuid
+  effectiveFrom            DateTime                 @map("effective_from") @db.Date
+  effectiveTo              DateTime?                @map("effective_to") @db.Date
+  changeReason             PlacementChangeReason    @map("change_reason")
+  recordedByAccountId      String                   @map("recorded_by_account_id") @db.Uuid
+  createdAt                DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                   Branch                   @relation("StudentClassPlacement_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  studentEnrollment        StudentEnrollment        @relation("StudentClassPlacement_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  schoolClass              SchoolClass              @relation("StudentClassPlacement_schoolClassId_SchoolClass", fields: [schoolClassId], references: [id], onDelete: Restrict)
+  classArm                 ClassArm?                @relation("StudentClassPlacement_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  recordedBy               UserAccount              @relation("StudentClassPlacement_recordedByAccountId_UserAccount", fields: [recordedByAccountId], references: [id], onDelete: Restrict)
+  promotionRecordsAsSource StudentPromotionRecord[] @relation("StudentPromotionRecord_sourcePlacementId_StudentClassPlacement")
+  promotionRecordsAsTarget StudentPromotionRecord?  @relation("StudentPromotionRecord_targetPlacementId_StudentClassPlacement")
+  subjectResults           StudentSubjectResult[]   @relation("StudentSubjectResult_studentClassPlacementId_StudentClassPlacement")
+
+  @@unique([branchId, studentEnrollmentId, id])
+  @@index([branchId, studentEnrollmentId, effectiveTo])
+  @@index([branchId, schoolClassId, classArmId])
+  @@map("student_class_placement")
+}
+
+model Subject {
+  id            String         @id @default(uuid()) @db.Uuid
+  branchId      String         @map("branch_id") @db.Uuid
+  name          String         @db.VarChar(100)
+  code          String         @db.VarChar(40)
+  description   String?        @db.Text
+  status        RecordStatus   @default(ACTIVE)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch        Branch         @relation("Subject_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  classSubjects ClassSubject[] @relation("ClassSubject_subjectId_Subject")
+
+  @@unique([branchId, code])
+  @@unique([branchId, id])
+  @@index([branchId, status])
+  @@map("subject")
+}
+
+model ClassSubject {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  branchId                   String                      @map("branch_id") @db.Uuid
+  schoolClassId              String                      @map("school_class_id") @db.Uuid
+  subjectId                  String                      @map("subject_id") @db.Uuid
+  academicSessionId          String                      @map("academic_session_id") @db.Uuid
+  displayOrder               Int?                        @map("display_order")
+  status                     RecordStatus                @default(ACTIVE)
+  createdAt                  DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                     Branch                      @relation("ClassSubject_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  schoolClass                SchoolClass                 @relation("ClassSubject_schoolClassId_SchoolClass", fields: [schoolClassId], references: [id], onDelete: Restrict)
+  subject                    Subject                     @relation("ClassSubject_subjectId_Subject", fields: [subjectId], references: [id], onDelete: Restrict)
+  academicSession            AcademicSession             @relation("ClassSubject_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  teachingAssignments        TeachingAssignment[]        @relation("TeachingAssignment_classSubjectId_ClassSubject")
+  teachingAssignmentRequests TeachingAssignmentRequest[] @relation("TeachingAssignmentRequest_classSubjectId_ClassSubject")
+  assessmentStructures       AssessmentStructure[]       @relation("AssessmentStructure_classSubjectId_ClassSubject")
+  resultSheets               ResultSheet[]               @relation("ResultSheet_classSubjectId_ClassSubject")
+  annualResultSubjects       AnnualResultSubject[]       @relation("AnnualResultSubject_classSubjectId_ClassSubject")
+
+  @@unique([branchId, schoolClassId, subjectId, academicSessionId])
+  @@unique([branchId, id])
+  @@unique([branchId, schoolClassId, id])
+  @@index([branchId, academicSessionId, schoolClassId])
+  @@map("class_subject")
+}
+
+model StudentPromotionRecord {
+  id                   String                @id @default(uuid()) @db.Uuid
+  branchId             String                @map("branch_id") @db.Uuid
+  studentId            String                @map("student_id") @db.Uuid
+  promotionTermId      String                @map("promotion_term_id") @db.Uuid
+  sourceEnrollmentId   String                @map("source_enrollment_id") @db.Uuid
+  sourcePlacementId    String                @map("source_placement_id") @db.Uuid
+  targetEnrollmentId   String                @map("target_enrollment_id") @db.Uuid
+  targetPlacementId    String                @map("target_placement_id") @db.Uuid
+  performedByAccountId String                @map("performed_by_account_id") @db.Uuid
+  performedAt          DateTime              @default(now()) @map("performed_at") @db.Timestamptz(6)
+  note                 String?               @db.Text
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch               Branch                @relation("StudentPromotionRecord_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  student              Student               @relation("StudentPromotionRecord_studentId_Student", fields: [studentId], references: [id], onDelete: Restrict)
+  promotionTerm        AcademicTerm          @relation("StudentPromotionRecord_promotionTermId_AcademicTerm", fields: [promotionTermId], references: [id], onDelete: Restrict)
+  sourceEnrollment     StudentEnrollment     @relation("StudentPromotionRecord_sourceEnrollmentId_StudentEnrollment", fields: [sourceEnrollmentId], references: [id], onDelete: Restrict)
+  sourcePlacement      StudentClassPlacement @relation("StudentPromotionRecord_sourcePlacementId_StudentClassPlacement", fields: [sourcePlacementId], references: [id], onDelete: Restrict)
+  targetEnrollment     StudentEnrollment     @relation("StudentPromotionRecord_targetEnrollmentId_StudentEnrollment", fields: [targetEnrollmentId], references: [id], onDelete: Restrict)
+  targetPlacement      StudentClassPlacement @relation("StudentPromotionRecord_targetPlacementId_StudentClassPlacement", fields: [targetPlacementId], references: [id], onDelete: Restrict)
+  performedBy          UserAccount           @relation("StudentPromotionRecord_performedByAccountId_UserAccount", fields: [performedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([targetEnrollmentId])
+  @@unique([sourceEnrollmentId, promotionTermId])
+  @@unique([targetPlacementId])
+  @@index([branchId, studentId, performedAt])
+  @@map("student_promotion_record")
+}
+
+model TeacherProfile {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  branchId                   String                      @map("branch_id") @db.Uuid
+  accountId                  String                      @map("account_id") @db.Uuid
+  employeeNumber             String?                     @map("employee_number") @db.VarChar(50)
+  jobTitle                   String?                     @map("job_title") @db.VarChar(100)
+  employmentType             EmploymentType?             @map("employment_type")
+  employmentStatus           EmploymentStatus            @default(ACTIVE) @map("employment_status")
+  hireDate                   DateTime?                   @map("hire_date") @db.Date
+  notes                      String?                     @db.Text
+  createdAt                  DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                     Branch                      @relation("TeacherProfile_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  account                    UserAccount                 @relation("TeacherProfile_accountId_UserAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  classTeacherAssignments    ClassTeacherAssignment[]    @relation("ClassTeacherAssignment_teacherProfileId_TeacherProfile")
+  teachingAssignments        TeachingAssignment[]        @relation("TeachingAssignment_teacherProfileId_TeacherProfile")
+  teachingAssignmentRequests TeachingAssignmentRequest[] @relation("TeachingAssignmentRequest_teacherProfileId_TeacherProfile")
+
+  @@unique([accountId])
+  @@unique([branchId, employeeNumber])
+  @@unique([branchId, id])
+  @@index([branchId, employmentStatus])
+  @@map("teacher_profile")
+}
+
+model ClassTeacherAssignment {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  branchId            String                  @map("branch_id") @db.Uuid
+  teacherProfileId    String                  @map("teacher_profile_id") @db.Uuid
+  schoolClassId       String                  @map("school_class_id") @db.Uuid
+  classArmId          String?                 @map("class_arm_id") @db.Uuid
+  academicSessionId   String                  @map("academic_session_id") @db.Uuid
+  assignedByAccountId String                  @map("assigned_by_account_id") @db.Uuid
+  effectiveFrom       DateTime                @map("effective_from") @db.Date
+  effectiveTo         DateTime?               @map("effective_to") @db.Date
+  status              AssignmentStatus        @default(ACTIVE)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch              Branch                  @relation("ClassTeacherAssignment_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  teacherProfile      TeacherProfile          @relation("ClassTeacherAssignment_teacherProfileId_TeacherProfile", fields: [teacherProfileId], references: [id], onDelete: Restrict)
+  schoolClass         SchoolClass             @relation("ClassTeacherAssignment_schoolClassId_SchoolClass", fields: [schoolClassId], references: [id], onDelete: Restrict)
+  classArm            ClassArm?               @relation("ClassTeacherAssignment_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  academicSession     AcademicSession         @relation("ClassTeacherAssignment_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  assignedBy          UserAccount             @relation("ClassTeacherAssignment_assignedByAccountId_UserAccount", fields: [assignedByAccountId], references: [id], onDelete: Restrict)
+  resultSubmissions   ResultSheetSubmission[] @relation("ResultSheetSubmission_classTeacherAssignmentId_ClassTeacherAssignment")
+
+  @@index([branchId, academicSessionId, schoolClassId, classArmId, status])
+  @@index([teacherProfileId, academicSessionId])
+  @@map("class_teacher_assignment")
+}
+
+model TeachingAssignment {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  branchId            String                  @map("branch_id") @db.Uuid
+  teacherProfileId    String                  @map("teacher_profile_id") @db.Uuid
+  classSubjectId      String                  @map("class_subject_id") @db.Uuid
+  classArmId          String?                 @map("class_arm_id") @db.Uuid
+  assignedByAccountId String                  @map("assigned_by_account_id") @db.Uuid
+  assignmentSource    AssignmentSource        @map("assignment_source")
+  status              AssignmentStatus        @default(ACTIVE)
+  effectiveFrom       DateTime                @map("effective_from") @db.Date
+  effectiveTo         DateTime?               @map("effective_to") @db.Date
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch              Branch                  @relation("TeachingAssignment_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  teacherProfile      TeacherProfile          @relation("TeachingAssignment_teacherProfileId_TeacherProfile", fields: [teacherProfileId], references: [id], onDelete: Restrict)
+  classSubject        ClassSubject            @relation("TeachingAssignment_classSubjectId_ClassSubject", fields: [classSubjectId], references: [id], onDelete: Restrict)
+  classArm            ClassArm?               @relation("TeachingAssignment_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  assignedBy          UserAccount             @relation("TeachingAssignment_assignedByAccountId_UserAccount", fields: [assignedByAccountId], references: [id], onDelete: Restrict)
+  resultSubmissions   ResultSheetSubmission[] @relation("ResultSheetSubmission_teachingAssignmentId_TeachingAssignment")
+
+  @@index([branchId, classSubjectId, classArmId, status])
+  @@index([teacherProfileId, status])
+  @@map("teaching_assignment")
+}
+
+model TeachingAssignmentRequest {
+  id                  String                @id @default(uuid()) @db.Uuid
+  branchId            String                @map("branch_id") @db.Uuid
+  teacherProfileId    String                @map("teacher_profile_id") @db.Uuid
+  classSubjectId      String                @map("class_subject_id") @db.Uuid
+  classArmId          String?               @map("class_arm_id") @db.Uuid
+  requestMessage      String?               @map("request_message") @db.Text
+  status              TeachingRequestStatus @default(PENDING)
+  requestedAt         DateTime              @default(now()) @map("requested_at") @db.Timestamptz(6)
+  reviewedByAccountId String?               @map("reviewed_by_account_id") @db.Uuid
+  reviewedAt          DateTime?             @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote          String?               @map("review_note") @db.Text
+  branch              Branch                @relation("TeachingAssignmentRequest_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  teacherProfile      TeacherProfile        @relation("TeachingAssignmentRequest_teacherProfileId_TeacherProfile", fields: [teacherProfileId], references: [id], onDelete: Restrict)
+  classSubject        ClassSubject          @relation("TeachingAssignmentRequest_classSubjectId_ClassSubject", fields: [classSubjectId], references: [id], onDelete: Restrict)
+  classArm            ClassArm?             @relation("TeachingAssignmentRequest_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  reviewedBy          UserAccount?          @relation("TeachingAssignmentRequest_reviewedByAccountId_UserAccount", fields: [reviewedByAccountId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, classSubjectId, status])
+  @@index([teacherProfileId, status])
+  @@map("teaching_assignment_request")
+}
+
+model BranchSettings {
+  id                 String          @id @default(uuid()) @db.Uuid
+  branchId           String          @map("branch_id") @db.Uuid
+  resultEntryMode    ResultEntryMode @map("result_entry_mode")
+  approvalMode       ApprovalMode    @map("approval_mode")
+  absentScorePolicy        ScoreTreatment           @default(REQUIRE_RESOLUTION) @map("absent_score_policy")
+  excusedScorePolicy       ScoreTreatment           @default(REQUIRE_RESOLUTION) @map("excused_score_policy")
+  cumulativeVisibilityMode CumulativeVisibilityMode @default(AFTER_EACH_TERM_PUBLICATION) @map("cumulative_visibility_mode")
+  annualResultMode         AnnualResultMode         @default(REQUIRED) @map("annual_result_mode")
+  allowSingleTermCumulative Boolean                 @default(false) @map("allow_single_term_cumulative")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch             Branch          @relation("BranchSettings_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([branchId])
+  @@map("branch_settings")
+}
+
+model GradingScale {
+  id                   String                @id @default(uuid()) @db.Uuid
+  branchId             String                @map("branch_id") @db.Uuid
+  name                 String                @db.VarChar(100)
+  version              Int
+  status               GradingScaleStatus    @default(DRAFT)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch               Branch                @relation("GradingScale_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  bands                GradingScaleBand[]    @relation("GradingScaleBand_gradingScaleId_GradingScale")
+  assessmentStructures AssessmentStructure[] @relation("AssessmentStructure_gradingScaleId_GradingScale")
+  annualResults        AnnualResult[]        @relation("AnnualResult_gradingScaleId_GradingScale")
+
+  @@unique([branchId, name, version])
+  @@unique([branchId, id])
+  @@map("grading_scale")
+}
+
+model GradingScaleBand {
+  id             String       @id @default(uuid()) @db.Uuid
+  branchId       String       @map("branch_id") @db.Uuid
+  gradingScaleId String       @map("grading_scale_id") @db.Uuid
+  minPercentage  Decimal      @map("min_percentage") @db.Decimal(5, 2)
+  maxPercentage  Decimal      @map("max_percentage") @db.Decimal(5, 2)
+  gradeLabel     String       @map("grade_label") @db.VarChar(20)
+  remark         String?      @db.VarChar(150)
+  displayOrder   Int          @map("display_order")
+  branch         Branch       @relation("GradingScaleBand_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  gradingScale   GradingScale @relation("GradingScaleBand_gradingScaleId_GradingScale", fields: [gradingScaleId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, gradingScaleId, displayOrder])
+  @@map("grading_scale_band")
+}
+
+model AssessmentStructure {
+  id             String                    @id @default(uuid()) @db.Uuid
+  branchId       String                    @map("branch_id") @db.Uuid
+  classSubjectId String                    @map("class_subject_id") @db.Uuid
+  academicTermId String                    @map("academic_term_id") @db.Uuid
+  gradingScaleId String                    @map("grading_scale_id") @db.Uuid
+  name           String?                   @db.VarChar(100)
+  status         AssessmentStructureStatus @default(DRAFT)
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch         Branch                    @relation("AssessmentStructure_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  classSubject   ClassSubject              @relation("AssessmentStructure_classSubjectId_ClassSubject", fields: [classSubjectId], references: [id], onDelete: Restrict)
+  academicTerm   AcademicTerm              @relation("AssessmentStructure_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  gradingScale   GradingScale              @relation("AssessmentStructure_gradingScaleId_GradingScale", fields: [gradingScaleId], references: [id], onDelete: Restrict)
+  components     AssessmentComponent[]     @relation("AssessmentComponent_assessmentStructureId_AssessmentStructure")
+  resultSheets   ResultSheet[]             @relation("ResultSheet_assessmentStructureId_AssessmentStructure")
+
+  @@unique([classSubjectId, academicTermId])
+  @@unique([branchId, id])
+  @@index([branchId, academicTermId, status])
+  @@map("assessment_structure")
+}
+
+model AssessmentComponent {
+  id                    String              @id @default(uuid()) @db.Uuid
+  branchId              String              @map("branch_id") @db.Uuid
+  assessmentStructureId String              @map("assessment_structure_id") @db.Uuid
+  name                  String              @db.VarChar(100)
+  code                  String              @db.VarChar(40)
+  maxScore              Decimal             @map("max_score") @db.Decimal(7, 2)
+  displayOrder          Int                 @map("display_order")
+  isRequired            Boolean             @default(true) @map("is_required")
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                Branch              @relation("AssessmentComponent_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  assessmentStructure   AssessmentStructure @relation("AssessmentComponent_assessmentStructureId_AssessmentStructure", fields: [assessmentStructureId], references: [id], onDelete: Restrict)
+  assessmentScores      AssessmentScore[]   @relation("AssessmentScore_assessmentComponentId_AssessmentComponent")
+
+  @@unique([assessmentStructureId, code])
+  @@unique([branchId, id])
+  @@index([branchId, assessmentStructureId, displayOrder])
+  @@map("assessment_component")
+}
+
+model ResultSheet {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  branchId                String                  @map("branch_id") @db.Uuid
+  classSubjectId          String                  @map("class_subject_id") @db.Uuid
+  academicTermId          String                  @map("academic_term_id") @db.Uuid
+  classArmId              String?                 @map("class_arm_id") @db.Uuid
+  assessmentStructureId   String                  @map("assessment_structure_id") @db.Uuid
+  resultEntryModeSnapshot ResultEntryMode         @map("result_entry_mode_snapshot")
+  approvalModeSnapshot    ApprovalMode            @map("approval_mode_snapshot")
+  status                  ResultSheetStatus       @default(DRAFT)
+  createdByAccountId      String                  @map("created_by_account_id") @db.Uuid
+  submittedByAccountId    String?                 @map("submitted_by_account_id") @db.Uuid
+  submittedAt             DateTime?               @map("submitted_at") @db.Timestamptz(6)
+  publishedByAccountId    String?                 @map("published_by_account_id") @db.Uuid
+  publishedAt             DateTime?               @map("published_at") @db.Timestamptz(6)
+  currentVersion          Int                     @default(0) @map("current_version")
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                  Branch                  @relation("ResultSheet_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  classSubject            ClassSubject            @relation("ResultSheet_classSubjectId_ClassSubject", fields: [classSubjectId], references: [id], onDelete: Restrict)
+  academicTerm            AcademicTerm            @relation("ResultSheet_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  classArm                ClassArm?               @relation("ResultSheet_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  assessmentStructure     AssessmentStructure     @relation("ResultSheet_assessmentStructureId_AssessmentStructure", fields: [assessmentStructureId], references: [id], onDelete: Restrict)
+  createdBy               UserAccount             @relation("ResultSheet_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  submittedBy             UserAccount?            @relation("ResultSheet_submittedByAccountId_UserAccount", fields: [submittedByAccountId], references: [id], onDelete: Restrict)
+  publishedBy             UserAccount?            @relation("ResultSheet_publishedByAccountId_UserAccount", fields: [publishedByAccountId], references: [id], onDelete: Restrict)
+  studentSubjectResults   StudentSubjectResult[]  @relation("StudentSubjectResult_resultSheetId_ResultSheet")
+  submissions             ResultSheetSubmission[] @relation("ResultSheetSubmission_resultSheetId_ResultSheet")
+  resultReviews           ResultReview[]          @relation("ResultReview_resultSheetId_ResultSheet")
+  versions                ResultSheetVersion[]    @relation("ResultSheetVersion_resultSheetId_ResultSheet")
+  auditLogs               ResultAuditLog[]        @relation("ResultAuditLog_resultSheetId_ResultSheet")
+
+  @@unique([branchId, classSubjectId, id])
+  @@index([branchId, status])
+  @@index([branchId, academicTermId, classSubjectId, classArmId])
+  @@map("result_sheet")
+}
+
+model StudentSubjectResult {
+  id                      String                @id @default(uuid()) @db.Uuid
+  branchId                String                @map("branch_id") @db.Uuid
+  resultSheetId           String                @map("result_sheet_id") @db.Uuid
+  studentEnrollmentId     String                @map("student_enrollment_id") @db.Uuid
+  studentClassPlacementId String                @map("student_class_placement_id") @db.Uuid
+  totalScore              Decimal?              @map("total_score") @db.Decimal(8, 2)
+  percentage              Decimal?              @db.Decimal(10, 4)
+  gradeLabel              String?               @map("grade_label") @db.VarChar(20)
+  gradeRemark             String?               @map("grade_remark") @db.VarChar(150)
+  subjectTermStatus       AssessmentEntryStatus @default(MISSING) @map("subject_term_status")
+  teacherRemark           String?               @map("teacher_remark") @db.Text
+  calculatedAt            DateTime?             @map("calculated_at") @db.Timestamptz(6)
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                  Branch                @relation("StudentSubjectResult_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  resultSheet             ResultSheet           @relation("StudentSubjectResult_resultSheetId_ResultSheet", fields: [resultSheetId], references: [id], onDelete: Restrict)
+  studentEnrollment       StudentEnrollment     @relation("StudentSubjectResult_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  studentClassPlacement   StudentClassPlacement @relation("StudentSubjectResult_studentClassPlacementId_StudentClassPlacement", fields: [studentClassPlacementId], references: [id], onDelete: Restrict)
+  assessmentScores        AssessmentScore[]     @relation("AssessmentScore_studentSubjectResultId_StudentSubjectResult")
+  auditLogs               ResultAuditLog[]      @relation("ResultAuditLog_studentSubjectResultId_StudentSubjectResult")
+
+  @@unique([resultSheetId, studentEnrollmentId])
+  @@unique([branchId, id])
+  @@index([branchId, studentEnrollmentId])
+  @@map("student_subject_result")
+}
+
+model AssessmentScore {
+  id                     String                @id @default(uuid()) @db.Uuid
+  branchId               String                @map("branch_id") @db.Uuid
+  studentSubjectResultId String                @map("student_subject_result_id") @db.Uuid
+  assessmentComponentId  String                @map("assessment_component_id") @db.Uuid
+  score                  Decimal?              @db.Decimal(7, 2)
+  entryStatus            AssessmentEntryStatus @map("entry_status")
+  recordedByAccountId    String                @map("recorded_by_account_id") @db.Uuid
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                 Branch                @relation("AssessmentScore_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  studentSubjectResult   StudentSubjectResult  @relation("AssessmentScore_studentSubjectResultId_StudentSubjectResult", fields: [studentSubjectResultId], references: [id], onDelete: Restrict)
+  assessmentComponent    AssessmentComponent   @relation("AssessmentScore_assessmentComponentId_AssessmentComponent", fields: [assessmentComponentId], references: [id], onDelete: Restrict)
+  recordedBy             UserAccount           @relation("AssessmentScore_recordedByAccountId_UserAccount", fields: [recordedByAccountId], references: [id], onDelete: Restrict)
+  auditLogs              ResultAuditLog[]      @relation("ResultAuditLog_assessmentScoreId_AssessmentScore")
+
+  @@unique([studentSubjectResultId, assessmentComponentId])
+  @@unique([branchId, id])
+  @@index([branchId, assessmentComponentId])
+  @@map("assessment_score")
+}
+
+model ResultSheetSubmission {
+  id                       String                  @id @default(uuid()) @db.Uuid
+  branchId                 String                  @map("branch_id") @db.Uuid
+  resultSheetId            String                  @map("result_sheet_id") @db.Uuid
+  submissionNumber         Int                     @map("submission_number")
+  submitterAccountId       String                  @map("submitter_account_id") @db.Uuid
+  classTeacherAssignmentId String?                 @map("class_teacher_assignment_id") @db.Uuid
+  teachingAssignmentId     String?                 @map("teaching_assignment_id") @db.Uuid
+  status                   SubmissionStatus        @default(SUBMITTED)
+  submittedAt              DateTime                @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  submissionNote           String?                 @map("submission_note") @db.Text
+  createdAt                DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                   Branch                  @relation("ResultSheetSubmission_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  resultSheet              ResultSheet             @relation("ResultSheetSubmission_resultSheetId_ResultSheet", fields: [resultSheetId], references: [id], onDelete: Restrict)
+  submitter                UserAccount             @relation("ResultSheetSubmission_submitterAccountId_UserAccount", fields: [submitterAccountId], references: [id], onDelete: Restrict)
+  classTeacherAssignment   ClassTeacherAssignment? @relation("ResultSheetSubmission_classTeacherAssignmentId_ClassTeacherAssignment", fields: [classTeacherAssignmentId], references: [id], onDelete: Restrict)
+  teachingAssignment       TeachingAssignment?     @relation("ResultSheetSubmission_teachingAssignmentId_TeachingAssignment", fields: [teachingAssignmentId], references: [id], onDelete: Restrict)
+  reviews                  ResultReview[]          @relation("ResultReview_submissionId_ResultSheetSubmission")
+
+  @@unique([resultSheetId, submissionNumber])
+  @@unique([branchId, resultSheetId, id])
+  @@index([branchId, resultSheetId, submittedAt])
+  @@map("result_sheet_submission")
+}
+
+model ResultReview {
+  id                  String                @id @default(uuid()) @db.Uuid
+  branchId            String                @map("branch_id") @db.Uuid
+  resultSheetId       String                @map("result_sheet_id") @db.Uuid
+  submissionId        String                @map("submission_id") @db.Uuid
+  reviewStage         ReviewStage           @map("review_stage")
+  decision            ReviewDecision
+  reviewedByAccountId String                @map("reviewed_by_account_id") @db.Uuid
+  reviewedAt          DateTime              @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote          String?               @map("review_note") @db.Text
+  reviewSequence      Int                   @map("review_sequence")
+  branch              Branch                @relation("ResultReview_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  resultSheet         ResultSheet           @relation("ResultReview_resultSheetId_ResultSheet", fields: [resultSheetId], references: [id], onDelete: Restrict)
+  submission          ResultSheetSubmission @relation("ResultReview_submissionId_ResultSheetSubmission", fields: [submissionId], references: [id], onDelete: Restrict)
+  reviewedBy          UserAccount           @relation("ResultReview_reviewedByAccountId_UserAccount", fields: [reviewedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([submissionId, reviewStage, reviewSequence])
+  @@index([branchId, resultSheetId, reviewedAt])
+  @@map("result_review")
+}
+
+model ResultSheetVersion {
+  id                   String      @id @default(uuid()) @db.Uuid
+  branchId             String      @map("branch_id") @db.Uuid
+  resultSheetId        String      @map("result_sheet_id") @db.Uuid
+  versionNumber        Int         @map("version_number")
+  publishedSnapshot    Json        @map("published_snapshot") @db.JsonB
+  publishedByAccountId String      @map("published_by_account_id") @db.Uuid
+  publishedAt          DateTime    @default(now()) @map("published_at") @db.Timestamptz(6)
+  branch               Branch      @relation("ResultSheetVersion_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  resultSheet          ResultSheet @relation("ResultSheetVersion_resultSheetId_ResultSheet", fields: [resultSheetId], references: [id], onDelete: Restrict)
+  publishedBy          UserAccount @relation("ResultSheetVersion_publishedByAccountId_UserAccount", fields: [publishedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([resultSheetId, versionNumber])
+  @@index([branchId, publishedAt])
+  @@map("result_sheet_version")
+}
+
+model ResultAuditLog {
+  id                     String                @id @default(uuid()) @db.Uuid
+  branchId               String                @map("branch_id") @db.Uuid
+  resultSheetId          String                @map("result_sheet_id") @db.Uuid
+  studentSubjectResultId String?               @map("student_subject_result_id") @db.Uuid
+  assessmentScoreId      String?               @map("assessment_score_id") @db.Uuid
+  actorAccountId         String                @map("actor_account_id") @db.Uuid
+  action                 String                @db.VarChar(60)
+  beforeData             Json?                 @map("before_data") @db.JsonB
+  afterData              Json?                 @map("after_data") @db.JsonB
+  reason                 String?               @db.Text
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                 Branch                @relation("ResultAuditLog_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  resultSheet            ResultSheet           @relation("ResultAuditLog_resultSheetId_ResultSheet", fields: [resultSheetId], references: [id], onDelete: Restrict)
+  studentSubjectResult   StudentSubjectResult? @relation("ResultAuditLog_studentSubjectResultId_StudentSubjectResult", fields: [studentSubjectResultId], references: [id], onDelete: SetNull)
+  assessmentScore        AssessmentScore?      @relation("ResultAuditLog_assessmentScoreId_AssessmentScore", fields: [assessmentScoreId], references: [id], onDelete: SetNull)
+  actor                  UserAccount           @relation("ResultAuditLog_actorAccountId_UserAccount", fields: [actorAccountId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, resultSheetId, createdAt])
+  @@index([actorAccountId, createdAt])
+  @@map("result_audit_log")
+}
+
+model ReportCardTemplate {
+  id                 String                      @id @default(uuid()) @db.Uuid
+  branchId           String                      @map("branch_id") @db.Uuid
+  name               String                      @db.VarChar(120)
+  description        String?                     @db.Text
+  status             RecordStatus                @default(ACTIVE)
+  createdByAccountId String                      @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch             Branch                      @relation("ReportCardTemplate_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy          UserAccount                 @relation("ReportCardTemplate_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  versions           ReportCardTemplateVersion[] @relation("ReportCardTemplateVersion_templateId_ReportCardTemplate")
+
+  @@unique([branchId, name])
+  @@unique([branchId, id])
+  @@map("report_card_template")
+}
+
+model ReportCardTemplateVersion {
+  id                   String                      @id @default(uuid()) @db.Uuid
+  branchId             String                      @map("branch_id") @db.Uuid
+  templateId           String                      @map("template_id") @db.Uuid
+  versionNumber        Int                         @map("version_number")
+  definition           Json                        @db.JsonB
+  status               TemplateVersionStatus       @default(DRAFT)
+  createdByAccountId   String                      @map("created_by_account_id") @db.Uuid
+  createdAt            DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  activatedAt          DateTime?                   @map("activated_at") @db.Timestamptz(6)
+  branch               Branch                      @relation("ReportCardTemplateVersion_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  template             ReportCardTemplate          @relation("ReportCardTemplateVersion_templateId_ReportCardTemplate", fields: [templateId], references: [id], onDelete: Restrict)
+  createdBy            UserAccount                 @relation("ReportCardTemplateVersion_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  generationBatches    ReportCardGenerationBatch[] @relation("ReportCardGenerationBatch_templateVersionId_ReportCardTemplateVersion")
+  generatedReportCards GeneratedReportCard[]       @relation("GeneratedReportCard_templateVersionId_ReportCardTemplateVersion")
+
+  @@unique([templateId, versionNumber])
+  @@unique([branchId, id])
+  @@index([branchId, templateId, status])
+  @@map("report_card_template_version")
+}
+
+model ReportCardComment {
+  id                  String            @id @default(uuid()) @db.Uuid
+  branchId            String            @map("branch_id") @db.Uuid
+  studentEnrollmentId String            @map("student_enrollment_id") @db.Uuid
+  academicTermId      String            @map("academic_term_id") @db.Uuid
+  commentType         ReportCommentType @map("comment_type")
+  body                String            @db.Text
+  createdByAccountId  String            @map("created_by_account_id") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch              Branch            @relation("ReportCardComment_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  studentEnrollment   StudentEnrollment @relation("ReportCardComment_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  academicTerm        AcademicTerm      @relation("ReportCardComment_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  createdBy           UserAccount       @relation("ReportCardComment_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([studentEnrollmentId, academicTermId, commentType])
+  @@index([branchId, academicTermId])
+  @@map("report_card_comment")
+}
+
+model ReportCardGenerationBatch {
+  id                   String                    @id @default(uuid()) @db.Uuid
+  branchId             String                    @map("branch_id") @db.Uuid
+  reportScope          ReportScope               @default(TERM) @map("report_scope")
+  academicSessionId    String?                   @map("academic_session_id") @db.Uuid
+  academicTermId       String?                   @map("academic_term_id") @db.Uuid
+  schoolClassId        String                    @map("school_class_id") @db.Uuid
+  classArmId           String?                   @map("class_arm_id") @db.Uuid
+  templateVersionId    String                    @map("template_version_id") @db.Uuid
+  startedByAccountId   String                    @map("started_by_account_id") @db.Uuid
+  status               GenerationBatchStatus     @default(QUEUED)
+  totalCount           Int                       @default(0) @map("total_count")
+  successCount         Int                       @default(0) @map("success_count")
+  failureCount         Int                       @default(0) @map("failure_count")
+  startedAt            DateTime?                 @map("started_at") @db.Timestamptz(6)
+  completedAt          DateTime?                 @map("completed_at") @db.Timestamptz(6)
+  errorSummary         Json?                     @map("error_summary") @db.JsonB
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch               Branch                    @relation("ReportCardGenerationBatch_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  academicSession      AcademicSession?          @relation("ReportCardGenerationBatch_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  academicTerm         AcademicTerm?             @relation("ReportCardGenerationBatch_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  schoolClass          SchoolClass               @relation("ReportCardGenerationBatch_schoolClassId_SchoolClass", fields: [schoolClassId], references: [id], onDelete: Restrict)
+  classArm             ClassArm?                 @relation("ReportCardGenerationBatch_classArmId_ClassArm", fields: [classArmId], references: [id], onDelete: Restrict)
+  templateVersion      ReportCardTemplateVersion @relation("ReportCardGenerationBatch_templateVersionId_ReportCardTemplateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict)
+  startedBy            UserAccount               @relation("ReportCardGenerationBatch_startedByAccountId_UserAccount", fields: [startedByAccountId], references: [id], onDelete: Restrict)
+  generatedReportCards GeneratedReportCard[]     @relation("GeneratedReportCard_generationBatchId_ReportCardGenerationBatch")
+
+  @@index([branchId, academicTermId, schoolClassId, status])
+  @@map("report_card_generation_batch")
+}
+
+model GeneratedReportCard {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  branchId             String                     @map("branch_id") @db.Uuid
+  generationBatchId    String?                    @map("generation_batch_id") @db.Uuid
+  studentEnrollmentId  String                     @map("student_enrollment_id") @db.Uuid
+  reportScope          ReportScope                @default(TERM) @map("report_scope")
+  academicSessionId    String?                    @map("academic_session_id") @db.Uuid
+  academicTermId       String?                    @map("academic_term_id") @db.Uuid
+  annualResultId       String?                    @map("annual_result_id") @db.Uuid
+  templateVersionId    String                     @map("template_version_id") @db.Uuid
+  versionNumber        Int                        @map("version_number")
+  status               GeneratedReportStatus      @default(GENERATED)
+  contentSnapshot      Json                       @map("content_snapshot") @db.JsonB
+  fileStorageKey       String?                    @map("file_storage_key") @db.Text
+  fileName             String?                    @map("file_name") @db.VarChar(255)
+  mimeType             String?                    @map("mime_type") @db.VarChar(120)
+  fileSizeBytes        BigInt?                    @map("file_size_bytes")
+  generatedByAccountId String                     @map("generated_by_account_id") @db.Uuid
+  generatedAt          DateTime                   @default(now()) @map("generated_at") @db.Timestamptz(6)
+  publishedByAccountId String?                    @map("published_by_account_id") @db.Uuid
+  publishedAt          DateTime?                  @map("published_at") @db.Timestamptz(6)
+  supersedesId         String?                    @map("supersedes_id") @db.Uuid
+  revokedByAccountId   String?                    @map("revoked_by_account_id") @db.Uuid
+  revokedAt            DateTime?                  @map("revoked_at") @db.Timestamptz(6)
+  revocationReason     String?                    @map("revocation_reason") @db.Text
+  branch               Branch                     @relation("GeneratedReportCard_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  generationBatch      ReportCardGenerationBatch? @relation("GeneratedReportCard_generationBatchId_ReportCardGenerationBatch", fields: [generationBatchId], references: [id], onDelete: SetNull)
+  studentEnrollment    StudentEnrollment          @relation("GeneratedReportCard_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  academicSession      AcademicSession?           @relation("GeneratedReportCard_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  academicTerm         AcademicTerm?              @relation("GeneratedReportCard_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  annualResult         AnnualResult?              @relation("GeneratedReportCard_annualResultId_AnnualResult", fields: [annualResultId], references: [id], onDelete: Restrict)
+  templateVersion      ReportCardTemplateVersion  @relation("GeneratedReportCard_templateVersionId_ReportCardTemplateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict)
+  generatedBy          UserAccount                @relation("GeneratedReportCard_generatedByAccountId_UserAccount", fields: [generatedByAccountId], references: [id], onDelete: Restrict)
+  publishedBy          UserAccount?               @relation("GeneratedReportCard_publishedByAccountId_UserAccount", fields: [publishedByAccountId], references: [id], onDelete: Restrict)
+  supersedes           GeneratedReportCard?       @relation("GeneratedReportCard_supersedesId_GeneratedReportCard", fields: [supersedesId], references: [id], onDelete: SetNull)
+  revokedBy            UserAccount?               @relation("GeneratedReportCard_revokedByAccountId_UserAccount", fields: [revokedByAccountId], references: [id], onDelete: Restrict)
+  supersededBy         GeneratedReportCard[]      @relation("GeneratedReportCard_supersedesId_GeneratedReportCard")
+
+  @@unique([studentEnrollmentId, academicTermId, versionNumber])
+  @@unique([branchId, id])
+  @@index([branchId, status, academicTermId])
+  @@index([studentEnrollmentId, academicTermId])
+  @@map("generated_report_card")
+}
+
+model StudentPortalAccount {
+  id                 String      @id @default(uuid()) @db.Uuid
+  branchId           String      @map("branch_id") @db.Uuid
+  studentId          String      @map("student_id") @db.Uuid
+  accountId          String      @map("account_id") @db.Uuid
+  createdByAccountId String      @map("created_by_account_id") @db.Uuid
+  activatedAt        DateTime?   @map("activated_at") @db.Timestamptz(6)
+  deactivatedAt      DateTime?   @map("deactivated_at") @db.Timestamptz(6)
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch             Branch      @relation("StudentPortalAccount_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  student            Student     @relation("StudentPortalAccount_studentId_Student", fields: [studentId], references: [id], onDelete: Restrict)
+  account            UserAccount @relation("StudentPortalAccount_accountId_UserAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy          UserAccount @relation("StudentPortalAccount_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId])
+  @@unique([accountId])
+  @@unique([branchId, id])
+  @@map("student_portal_account")
+}
+
+model StudentPortalSettings {
+  id                       String      @id @default(uuid()) @db.Uuid
+  branchId                 String      @map("branch_id") @db.Uuid
+  portalEnabled            Boolean     @default(false) @map("portal_enabled")
+  showPublishedResults     Boolean     @default(true) @map("show_published_results")
+  showPublishedReportCards Boolean     @default(true) @map("show_published_report_cards")
+  showHistoricalRecords    Boolean     @default(true) @map("show_historical_records")
+  updatedByAccountId       String      @map("updated_by_account_id") @db.Uuid
+  createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  branch                   Branch      @relation("StudentPortalSettings_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  updatedBy                UserAccount @relation("StudentPortalSettings_updatedByAccountId_UserAccount", fields: [updatedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([branchId])
+  @@map("student_portal_settings")
+}
+
+model OrganizationBillingProfile {
+  id                      String             @id @default(uuid()) @db.Uuid
+  organizationId          String             @map("organization_id") @db.Uuid
+  billingName             String             @map("billing_name") @db.VarChar(180)
+  billingEmail            String?            @map("billing_email") @db.VarChar(254)
+  billingPhone            String?            @map("billing_phone") @db.VarChar(40)
+  streetAddress           String?            @map("street_address") @db.VarChar(240)
+  addressLine2            String?            @map("address_line2") @db.VarChar(240)
+  city                    String?            @db.VarChar(100)
+  stateOrRegion           String?            @map("state_or_region") @db.VarChar(100)
+  postalCode              String?            @map("postal_code") @db.VarChar(30)
+  countryCode             String             @map("country_code") @db.Char(2)
+  taxIdentificationNumber String?            @map("tax_identification_number") @db.VarChar(80)
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization            SchoolOrganization @relation("OrganizationBillingProfile_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId])
+  @@map("organization_billing_profile")
+}
+
+model SubscriptionPlan {
+  id         String                    @id @default(uuid()) @db.Uuid
+  code       String                    @db.VarChar(60)
+  createdAt  DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  archivedAt DateTime?                 @map("archived_at") @db.Timestamptz(6)
+  versions   SubscriptionPlanVersion[] @relation("SubscriptionPlanVersion_planId_SubscriptionPlan")
+
+  @@unique([code])
+  @@map("subscription_plan")
+}
+
+model SubscriptionPlanVersion {
+  id            String                  @id @default(uuid()) @db.Uuid
+  planId        String                  @map("plan_id") @db.Uuid
+  versionNumber Int                     @map("version_number")
+  displayName   String                  @map("display_name") @db.VarChar(100)
+  description   String?                 @db.Text
+  status        PlanVersionStatus       @default(DRAFT)
+  effectiveFrom DateTime?               @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime?               @map("effective_to") @db.Timestamptz(6)
+  publishedAt   DateTime?               @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  plan          SubscriptionPlan        @relation("SubscriptionPlanVersion_planId_SubscriptionPlan", fields: [planId], references: [id], onDelete: Restrict)
+  prices        SubscriptionPlanPrice[] @relation("SubscriptionPlanPrice_planVersionId_SubscriptionPlanVersion")
+  entitlements  PlanEntitlement[]       @relation("PlanEntitlement_planVersionId_SubscriptionPlanVersion")
+  subscriptions Subscription[]          @relation("Subscription_planVersionId_SubscriptionPlanVersion")
+
+  @@unique([planId, versionNumber])
+  @@index([status, effectiveFrom])
+  @@map("subscription_plan_version")
+}
+
+model SubscriptionPlanPrice {
+  id              String                  @id @default(uuid()) @db.Uuid
+  planVersionId   String                  @map("plan_version_id") @db.Uuid
+  billingInterval BillingInterval         @map("billing_interval")
+  currencyCode    String                  @map("currency_code") @db.Char(3)
+  amountMinor     BigInt                  @map("amount_minor")
+  isAvailable     Boolean                 @default(true) @map("is_available")
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  retiredAt       DateTime?               @map("retired_at") @db.Timestamptz(6)
+  planVersion     SubscriptionPlanVersion @relation("SubscriptionPlanPrice_planVersionId_SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
+  subscriptions   Subscription[]          @relation("Subscription_planPriceId_SubscriptionPlanPrice")
+
+  @@unique([planVersionId, billingInterval, currencyCode])
+  @@unique([planVersionId, id])
+  @@map("subscription_plan_price")
+}
+
+model PlanEntitlement {
+  id             String                  @id @default(uuid()) @db.Uuid
+  planVersionId  String                  @map("plan_version_id") @db.Uuid
+  entitlementKey String                  @map("entitlement_key") @db.VarChar(100)
+  valueType      EntitlementValueType    @map("value_type")
+  booleanValue   Boolean?                @map("boolean_value")
+  integerValue   BigInt?                 @map("integer_value")
+  textValue      String?                 @map("text_value") @db.VarChar(200)
+  isUnlimited    Boolean                 @default(false) @map("is_unlimited")
+  planVersion    SubscriptionPlanVersion @relation("PlanEntitlement_planVersionId_SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([planVersionId, entitlementKey])
+  @@map("plan_entitlement")
+}
+
+model Subscription {
+  id                            String                  @id @default(uuid()) @db.Uuid
+  organizationId                String                  @map("organization_id") @db.Uuid
+  planVersionId                 String                  @map("plan_version_id") @db.Uuid
+  planPriceId                   String                  @map("plan_price_id") @db.Uuid
+  status                        SubscriptionStatus      @default(TRIALING)
+  startsAt                      DateTime                @map("starts_at") @db.Timestamptz(6)
+  trialStartsAt                 DateTime?               @map("trial_starts_at") @db.Timestamptz(6)
+  trialEndsAt                   DateTime?               @map("trial_ends_at") @db.Timestamptz(6)
+  currentPeriodStartsAt         DateTime?               @map("current_period_starts_at") @db.Timestamptz(6)
+  currentPeriodEndsAt           DateTime?               @map("current_period_ends_at") @db.Timestamptz(6)
+  nextBillingAt                 DateTime?               @map("next_billing_at") @db.Timestamptz(6)
+  cancelAtPeriodEnd             Boolean                 @default(false) @map("cancel_at_period_end")
+  canceledAt                    DateTime?               @map("canceled_at") @db.Timestamptz(6)
+  gracePeriodEndsAt             DateTime?               @map("grace_period_ends_at") @db.Timestamptz(6)
+  suspendedAt                   DateTime?               @map("suspended_at") @db.Timestamptz(6)
+  suspensionReason              String?                 @map("suspension_reason") @db.VarChar(200)
+  providerCustomerReference     String?                 @map("provider_customer_reference") @db.VarChar(160)
+  providerSubscriptionReference String?                 @map("provider_subscription_reference") @db.VarChar(160)
+  createdAt                     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization                  SchoolOrganization      @relation("Subscription_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  planVersion                   SubscriptionPlanVersion @relation("Subscription_planVersionId_SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
+  planPrice                     SubscriptionPlanPrice   @relation("Subscription_planPriceId_SubscriptionPlanPrice", fields: [planPriceId], references: [id], onDelete: Restrict)
+  billingInvoices               BillingInvoice[]        @relation("BillingInvoice_subscriptionId_Subscription")
+  payments                      SubscriptionPayment[]   @relation("SubscriptionPayment_subscriptionId_Subscription")
+  events                        SubscriptionEvent[]     @relation("SubscriptionEvent_subscriptionId_Subscription")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([status, currentPeriodEndsAt])
+  @@map("subscription")
+}
+
+model BillingInvoice {
+  id              String                @id @default(uuid()) @db.Uuid
+  organizationId  String                @map("organization_id") @db.Uuid
+  subscriptionId  String                @map("subscription_id") @db.Uuid
+  invoiceNumber   String                @map("invoice_number") @db.VarChar(50)
+  status          InvoiceStatus         @default(DRAFT)
+  currencyCode    String                @map("currency_code") @db.Char(3)
+  subtotalMinor   BigInt                @map("subtotal_minor")
+  taxMinor        BigInt                @default(0) @map("tax_minor")
+  discountMinor   BigInt                @default(0) @map("discount_minor")
+  totalMinor      BigInt                @map("total_minor")
+  periodStartsAt  DateTime?             @map("period_starts_at") @db.Timestamptz(6)
+  periodEndsAt    DateTime?             @map("period_ends_at") @db.Timestamptz(6)
+  issuedAt        DateTime              @map("issued_at") @db.Timestamptz(6)
+  dueAt           DateTime              @map("due_at") @db.Timestamptz(6)
+  paidAt          DateTime?             @map("paid_at") @db.Timestamptz(6)
+  voidedAt        DateTime?             @map("voided_at") @db.Timestamptz(6)
+  billingSnapshot Json                  @map("billing_snapshot") @db.JsonB
+  planSnapshot    Json                  @map("plan_snapshot") @db.JsonB
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    SchoolOrganization    @relation("BillingInvoice_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  subscription    Subscription          @relation("BillingInvoice_subscriptionId_Subscription", fields: [subscriptionId], references: [id], onDelete: Restrict)
+  payments        SubscriptionPayment[] @relation("SubscriptionPayment_invoiceId_BillingInvoice")
+
+  @@unique([organizationId, invoiceNumber])
+  @@unique([id, subscriptionId])
+  @@index([organizationId, status, dueAt])
+  @@index([subscriptionId, createdAt])
+  @@map("billing_invoice")
+}
+
+model SubscriptionPayment {
+  id                    String                @id @default(uuid()) @db.Uuid
+  invoiceId             String                @map("invoice_id") @db.Uuid
+  subscriptionId        String                @map("subscription_id") @db.Uuid
+  provider              String                @db.VarChar(40)
+  providerReference     String                @map("provider_reference") @db.VarChar(160)
+  providerTransactionId String?               @map("provider_transaction_id") @db.VarChar(160)
+  amountMinor           BigInt                @map("amount_minor")
+  currencyCode          String                @map("currency_code") @db.Char(3)
+  status                PaymentStatus         @default(INITIATED)
+  initiatedAt           DateTime              @default(now()) @map("initiated_at") @db.Timestamptz(6)
+  resolvedAt            DateTime?             @map("resolved_at") @db.Timestamptz(6)
+  failureCode           String?               @map("failure_code") @db.VarChar(80)
+  failureReason         String?               @map("failure_reason") @db.Text
+  providerMetadata      Json?                 @map("provider_metadata") @db.JsonB
+  invoice               BillingInvoice        @relation("SubscriptionPayment_invoiceId_BillingInvoice", fields: [invoiceId], references: [id], onDelete: Restrict)
+  subscription          Subscription          @relation("SubscriptionPayment_subscriptionId_Subscription", fields: [subscriptionId], references: [id], onDelete: Restrict)
+  webhookEvents         PaymentWebhookEvent[] @relation("PaymentWebhookEvent_subscriptionPaymentId_SubscriptionPayment")
+
+  @@unique([provider, providerReference])
+  @@index([invoiceId, status])
+  @@index([subscriptionId, initiatedAt])
+  @@map("subscription_payment")
+}
+
+model PaymentWebhookEvent {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  provider              String                  @db.VarChar(40)
+  providerEventId       String                  @map("provider_event_id") @db.VarChar(180)
+  eventType             String                  @map("event_type") @db.VarChar(120)
+  payloadHash           String                  @map("payload_hash") @db.VarChar(128)
+  payloadJson           Json?                   @map("payload_json") @db.JsonB
+  signatureVerifiedAt   DateTime?               @map("signature_verified_at") @db.Timestamptz(6)
+  processingStatus      WebhookProcessingStatus @default(RECEIVED) @map("processing_status")
+  attemptCount          Int                     @default(0) @map("attempt_count")
+  receivedAt            DateTime                @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt           DateTime?               @map("processed_at") @db.Timestamptz(6)
+  lastError             String?                 @map("last_error") @db.Text
+  subscriptionPaymentId String?                 @map("subscription_payment_id") @db.Uuid
+  termBillingPaymentId  String?                 @map("term_billing_payment_id") @db.Uuid
+  subscriptionPayment   SubscriptionPayment?    @relation("PaymentWebhookEvent_subscriptionPaymentId_SubscriptionPayment", fields: [subscriptionPaymentId], references: [id], onDelete: Restrict)
+  termBillingPayment    TermBillingPayment?     @relation("PaymentWebhookEvent_termBillingPaymentId_TermBillingPayment", fields: [termBillingPaymentId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerEventId])
+  @@index([processingStatus, receivedAt])
+  @@map("payment_webhook_event")
+}
+
+model SubscriptionEvent {
+  id              String                @id @default(uuid()) @db.Uuid
+  subscriptionId  String                @map("subscription_id") @db.Uuid
+  eventType       String                @map("event_type") @db.VarChar(80)
+  fromStatus      SubscriptionStatus?   @map("from_status")
+  toStatus        SubscriptionStatus?   @map("to_status")
+  actorType       SubscriptionActorType @map("actor_type")
+  actorAccountId  String?               @map("actor_account_id") @db.Uuid
+  sourceReference String?               @map("source_reference") @db.VarChar(180)
+  metadataJson    Json?                 @map("metadata_json") @db.JsonB
+  occurredAt      DateTime              @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  subscription    Subscription          @relation("SubscriptionEvent_subscriptionId_Subscription", fields: [subscriptionId], references: [id], onDelete: Restrict)
+  actorAccount    UserAccount?          @relation("SubscriptionEvent_actorAccountId_UserAccount", fields: [actorAccountId], references: [id], onDelete: Restrict)
+
+  @@index([subscriptionId, occurredAt])
+  @@map("subscription_event")
+}
+
+model OrganizationDomain {
+  id                    String                   @id @default(uuid()) @db.Uuid
+  organizationId        String                   @map("organization_id") @db.Uuid
+  branchId              String?                  @map("branch_id") @db.Uuid
+  hostname              String                   @db.VarChar(253)
+  domainType            DomainType               @default(CUSTOM_DOMAIN) @map("domain_type")
+  status                DomainStatus             @default(PENDING_VERIFICATION)
+  verificationMethod    DomainVerificationMethod @default(DNS_TXT) @map("verification_method")
+  verificationTokenHash String?                  @map("verification_token_hash") @db.VarChar(128)
+  verificationExpiresAt DateTime?                @map("verification_expires_at") @db.Timestamptz(6)
+  verifiedAt            DateTime?                @map("verified_at") @db.Timestamptz(6)
+  sslStatus             SslStatus                @default(NOT_REQUESTED) @map("ssl_status")
+  isPrimary             Boolean                  @default(false) @map("is_primary")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  disabledAt            DateTime?                @map("disabled_at") @db.Timestamptz(6)
+  organization          SchoolOrganization       @relation("OrganizationDomain_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch                Branch?                  @relation("OrganizationDomain_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([hostname])
+  @@index([organizationId, status])
+  @@index([branchId, status])
+  @@map("organization_domain")
+}
+
+model OrganizationUsageSnapshot {
+  id                      String             @id @default(uuid()) @db.Uuid
+  organizationId          String             @map("organization_id") @db.Uuid
+  capturedAt              DateTime           @default(now()) @map("captured_at") @db.Timestamptz(6)
+  branchCount             Int                @default(0) @map("branch_count")
+  activeStudentCount      Int                @default(0) @map("active_student_count")
+  activeStaffAccountCount Int                @default(0) @map("active_staff_account_count")
+  activeCustomDomainCount Int                @default(0) @map("active_custom_domain_count")
+  storageBytes            BigInt?            @map("storage_bytes")
+  metricsJson             Json?              @map("metrics_json") @db.JsonB
+  organization            SchoolOrganization @relation("OrganizationUsageSnapshot_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, capturedAt])
+  @@map("organization_usage_snapshot")
+}
+
+model CumulativeResultSnapshot {
+  id                          String                 @id @default(uuid()) @db.Uuid
+  branchId                    String                 @map("branch_id") @db.Uuid
+  studentEnrollmentId         String                 @map("student_enrollment_id") @db.Uuid
+  academicSessionId           String                 @map("academic_session_id") @db.Uuid
+  throughTermSequence         Int                    @map("through_term_sequence")
+  versionNumber               Int                    @map("version_number")
+  status                      CumulativeResultStatus @default(PROVISIONAL)
+  overallAverageUnrounded     Decimal?               @map("overall_average_unrounded") @db.Decimal(10, 4)
+  overallAverageDisplay       Decimal?               @map("overall_average_display") @db.Decimal(5, 2)
+  gradeLabel                  String?                @map("grade_label") @db.VarChar(20)
+  gradeRemark                 String?                @map("grade_remark") @db.VarChar(150)
+  calculationPolicyVersion    String                 @map("calculation_policy_version") @db.VarChar(40)
+  sourceResultSheetVersionIds Json                   @map("source_result_sheet_version_ids") @db.JsonB
+  subjectBreakdown            Json                   @map("subject_breakdown") @db.JsonB
+  hasUnresolvedEntries        Boolean                @default(false) @map("has_unresolved_entries")
+  computedAt                  DateTime               @default(now()) @map("computed_at") @db.Timestamptz(6)
+  releasedAt                  DateTime?              @map("released_at") @db.Timestamptz(6)
+  releasedByAccountId         String?                @map("released_by_account_id") @db.Uuid
+  createdAt                   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                      Branch                 @relation("CumulativeResultSnapshot_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  studentEnrollment           StudentEnrollment      @relation("CumulativeResultSnapshot_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  academicSession             AcademicSession        @relation("CumulativeResultSnapshot_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  releasedBy                  UserAccount?           @relation("CumulativeResultSnapshot_releasedByAccountId_UserAccount", fields: [releasedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([studentEnrollmentId, throughTermSequence, versionNumber])
+  @@unique([branchId, id])
+  @@index([branchId, academicSessionId, status])
+  @@map("cumulative_result_snapshot")
+}
+
+model AnnualResult {
+  id                          String                 @id @default(uuid()) @db.Uuid
+  branchId                    String                 @map("branch_id") @db.Uuid
+  studentEnrollmentId         String                 @map("student_enrollment_id") @db.Uuid
+  academicSessionId           String                 @map("academic_session_id") @db.Uuid
+  versionNumber               Int                    @map("version_number")
+  status                      CumulativeResultStatus @default(FINALIZED)
+  overallAverageUnrounded     Decimal                @map("overall_average_unrounded") @db.Decimal(10, 4)
+  overallAverageDisplay       Decimal                @map("overall_average_display") @db.Decimal(5, 2)
+  gradingScaleId              String?                @map("grading_scale_id") @db.Uuid
+  gradeLabel                  String?                @map("grade_label") @db.VarChar(20)
+  gradeRemark                 String?                @map("grade_remark") @db.VarChar(150)
+  calculationPolicyVersion    String                 @map("calculation_policy_version") @db.VarChar(40)
+  sourceResultSheetVersionIds Json                   @map("source_result_sheet_version_ids") @db.JsonB
+  finalizedByAccountId        String                 @map("finalized_by_account_id") @db.Uuid
+  finalizedAt                 DateTime               @default(now()) @map("finalized_at") @db.Timestamptz(6)
+  supersedesId                String?                @map("supersedes_id") @db.Uuid
+  reason                      String?                @db.Text
+  createdAt                   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                      Branch                 @relation("AnnualResult_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  studentEnrollment           StudentEnrollment      @relation("AnnualResult_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  academicSession             AcademicSession        @relation("AnnualResult_academicSessionId_AcademicSession", fields: [academicSessionId], references: [id], onDelete: Restrict)
+  gradingScale                GradingScale?          @relation("AnnualResult_gradingScaleId_GradingScale", fields: [gradingScaleId], references: [id], onDelete: Restrict)
+  finalizedBy                 UserAccount            @relation("AnnualResult_finalizedByAccountId_UserAccount", fields: [finalizedByAccountId], references: [id], onDelete: Restrict)
+  supersedes                  AnnualResult?          @relation("AnnualResult_supersedesId_AnnualResult", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy                AnnualResult[]         @relation("AnnualResult_supersedesId_AnnualResult")
+  subjects                    AnnualResultSubject[]  @relation("AnnualResultSubject_annualResultId_AnnualResult")
+  generatedReportCards        GeneratedReportCard[]  @relation("GeneratedReportCard_annualResultId_AnnualResult")
+
+  @@unique([studentEnrollmentId, versionNumber])
+  @@unique([branchId, id])
+  @@index([branchId, academicSessionId, status])
+  @@map("annual_result")
+}
+
+model AnnualResultSubject {
+  id                          String       @id @default(uuid()) @db.Uuid
+  branchId                    String       @map("branch_id") @db.Uuid
+  annualResultId              String       @map("annual_result_id") @db.Uuid
+  classSubjectId              String       @map("class_subject_id") @db.Uuid
+  subjectNameSnapshot         String       @map("subject_name_snapshot") @db.VarChar(120)
+  subjectCodeSnapshot         String       @map("subject_code_snapshot") @db.VarChar(40)
+  termBreakdown               Json         @map("term_breakdown") @db.JsonB
+  eligibleTermCount           Int          @map("eligible_term_count")
+  cumulativeAverageUnrounded  Decimal      @map("cumulative_average_unrounded") @db.Decimal(10, 4)
+  cumulativeAverageDisplay    Decimal      @map("cumulative_average_display") @db.Decimal(5, 2)
+  gradeLabel                  String?      @map("grade_label") @db.VarChar(20)
+  gradeRemark                 String?      @map("grade_remark") @db.VarChar(150)
+  createdAt                   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  branch                      Branch       @relation("AnnualResultSubject_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  annualResult                AnnualResult @relation("AnnualResultSubject_annualResultId_AnnualResult", fields: [annualResultId], references: [id], onDelete: Restrict)
+  classSubject                ClassSubject @relation("AnnualResultSubject_classSubjectId_ClassSubject", fields: [classSubjectId], references: [id], onDelete: Restrict)
+
+  @@unique([annualResultId, classSubjectId])
+  @@index([branchId, annualResultId])
+  @@map("annual_result_subject")
+}
+
+model InAppNotification {
+  id                 String              @id @default(uuid()) @db.Uuid
+  recipientAccountId String              @map("recipient_account_id") @db.Uuid
+  scopeType          AccountScope        @map("scope_type")
+  organizationId     String?             @map("organization_id") @db.Uuid
+  branchId           String?             @map("branch_id") @db.Uuid
+  type               String              @db.VarChar(80)
+  title              String              @db.VarChar(180)
+  body               String              @db.Text
+  linkPath           String?             @map("link_path") @db.VarChar(255)
+  metadataJson       Json?               @map("metadata_json") @db.JsonB
+  readAt             DateTime?           @map("read_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  recipient          UserAccount         @relation("InAppNotification_recipientAccountId_UserAccount", fields: [recipientAccountId], references: [id], onDelete: Cascade)
+  organization       SchoolOrganization? @relation("InAppNotification_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch             Branch?             @relation("InAppNotification_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([recipientAccountId, readAt, createdAt])
+  @@index([branchId, createdAt])
+  @@map("in_app_notification")
+}
+
+model PlatformPricingRate {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  currencyCode       String                 @default("NGN") @map("currency_code") @db.Char(3)
+  unitAmountMinor    BigInt                 @map("unit_amount_minor")
+  effectiveFrom      DateTime               @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo        DateTime?              @map("effective_to") @db.Timestamptz(6)
+  status             PricingAgreementStatus @default(ACTIVE)
+  notes              String?                @db.Text
+  createdByAccountId String                 @map("created_by_account_id") @db.Uuid
+  endedByAccountId   String?                @map("ended_by_account_id") @db.Uuid
+  endedAt            DateTime?              @map("ended_at") @db.Timestamptz(6)
+  endReason          String?                @map("end_reason") @db.Text
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy          UserAccount            @relation("PlatformPricingRate_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  endedBy            UserAccount?           @relation("PlatformPricingRate_endedByAccountId_UserAccount", fields: [endedByAccountId], references: [id], onDelete: Restrict)
+  enrollmentCharges  TermEnrollmentCharge[] @relation("TermEnrollmentCharge_standardPricingRateId_PlatformPricingRate")
+
+  @@index([currencyCode, status])
+  @@map("platform_pricing_rate")
+}
+
+model OrganizationPricingAgreement {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  organizationId     String                 @map("organization_id") @db.Uuid
+  pricingMode        PricingAgreementMode   @map("pricing_mode")
+  currencyCode       String                 @default("NGN") @map("currency_code") @db.Char(3)
+  customUnitMinor    BigInt?                @map("custom_unit_minor")
+  discountFixedMinor BigInt?                @map("discount_fixed_minor")
+  discountBps        Int?                   @map("discount_bps")
+  effectiveFrom      DateTime               @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo        DateTime?              @map("effective_to") @db.Timestamptz(6)
+  status             PricingAgreementStatus @default(ACTIVE)
+  internalNotes      String?                @map("internal_notes") @db.Text
+  createdByAccountId String                 @map("created_by_account_id") @db.Uuid
+  updatedByAccountId String?                @map("updated_by_account_id") @db.Uuid
+  endedByAccountId   String?                @map("ended_by_account_id") @db.Uuid
+  endedAt            DateTime?              @map("ended_at") @db.Timestamptz(6)
+  endReason          String?                @map("end_reason") @db.Text
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization       SchoolOrganization     @relation("OrganizationPricingAgreement_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy          UserAccount            @relation("OrganizationPricingAgreement_createdByAccountId_UserAccount", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+  updatedBy          UserAccount?           @relation("OrganizationPricingAgreement_updatedByAccountId_UserAccount", fields: [updatedByAccountId], references: [id], onDelete: Restrict)
+  endedBy            UserAccount?           @relation("OrganizationPricingAgreement_endedByAccountId_UserAccount", fields: [endedByAccountId], references: [id], onDelete: Restrict)
+  enrollmentCharges  TermEnrollmentCharge[] @relation("TermEnrollmentCharge_pricingAgreementId_OrganizationPricingAgreement")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, currencyCode])
+  @@map("organization_pricing_agreement")
+}
+
+model OrganizationBillingPeriod {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  organizationId       String                 @map("organization_id") @db.Uuid
+  periodCode           String                 @map("period_code") @db.VarChar(60)
+  displayName          String                 @map("display_name") @db.VarChar(120)
+  termSequence         Int?                   @map("term_sequence")
+  currencyCode         String                 @default("NGN") @map("currency_code") @db.Char(3)
+  status               BillingPeriodStatus    @default(OPEN)
+  dueAt                DateTime?              @map("due_at") @db.Timestamptz(6)
+  gracePeriodEndsAt    DateTime?              @map("grace_period_ends_at") @db.Timestamptz(6)
+  accessRestrictedAt   DateTime?              @map("access_restricted_at") @db.Timestamptz(6)
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization         SchoolOrganization     @relation("OrganizationBillingPeriod_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  charges              TermEnrollmentCharge[] @relation("TermEnrollmentCharge_organizationBillingPeriodId_OrganizationBillingPeriod")
+  ledgerEntries        BillingLedgerEntry[]   @relation("BillingLedgerEntry_organizationBillingPeriodId_OrganizationBillingPeriod")
+  credits              BillingCredit[]        @relation("BillingCredit_organizationBillingPeriodId_OrganizationBillingPeriod")
+  payments             TermBillingPayment[]   @relation("TermBillingPayment_organizationBillingPeriodId_OrganizationBillingPeriod")
+  documents            TermBillingDocument[]  @relation("TermBillingDocument_organizationBillingPeriodId_OrganizationBillingPeriod")
+
+  @@unique([organizationId, periodCode])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@map("organization_billing_period")
+}
+
+model TermEnrollmentCharge {
+  id                          String                        @id @default(uuid()) @db.Uuid
+  organizationId              String                        @map("organization_id") @db.Uuid
+  branchId                    String                        @map("branch_id") @db.Uuid
+  organizationBillingPeriodId String                        @map("organization_billing_period_id") @db.Uuid
+  academicTermId              String                        @map("academic_term_id") @db.Uuid
+  studentEnrollmentId         String                        @map("student_enrollment_id") @db.Uuid
+  standardPricingRateId       String?                       @map("standard_pricing_rate_id") @db.Uuid
+  pricingAgreementId          String?                       @map("pricing_agreement_id") @db.Uuid
+  currencyCode                String                        @default("NGN") @map("currency_code") @db.Char(3)
+  standardUnitMinor           BigInt                        @map("standard_unit_minor")
+  discountMinor               BigInt                        @default(0) @map("discount_minor")
+  netAmountMinor              BigInt                        @map("net_amount_minor")
+  status                      EnrollmentChargeStatus        @default(ACTIVE)
+  pricingSnapshotJson         Json                          @map("pricing_snapshot_json") @db.JsonB
+  billedAt                    DateTime                      @default(now()) @map("billed_at") @db.Timestamptz(6)
+  createdAt                   DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization                SchoolOrganization            @relation("TermEnrollmentCharge_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch                      Branch                        @relation("TermEnrollmentCharge_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod     @relation("TermEnrollmentCharge_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  academicTerm                AcademicTerm                  @relation("TermEnrollmentCharge_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  studentEnrollment           StudentEnrollment             @relation("TermEnrollmentCharge_studentEnrollmentId_StudentEnrollment", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  standardPricingRate         PlatformPricingRate?          @relation("TermEnrollmentCharge_standardPricingRateId_PlatformPricingRate", fields: [standardPricingRateId], references: [id], onDelete: Restrict)
+  pricingAgreement            OrganizationPricingAgreement? @relation("TermEnrollmentCharge_pricingAgreementId_OrganizationPricingAgreement", fields: [pricingAgreementId], references: [id], onDelete: Restrict)
+  credits                     BillingCredit[]               @relation("BillingCredit_termEnrollmentChargeId_TermEnrollmentCharge")
+  ledgerEntries               BillingLedgerEntry[]          @relation("BillingLedgerEntry_termEnrollmentChargeId_TermEnrollmentCharge")
+
+  @@unique([studentEnrollmentId, academicTermId])
+  @@unique([organizationId, id])
+  @@index([organizationBillingPeriodId, branchId])
+  @@index([branchId, academicTermId])
+  @@map("term_enrollment_charge")
+}
+
+model BillingCredit {
+  id                          String                    @id @default(uuid()) @db.Uuid
+  organizationId              String                    @map("organization_id") @db.Uuid
+  branchId                    String?                   @map("branch_id") @db.Uuid
+  academicTermId              String?                   @map("academic_term_id") @db.Uuid
+  organizationBillingPeriodId String                    @map("organization_billing_period_id") @db.Uuid
+  termEnrollmentChargeId      String?                   @map("term_enrollment_charge_id") @db.Uuid
+  currencyCode                String                    @default("NGN") @map("currency_code") @db.Char(3)
+  amountMinor                 BigInt                    @map("amount_minor")
+  reason                      String                    @db.Text
+  issuedByAccountId           String                    @map("issued_by_account_id") @db.Uuid
+  createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization                SchoolOrganization        @relation("BillingCredit_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch                      Branch?                   @relation("BillingCredit_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  academicTerm                AcademicTerm?             @relation("BillingCredit_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod @relation("BillingCredit_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  termEnrollmentCharge        TermEnrollmentCharge?     @relation("BillingCredit_termEnrollmentChargeId_TermEnrollmentCharge", fields: [termEnrollmentChargeId], references: [id], onDelete: Restrict)
+  issuedBy                    UserAccount               @relation("BillingCredit_issuedByAccountId_UserAccount", fields: [issuedByAccountId], references: [id], onDelete: Restrict)
+  ledgerEntries               BillingLedgerEntry[]      @relation("BillingLedgerEntry_billingCreditId_BillingCredit")
+
+  @@index([organizationBillingPeriodId, createdAt])
+  @@index([termEnrollmentChargeId])
+  @@map("billing_credit")
+}
+
+model TermBillingPayment {
+  id                          String                    @id @default(uuid()) @db.Uuid
+  organizationId              String                    @map("organization_id") @db.Uuid
+  organizationBillingPeriodId String                    @map("organization_billing_period_id") @db.Uuid
+  providerCode                String                    @default("UNSELECTED") @map("provider_code") @db.VarChar(40)
+  paymentReference            String                    @map("payment_reference") @db.VarChar(120)
+  idempotencyKey              String?                   @map("idempotency_key") @db.VarChar(120)
+  providerTransactionId       String?                   @map("provider_transaction_id") @db.VarChar(160)
+  amountMinor                 BigInt                    @map("amount_minor")
+  currencyCode                String                    @default("NGN") @map("currency_code") @db.Char(3)
+  status                      PaymentStatus             @default(PENDING)
+  verifiedEvidenceReference   String?                   @map("verified_evidence_reference") @db.VarChar(180)
+  initiatedByAccountId        String?                   @map("initiated_by_account_id") @db.Uuid
+  confirmedByAccountId        String?                   @map("confirmed_by_account_id") @db.Uuid
+  failureReason               String?                   @map("failure_reason") @db.Text
+  metadataJson                Json?                     @map("metadata_json") @db.JsonB
+  initiatedAt                 DateTime                  @default(now()) @map("initiated_at") @db.Timestamptz(6)
+  resolvedAt                  DateTime?                 @map("resolved_at") @db.Timestamptz(6)
+  createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization                SchoolOrganization        @relation("TermBillingPayment_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod @relation("TermBillingPayment_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  initiatedBy                 UserAccount?              @relation("TermBillingPayment_initiatedByAccountId_UserAccount", fields: [initiatedByAccountId], references: [id], onDelete: Restrict)
+  confirmedBy                 UserAccount?              @relation("TermBillingPayment_confirmedByAccountId_UserAccount", fields: [confirmedByAccountId], references: [id], onDelete: Restrict)
+  ledgerEntries               BillingLedgerEntry[]      @relation("BillingLedgerEntry_termBillingPaymentId_TermBillingPayment")
+  documents                   TermBillingDocument[]     @relation("TermBillingDocument_termBillingPaymentId_TermBillingPayment")
+  webhookEvents               PaymentWebhookEvent[]     @relation("PaymentWebhookEvent_termBillingPaymentId_TermBillingPayment")
+
+  @@unique([paymentReference])
+  @@unique([idempotencyKey])
+  @@index([organizationBillingPeriodId, status])
+  @@map("term_billing_payment")
+}
+
+model BillingLedgerEntry {
+  id                          String                    @id @default(uuid()) @db.Uuid
+  organizationId              String                    @map("organization_id") @db.Uuid
+  branchId                    String?                   @map("branch_id") @db.Uuid
+  organizationBillingPeriodId String                    @map("organization_billing_period_id") @db.Uuid
+  academicTermId              String?                   @map("academic_term_id") @db.Uuid
+  termEnrollmentChargeId      String?                   @map("term_enrollment_charge_id") @db.Uuid
+  billingCreditId             String?                   @map("billing_credit_id") @db.Uuid
+  termBillingPaymentId        String?                   @map("term_billing_payment_id") @db.Uuid
+  entryType                   BillingLedgerEntryType    @map("entry_type")
+  amountMinor                 BigInt                    @map("amount_minor")
+  currencyCode                String                    @default("NGN") @map("currency_code") @db.Char(3)
+  description                 String                    @db.Text
+  sourceReference             String                    @map("source_reference") @db.VarChar(180)
+  idempotencyKey              String                    @map("idempotency_key") @db.VarChar(180)
+  actorAccountId              String?                   @map("actor_account_id") @db.Uuid
+  occurredAt                  DateTime                  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization                SchoolOrganization        @relation("BillingLedgerEntry_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch                      Branch?                   @relation("BillingLedgerEntry_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod @relation("BillingLedgerEntry_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  academicTerm                AcademicTerm?             @relation("BillingLedgerEntry_academicTermId_AcademicTerm", fields: [academicTermId], references: [id], onDelete: Restrict)
+  termEnrollmentCharge        TermEnrollmentCharge?     @relation("BillingLedgerEntry_termEnrollmentChargeId_TermEnrollmentCharge", fields: [termEnrollmentChargeId], references: [id], onDelete: Restrict)
+  billingCredit               BillingCredit?            @relation("BillingLedgerEntry_billingCreditId_BillingCredit", fields: [billingCreditId], references: [id], onDelete: Restrict)
+  termBillingPayment          TermBillingPayment?       @relation("BillingLedgerEntry_termBillingPaymentId_TermBillingPayment", fields: [termBillingPaymentId], references: [id], onDelete: Restrict)
+  actorAccount                UserAccount?              @relation("BillingLedgerEntry_actorAccountId_UserAccount", fields: [actorAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([idempotencyKey])
+  @@index([organizationBillingPeriodId, occurredAt])
+  @@index([organizationId, occurredAt])
+  @@map("billing_ledger_entry")
+}
+
+model TermBillingDocument {
+  id                          String                    @id @default(uuid()) @db.Uuid
+  organizationId              String                    @map("organization_id") @db.Uuid
+  organizationBillingPeriodId String                    @map("organization_billing_period_id") @db.Uuid
+  termBillingPaymentId        String?                   @map("term_billing_payment_id") @db.Uuid
+  documentType                TermBillingDocumentType   @map("document_type")
+  documentNumber              String                    @map("document_number") @db.VarChar(60)
+  currencyCode                String                    @default("NGN") @map("currency_code") @db.Char(3)
+  studentCountSnapshot        Int                       @map("student_count_snapshot")
+  chargesTotalMinor           BigInt                    @map("charges_total_minor")
+  creditsTotalMinor           BigInt                    @map("credits_total_minor")
+  paymentsTotalMinor          BigInt                    @map("payments_total_minor")
+  balanceDueMinor             BigInt                    @map("balance_due_minor")
+  availableCreditMinor        BigInt                    @default(0) @map("available_credit_minor")
+  snapshotJson                Json                      @map("snapshot_json") @db.JsonB
+  issuedByAccountId           String?                   @map("issued_by_account_id") @db.Uuid
+  issuedAt                    DateTime                  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization                SchoolOrganization        @relation("TermBillingDocument_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod @relation("TermBillingDocument_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  termBillingPayment          TermBillingPayment?       @relation("TermBillingDocument_termBillingPaymentId_TermBillingPayment", fields: [termBillingPaymentId], references: [id], onDelete: Restrict)
+  issuedBy                    UserAccount?              @relation("TermBillingDocument_issuedByAccountId_UserAccount", fields: [issuedByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, documentNumber])
+  @@index([organizationBillingPeriodId, issuedAt])
+  @@map("term_billing_document")
+}
+
+model PlatformConfig {
+  id                          String             @id @default(uuid()) @db.Uuid
+  platformName                String             @default("BOLXOLVE") @map("platform_name") @db.VarChar(120)
+  supportEmail                String?            @map("support_email") @db.VarChar(254)
+  platformBaseDomain          String             @default("bolxolve.com") @map("platform_base_domain") @db.VarChar(120)
+  defaultCurrencyCode         String             @default("NGN") @map("default_currency_code") @db.Char(3)
+  defaultOrganizationStatus   OrganizationStatus @default(ACTIVE) @map("default_organization_status")
+  allowCustomDomains          Boolean            @default(true) @map("allow_custom_domains")
+  maintenanceMode             Boolean            @default(false) @map("maintenance_mode")
+  requireBranchApprovalDefault Boolean           @default(true) @map("require_branch_approval_default")
+  defaultResultEntryMode      ResultEntryMode    @default(SUBJECT_TEACHER) @map("default_result_entry_mode")
+  notificationEmailEnabled    Boolean            @default(false) @map("notification_email_enabled")
+  updatedByAccountId          String?            @map("updated_by_account_id") @db.Uuid
+  createdAt                   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy                   UserAccount?       @relation("PlatformConfig_updatedByAccountId_UserAccount", fields: [updatedByAccountId], references: [id], onDelete: Restrict)
+
+  @@map("platform_config")
+}
+
+model PlatformAuditLog {
+  id             String              @id @default(uuid()) @db.Uuid
+  actorAccountId String?             @map("actor_account_id") @db.Uuid
+  actorUsername  String?             @map("actor_username") @db.VarChar(80)
+  organizationId String?             @map("organization_id") @db.Uuid
+  branchId       String?             @map("branch_id") @db.Uuid
+  actionType     String              @map("action_type") @db.VarChar(100)
+  severity       String              @default("INFO") @db.VarChar(20)
+  targetType     String?             @map("target_type") @db.VarChar(60)
+  targetId       String?             @map("target_id") @db.VarChar(80)
+  summary        String              @db.Text
+  metadataJson   Json?               @map("metadata_json") @db.JsonB
+  ipAddress      String?             @map("ip_address") @db.VarChar(64)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  actorAccount   UserAccount?        @relation("PlatformAuditLog_actorAccountId_UserAccount", fields: [actorAccountId], references: [id], onDelete: Restrict)
+  organization   SchoolOrganization? @relation("PlatformAuditLog_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  branch         Branch?             @relation("PlatformAuditLog_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([branchId, createdAt(sort: Desc)])
+  @@index([actionType, createdAt(sort: Desc)])
+  @@index([severity, createdAt(sort: Desc)])
+  @@map("platform_audit_log")
+}
