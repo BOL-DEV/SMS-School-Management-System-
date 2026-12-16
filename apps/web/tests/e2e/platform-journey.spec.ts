@@ -238,8 +238,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   // Create Class via Branch Detail UI
   await page.getByRole("button", { name: /^Classes \(/i }).click();
   await page.getByRole("button", { name: "Create Class" }).click();
-  await page.getByPlaceholder("e.g. JSS 2").fill("SS 1");
-  await page.getByPlaceholder("e.g. JSS2").fill("SS1");
+  await page.getByPlaceholder("e.g. SS 1 Science or JSS 2").fill("SS 1");
   await page.locator("form").getByRole("button", { name: "Create Class" }).click();
   await expect(page.getByText("SS 1").first()).toBeVisible();
 

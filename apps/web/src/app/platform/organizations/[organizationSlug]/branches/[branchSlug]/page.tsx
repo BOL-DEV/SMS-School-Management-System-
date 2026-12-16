@@ -86,9 +86,6 @@ export default function PlatformBranchDetailPage() {
   const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
   const [newTeacherName, setNewTeacherName] = useState("");
   const [newTeacherEmail, setNewTeacherEmail] = useState("");
-  const [newTeacherPhone, setNewTeacherPhone] = useState("");
-  const [newTeacherEmpNo, setNewTeacherEmpNo] = useState("");
-  const [newTeacherJobTitle, setNewTeacherJobTitle] = useState("");
   const [newTeacherPassword, setNewTeacherPassword] = useState("");
 
   // Assign Teacher to Class / Subject modals
@@ -128,7 +125,6 @@ export default function PlatformBranchDetailPage() {
   const [newStudentLast, setNewStudentLast] = useState("");
   const [newStudentGender, setNewStudentGender] = useState("");
   const [newStudentEmail, setNewStudentEmail] = useState("");
-  const [newStudentPhone, setNewStudentPhone] = useState("");
   const [newStudentEnrollNow, setNewStudentEnrollNow] = useState(false);
   const [newStudentSessionId, setNewStudentSessionId] = useState("");
   const [newStudentClassId, setNewStudentClassId] = useState("");
@@ -150,9 +146,6 @@ export default function PlatformBranchDetailPage() {
   // Create Class & Add Arm modals
   const [createClassOpen, setCreateClassOpen] = useState(false);
   const [newClassName, setNewClassName] = useState("");
-  const [newClassCode, setNewClassCode] = useState("");
-  const [newClassOrder, setNewClassOrder] = useState("");
-  const [newClassArmsCsv, setNewClassArmsCsv] = useState("");
   const [addArmClass, setAddArmClass] = useState<{ id: string; name: string } | null>(null);
   const [newArmName, setNewArmName] = useState("");
 
@@ -473,9 +466,6 @@ export default function PlatformBranchDetailPage() {
             branchId: detail.branch.id,
             fullName: newTeacherName,
             ...(newTeacherEmail.trim() ? { email: newTeacherEmail.trim() } : {}),
-            ...(newTeacherPhone.trim() ? { phoneNumber: newTeacherPhone.trim() } : {}),
-            ...(newTeacherEmpNo.trim() ? { employeeNumber: newTeacherEmpNo.trim() } : {}),
-            ...(newTeacherJobTitle.trim() ? { jobTitle: newTeacherJobTitle.trim() } : {}),
             temporaryPassword: newTeacherPassword,
             roleNames: ["Class Teacher", "Subject Teacher"],
           }),
@@ -485,9 +475,6 @@ export default function PlatformBranchDetailPage() {
       setCreateTeacherOpen(false);
       setNewTeacherName("");
       setNewTeacherEmail("");
-      setNewTeacherPhone("");
-      setNewTeacherEmpNo("");
-      setNewTeacherJobTitle("");
       setNewTeacherPassword("");
       await loadDetail();
     } catch (err) {
@@ -666,7 +653,6 @@ export default function PlatformBranchDetailPage() {
           lastName: newStudentLast.trim(),
           ...(newStudentGender.trim() ? { gender: newStudentGender.trim() } : {}),
           ...(newStudentEmail.trim() ? { email: newStudentEmail.trim() } : {}),
-          ...(newStudentPhone.trim() ? { phoneNumber: newStudentPhone.trim() } : {}),
           ...(newStudentEnrollNow && newStudentSessionId && newStudentClassId
             ? {
                 initialEnrollment: {
@@ -705,7 +691,6 @@ export default function PlatformBranchDetailPage() {
       setNewStudentLast("");
       setNewStudentGender("");
       setNewStudentEmail("");
-      setNewStudentPhone("");
       setNewStudentEnrollNow(false);
       setNewStudentArmId("");
       setNewStudentPortalNow(false);
@@ -757,6 +742,12 @@ export default function PlatformBranchDetailPage() {
     setActionBusy(true);
     setError(null);
     setNotice(null);
+    const derivedCode =
+      newClassName
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "")
+        .slice(0, 40) || "CLASS";
     try {
       const created = await apiFetch<{ schoolClass: { id: string; name: string; code: string } }>(
         "/api/v1/academics/classes",
@@ -765,34 +756,14 @@ export default function PlatformBranchDetailPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             name: newClassName.trim(),
-            code: newClassCode.trim().toUpperCase(),
-            ...(newClassOrder.trim() ? { displayOrder: Number(newClassOrder) } : {}),
+            code: derivedCode,
           }),
         },
       );
 
-      const armNames = newClassArmsCsv
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const armName of armNames) {
-        await apiFetch(
-          `/api/v1/academics/classes/${created.schoolClass.id}/arms?branchId=${encodeURIComponent(detail.branch.id)}`,
-          {
-            method: "POST",
-            body: JSON.stringify({ name: armName }),
-          },
-        );
-      }
-
-      setNotice(
-        `Created class ${created.schoolClass.name} (${created.schoolClass.code})${armNames.length > 0 ? ` with arms: ${armNames.join(", ")}` : ""}.`,
-      );
+      setNotice(`Created class ${created.schoolClass.name}.`);
       setCreateClassOpen(false);
       setNewClassName("");
-      setNewClassCode("");
-      setNewClassOrder("");
-      setNewClassArmsCsv("");
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create class");
@@ -2272,57 +2243,17 @@ export default function PlatformBranchDetailPage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Email (Optional)</label>
-              <input
-                type="email"
-                name="branch_teacher_email"
-                autoComplete="off"
-                value={newTeacherEmail}
-                onChange={(e) => setNewTeacherEmail(e.target.value)}
-                placeholder="teacher@school.edu.ng"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Phone (Optional)</label>
-              <input
-                type="tel"
-                name="branch_teacher_phone"
-                autoComplete="off"
-                value={newTeacherPhone}
-                onChange={(e) => setNewTeacherPhone(e.target.value)}
-                placeholder="+234 800 000 0000"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Employee Number (Optional)</label>
-              <input
-                type="text"
-                name="branch_teacher_emp_no"
-                autoComplete="off"
-                value={newTeacherEmpNo}
-                onChange={(e) => setNewTeacherEmpNo(e.target.value)}
-                placeholder="TCH-014"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Job Title (Optional)</label>
-              <input
-                type="text"
-                name="branch_teacher_job_title"
-                autoComplete="off"
-                value={newTeacherJobTitle}
-                onChange={(e) => setNewTeacherJobTitle(e.target.value)}
-                placeholder="Senior Educator"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              name="branch_teacher_email"
+              autoComplete="off"
+              value={newTeacherEmail}
+              onChange={(e) => setNewTeacherEmail(e.target.value)}
+              placeholder="teacher@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
           <div className="space-y-1">
             <label className="font-semibold block">Temporary Password (min 8 chars)</label>
@@ -2404,27 +2335,17 @@ export default function PlatformBranchDetailPage() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Email (Optional)</label>
-              <input
-                type="email"
-                value={newStudentEmail}
-                onChange={(e) => setNewStudentEmail(e.target.value)}
-                placeholder="student@school.edu.ng"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Phone (Optional)</label>
-              <input
-                type="text"
-                value={newStudentPhone}
-                onChange={(e) => setNewStudentPhone(e.target.value)}
-                placeholder="+234 800 000 0000"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              name="branch_student_email"
+              autoComplete="off"
+              value={newStudentEmail}
+              onChange={(e) => setNewStudentEmail(e.target.value)}
+              placeholder="student@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
 
           {detail && detail.academicSessions.length > 0 && detail.schoolClasses.length > 0 && (
@@ -2568,52 +2489,20 @@ export default function PlatformBranchDetailPage() {
         subtitle={detail ? `Scoped to ${detail.branch.name}` : undefined}
       >
         <form onSubmit={handleCreateClass} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Class Name</label>
-              <input
-                type="text"
-                required
-                value={newClassName}
-                onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="e.g. JSS 2"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Class Code</label>
-              <input
-                type="text"
-                required
-                value={newClassCode}
-                onChange={(e) => setNewClassCode(e.target.value.toUpperCase())}
-                placeholder="e.g. JSS2"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular uppercase"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Display Order (Optional)</label>
-              <input
-                type="number"
-                min={0}
-                value={newClassOrder}
-                onChange={(e) => setNewClassOrder(e.target.value)}
-                placeholder="e.g. 2"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Initial Arms (Optional, comma-separated)</label>
-              <input
-                type="text"
-                value={newClassArmsCsv}
-                onChange={(e) => setNewClassArmsCsv(e.target.value)}
-                placeholder="e.g. Gold, Silver"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Class Name</label>
+            <input
+              type="text"
+              required
+              value={newClassName}
+              onChange={(e) => setNewClassName(e.target.value)}
+              placeholder="e.g. SS 1 Science or JSS 2"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Class code is generated automatically from the name. Use &ldquo;Add Arm&rdquo; on the
+              class row afterwards if you want sub-arms.
+            </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setCreateClassOpen(false)}>

@@ -275,6 +275,17 @@ test(
       });
       assert.equal(createStudentRes.status, 201);
 
+      const provisionPortalRes = await client.request(
+        "POST",
+        "/api/v1/portal/accounts/provision",
+        {
+          branchId,
+          studentId: createStudentRes.data.student.id,
+          temporaryPassword: "StudentTemp#2026!",
+        },
+      );
+      assert.equal(provisionPortalRes.status, 201);
+
       const createSubjectRes = await client.request("POST", "/api/v1/academics/subjects", {
         branchId,
         name: "Physics",

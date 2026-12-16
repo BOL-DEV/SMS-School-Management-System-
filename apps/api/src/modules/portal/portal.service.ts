@@ -64,7 +64,11 @@ export async function provisionStudentPortalAccount(
     }
 
     const portalRole = await tx.role.findFirst({
-      where: { branchId, scopeType: "BRANCH", name: "Student Portal" },
+      where: {
+        branchId,
+        scopeType: "BRANCH",
+        name: { in: ["Student Portal", "Student Portal User", "Student"] },
+      },
       select: { id: true },
     });
     if (!portalRole) {
