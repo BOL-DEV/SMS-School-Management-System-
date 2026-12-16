@@ -428,6 +428,7 @@ export default function OrganizationConsolePage() {
   const accountsPagination = usePagination(filteredAccounts, 10);
   const docsPagination = usePagination(activePeriod?.documents ?? [], 10);
   const ledgerPagination = usePagination(activePeriod?.ledgerEntries ?? [], 10);
+  const paymentsPagination = usePagination(activePeriod?.payments ?? [], 10);
 
   if (loading) {
     return (
@@ -1218,6 +1219,64 @@ export default function OrganizationConsolePage() {
                   endItem={ledgerPagination.endItem}
                   onPageChange={ledgerPagination.setPage}
                   onPageSizeChange={ledgerPagination.setPageSize}
+                />
+              </SectionCard>
+
+              <SectionCard
+                title={`Payment History (${activePeriod.payments.length})`}
+                description="Initiated transfer references and verified payment settlements for this term."
+                className="lg:col-span-2"
+                noPadding
+              >
+                {activePeriod.payments.length === 0 ? (
+                  <div className="p-5 text-xs text-[var(--text-muted)]">
+                    No payments initiated or recorded for this billing period yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-4 py-2.5">Reference</th>
+                          <th className="px-4 py-2.5">Provider</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5">Initiated / Evidence</th>
+                          <th className="px-4 py-2.5 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {paymentsPagination.paginatedItems.map((pay) => (
+                          <tr key={pay.id}>
+                            <td className="px-4 py-2.5 font-mono-tabular font-semibold">
+                              {pay.paymentReference}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono-tabular text-[var(--text-muted)]">
+                              {pay.providerCode}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono-tabular text-[var(--text-muted)]">
+                              {pay.verifiedEvidenceReference ?? pay.initiatedAt.slice(0, 10)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                              {formatMinorCurrency(pay.amountMinor, pay.currencyCode)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <TablePagination
+                  page={paymentsPagination.page}
+                  pageSize={paymentsPagination.pageSize}
+                  totalItems={paymentsPagination.totalItems}
+                  totalPages={paymentsPagination.totalPages}
+                  startItem={paymentsPagination.startItem}
+                  endItem={paymentsPagination.endItem}
+                  onPageChange={paymentsPagination.setPage}
+                  onPageSizeChange={paymentsPagination.setPageSize}
                 />
               </SectionCard>
             </div>

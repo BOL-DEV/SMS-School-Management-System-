@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { BookOpen, Calendar, Layers, Link2, Plus } from "lucide-react";
+import { BookOpen, Calendar, Layers, Plus } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -63,7 +63,7 @@ export default function BranchAcademicsPage() {
   const [classSubjects, setClassSubjects] = useState<ClassSubjectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
-  const [tab, setTab] = useState<"sessions" | "classes" | "subjects">("sessions");
+  const [tab, setTab] = useState<"sessions" | "classes">("sessions");
 
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionName, setSessionName] = useState("");
@@ -79,13 +79,10 @@ export default function BranchAcademicsPage() {
 
   const [className, setClassName] = useState("");
   const [classCode, setClassCode] = useState("");
-  const [armClassId, setArmClassId] = useState("");
-  const [armName, setArmName] = useState("");
 
   const [subjectName, setSubjectName] = useState("");
-  const [subjectCode, setSubjectCode] = useState("");
-  const [linkClassId, setLinkClassId] = useState("");
-  const [linkSubjectId, setLinkSubjectId] = useState("");
+  const [subjectSessionId, setSubjectSessionId] = useState("");
+  const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
 
   const refreshData = useCallback(async () => {
     const [sRes, cRes, subRes, csRes] = await Promise.all([
@@ -98,11 +95,13 @@ export default function BranchAcademicsPage() {
     setClasses(cRes.classes);
     setSubjects(subRes.subjects);
     setClassSubjects(csRes.classSubjects);
-    if (!termSessionId && sRes.sessions[0]) setTermSessionId(sRes.sessions[0].id);
-    if (!armClassId && cRes.classes[0]) setArmClassId(cRes.classes[0].id);
-    if (!linkClassId && cRes.classes[0]) setLinkClassId(cRes.classes[0].id);
-    if (!linkSubjectId && subRes.subjects[0]) setLinkSubjectId(subRes.subjects[0].id);
-  }, [termSessionId, armClassId, linkClassId, linkSubjectId]);
+    const activeSes = sRes.sessions.find((s) => s.status === "ACTIVE") ?? sRes.sessions[0];
+    if (!termSessionId && activeSes) setTermSessionId(activeSes.id);
+    if (!subjectSessionId && activeSes) setSubjectSessionId(activeSes.id);
+    if (selectedSubjectClassIds.length === 0 && cRes.classes[0]) {
+      setSelectedSubjectClassIds([cRes.classes[0].id]);
+    }
+  }, [termSessionId, subjectSessionId, selectedSubjectClassIds.length]);
 
   useEffect(() => {
     let active = true;
@@ -207,52 +206,40 @@ export default function BranchAcademicsPage() {
     }
   };
 
-  const handleCreateArm = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    try {
-      await apiFetch(`/api/v1/academics/classes/${armClassId}/arms`, {
-        method: "POST",
-        body: JSON.stringify({ name: armName }),
-      });
-      setArmName("");
-      setNotice("Class arm added.");
-      await refreshData();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to add class arm");
-    }
+  const toggleSubjectClass = (classId: string) => {
+    setSelectedSubjectClassIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+    );
   };
 
-  const handleCreateSubject = async (e: FormEvent) => {
+  const handleAddSubjectToClasses = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    try {
-      await apiFetch("/api/v1/academics/subjects", {
-        method: "POST",
-        body: JSON.stringify({ name: subjectName, code: subjectCode }),
-      });
-      setSubjectName("");
-      setSubjectCode("");
-      setNotice("Subject added.");
-      await refreshData();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to add subject");
-    }
-  };
-
-  const handleAttachClassSubject = async (e: FormEvent) => {
-    e.preventDefault();
+    if (!subjectSessionId || selectedSubjectClassIds.length === 0) return;
     setError(null);
     setNotice(null);
     try {
-      await apiFetch("/api/v1/academics/class-subjects", {
+      const res = await apiFetch<{
+        subject: { id: string; name: string; code: string };
+        createdOfferings: Array<{ id: string }>;
+        skippedCount: number;
+      }>("/api/v1/academics/classes/subjects", {
         method: "POST",
-        body: JSON.stringify({ schoolClassId: linkClassId, subjectId: linkSubjectId }),
+        body: JSON.stringify({
+          subjectName: subjectName.trim(),
+          academicSessionId: subjectSessionId,
+          schoolClassIds: selectedSubjectClassIds,
+        }),
       });
-      setNotice("Class-subject mapping added.");
+      setSubjectName("");
+      const classWord = res.createdOfferings.length === 1 ? "class" : "classes";
+      setNotice(
+        res.skippedCount > 0
+          ? `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord} (${res.skippedCount} already assigned).`
+          : `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord}.`,
+      );
       await refreshData();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to link class and subject");
+      setError(err instanceof ApiClientError ? err.message : "Failed to add subject to class");
     }
   };
 
@@ -306,7 +293,7 @@ export default function BranchAcademicsPage() {
           label="Class-Subject Links"
           value={classSubjects.length}
           subtext="Authorized curriculum pairings"
-          icon={<Link2 className="w-4 h-4" />}
+          icon={<BookOpen className="w-4 h-4" />}
           tone="success"
         />
       </section>
@@ -316,7 +303,6 @@ export default function BranchAcademicsPage() {
           [
             { id: "sessions", label: `Sessions & Terms (${sessions.length})` },
             { id: "classes", label: `Classes & Arms (${classes.length})` },
-            { id: "subjects", label: `Subjects & Offerings (${subjects.length})` },
           ] as const
         ).map((item) => (
           <button
@@ -519,36 +505,69 @@ export default function BranchAcademicsPage() {
                   </form>
                 </SectionCard>
 
-                <SectionCard title="Add Optional Class Arm">
-                  <form onSubmit={handleCreateArm} className="space-y-3">
-                    <select
-                      value={armClassId}
-                      onChange={(e) => setArmClassId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.code})
-                        </option>
-                      ))}
-                    </select>
+                <SectionCard
+                  title="Add Subject to Class"
+                  description="Subject code is generated automatically."
+                >
+                  <form onSubmit={handleAddSubjectToClasses} className="space-y-3">
                     <input
                       type="text"
                       required
-                      value={armName}
-                      onChange={(e) => setArmName(e.target.value)}
-                      placeholder="Arm Name (e.g. Gold / A)"
+                      list="academics-subject-suggestions"
+                      value={subjectName}
+                      onChange={(e) => setSubjectName(e.target.value)}
+                      placeholder="Subject Name (e.g. Mathematics)"
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     />
-                    <SecondaryButton type="submit" className="w-full">
-                      + Add Arm
-                    </SecondaryButton>
+                    <datalist id="academics-subject-suggestions">
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.name} />
+                      ))}
+                    </datalist>
+                    <select
+                      required
+                      value={subjectSessionId}
+                      onChange={(e) => setSubjectSessionId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    >
+                      {sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.status})
+                        </option>
+                      ))}
+                    </select>
+                    <div className="max-h-36 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 space-y-1">
+                      {classes.map((c) => {
+                        const checked = selectedSubjectClassIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className="flex items-center gap-2 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer text-xs hover:bg-[var(--bg-surface-container)]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSubjectClass(c.id)}
+                            />
+                            <span>{c.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <PrimaryButton
+                      type="submit"
+                      disabled={selectedSubjectClassIds.length === 0 || !subjectSessionId}
+                      className="w-full"
+                    >
+                      Add Subject to Selected Classes
+                    </PrimaryButton>
                   </form>
                 </SectionCard>
               </div>
 
               <SectionCard
                 title={`Configured Classes (${classes.length})`}
+                description="Classes, optional arms, and subjects offered."
                 className="lg:col-span-2"
                 noPadding
               >
@@ -557,120 +576,43 @@ export default function BranchAcademicsPage() {
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
                         <th className="px-5 py-3">Class Name</th>
-                        <th className="px-5 py-3">Code</th>
                         <th className="px-5 py-3">Arms</th>
+                        <th className="px-5 py-3">Subjects Offered</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {classes.map((c) => (
-                        <tr key={c.id}>
-                          <td className="px-5 py-3.5 font-semibold">{c.name}</td>
-                          <td className="px-5 py-3.5 font-mono-tabular text-xs">{c.code}</td>
-                          <td className="px-5 py-3.5">
-                            {c.arms.length > 0 ? (
-                              <div className="flex flex-wrap gap-1.5">
-                                {c.arms.map((a) => (
-                                  <StatusBadge key={a.id}>{a.name}</StatusBadge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-xs text-[var(--text-muted)]">No arms (single track)</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </SectionCard>
-            </div>
-          )}
-
-          {tab === "subjects" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-              <div className="space-y-4">
-                <SectionCard title="Add Branch Subject">
-                  <form onSubmit={handleCreateSubject} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={subjectName}
-                        onChange={(e) => setSubjectName(e.target.value)}
-                        placeholder="Mathematics"
-                        className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={subjectCode}
-                        onChange={(e) => setSubjectCode(e.target.value.toUpperCase())}
-                        placeholder="MTH"
-                        className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                      />
-                    </div>
-                    <PrimaryButton type="submit" className="w-full">
-                      Add Subject
-                    </PrimaryButton>
-                  </form>
-                </SectionCard>
-
-                <SectionCard title="Link Subject to Class">
-                  <form onSubmit={handleAttachClassSubject} className="space-y-3">
-                    <select
-                      required
-                      value={linkClassId}
-                      onChange={(e) => setLinkClassId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      required
-                      value={linkSubjectId}
-                      onChange={(e) => setLinkSubjectId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.code} · {s.name}
-                        </option>
-                      ))}
-                    </select>
-                    <SecondaryButton type="submit" className="w-full">
-                      Link Class-Subject
-                    </SecondaryButton>
-                  </form>
-                </SectionCard>
-              </div>
-
-              <SectionCard
-                title={`Class-Subject Offerings (${classSubjects.length})`}
-                description="Pairings eligible for assessment structures and teaching assignments"
-                className="lg:col-span-2"
-                noPadding
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-5 py-3">Class</th>
-                        <th className="px-5 py-3">Subject</th>
-                        <th className="px-5 py-3">Code</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {classSubjects.map((cs) => (
-                        <tr key={cs.id}>
-                          <td className="px-5 py-3.5 font-semibold">{cs.schoolClass.name}</td>
-                          <td className="px-5 py-3.5">{cs.subject.name}</td>
-                          <td className="px-5 py-3.5 font-mono-tabular text-xs">{cs.subject.code}</td>
-                        </tr>
-                      ))}
+                      {classes.map((c) => {
+                        const classOfferings = classSubjects.filter((cs) => cs.schoolClass.id === c.id);
+                        return (
+                          <tr key={c.id}>
+                            <td className="px-5 py-3.5 font-semibold">{c.name}</td>
+                            <td className="px-5 py-3.5">
+                              {c.arms.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {c.arms.map((a) => (
+                                    <StatusBadge key={a.id}>{a.name}</StatusBadge>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[var(--text-muted)]">No arms</span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3.5">
+                              {classOfferings.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {classOfferings.map((cs) => (
+                                    <StatusBadge key={cs.id} tone="info">
+                                      {cs.subject.name}
+                                    </StatusBadge>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[var(--text-muted)]">No subjects added</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

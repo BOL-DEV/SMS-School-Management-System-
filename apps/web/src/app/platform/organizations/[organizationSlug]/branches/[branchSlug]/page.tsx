@@ -48,7 +48,6 @@ type BranchSection =
   | "teachers"
   | "students"
   | "classes"
-  | "subjects"
   | "academics"
   | "results"
   | "settings"
@@ -107,15 +106,12 @@ export default function PlatformBranchDetailPage() {
   const [assignSubSubjectId, setAssignSubSubjectId] = useState("");
   const [assignSubDate, setAssignSubDate] = useState(new Date().toISOString().slice(0, 10));
 
-  // Subjects tab modals
-  const [createSubjectOpen, setCreateSubjectOpen] = useState(false);
+  // Class-first Subject modal (no manual code input; server generates code)
+  const [addSubjectOpen, setAddSubjectOpen] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState("");
-  const [newSubjectCode, setNewSubjectCode] = useState("");
   const [newSubjectDesc, setNewSubjectDesc] = useState("");
-  const [linkSubjectOpen, setLinkSubjectOpen] = useState(false);
-  const [linkSubjectId, setLinkSubjectId] = useState("");
-  const [linkClassId, setLinkClassId] = useState("");
-  const [linkSessionId, setLinkSessionId] = useState("");
+  const [subjectSessionId, setSubjectSessionId] = useState("");
+  const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
 
   // Register Student modal (+ optional initial enrollment & portal)
   const [createStudentOpen, setCreateStudentOpen] = useState(false);
@@ -194,7 +190,6 @@ export default function PlatformBranchDetailPage() {
       sec === "teachers" ||
       sec === "students" ||
       sec === "classes" ||
-      sec === "subjects" ||
       sec === "academics" ||
       sec === "results" ||
       sec === "settings" ||
@@ -234,17 +229,15 @@ export default function PlatformBranchDetailPage() {
       setNewStudentSessionId((prev) => prev || activeSes.id);
       setAssignClassSessionId((prev) => prev || activeSes.id);
       setAssignSubSessionId((prev) => prev || activeSes.id);
-      setLinkSessionId((prev) => prev || activeSes.id);
+      setSubjectSessionId((prev) => prev || activeSes.id);
     }
     if (res.schoolClasses.length > 0) {
       setNewStudentClassId((prev) => prev || res.schoolClasses[0].id);
       setAssignClassId((prev) => prev || res.schoolClasses[0].id);
       setAssignSubClassId((prev) => prev || res.schoolClasses[0].id);
-      setLinkClassId((prev) => prev || res.schoolClasses[0].id);
     }
     if (res.subjects && res.subjects.length > 0) {
       setAssignSubSubjectId((prev) => prev || res.subjects[0].id);
-      setLinkSubjectId((prev) => prev || res.subjects[0].id);
     }
 
     if (res.branch.branchSettings) {
@@ -603,61 +596,62 @@ export default function PlatformBranchDetailPage() {
     }
   };
 
-  const handleCreateSubject = async (e: FormEvent) => {
-    e.preventDefault();
+  const openAddSubjectModal = (preselectClassId?: string) => {
     if (!detail) return;
-    setActionBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiFetch<{ subject: { id: string; name: string; code: string } }>(
-        "/api/v1/academics/subjects",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            branchId: detail.branch.id,
-            name: newSubjectName.trim(),
-            code: newSubjectCode.trim().toUpperCase(),
-            ...(newSubjectDesc.trim() ? { description: newSubjectDesc.trim() } : {}),
-          }),
-        },
-      );
-      setNotice(`Created subject ${res.subject.name} (${res.subject.code}).`);
-      setCreateSubjectOpen(false);
-      setNewSubjectName("");
-      setNewSubjectCode("");
-      setNewSubjectDesc("");
-      await loadDetail();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create subject");
-    } finally {
-      setActionBusy(false);
-    }
+    const activeSes =
+      detail.academicSessions.find((s) => s.status === "ACTIVE") ?? detail.academicSessions[0];
+    setSubjectSessionId((prev) => prev || activeSes?.id || "");
+    setSelectedSubjectClassIds(
+      preselectClassId
+        ? [preselectClassId]
+        : detail.schoolClasses[0]
+          ? [detail.schoolClasses[0].id]
+          : [],
+    );
+    setNewSubjectName("");
+    setNewSubjectDesc("");
+    setAddSubjectOpen(true);
   };
 
-  const handleLinkClassSubject = async (e: FormEvent) => {
+  const toggleSubjectClass = (classId: string) => {
+    setSelectedSubjectClassIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+    );
+  };
+
+  const handleCreateSubjectUnderClasses = async (e: FormEvent) => {
     e.preventDefault();
-    if (!detail || !linkSubjectId || !linkClassId || !linkSessionId) return;
+    if (!detail || selectedSubjectClassIds.length === 0 || !subjectSessionId) return;
     setActionBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await apiFetch("/api/v1/academics/class-subjects", {
+      const res = await apiFetch<{
+        subject: { id: string; name: string; code: string };
+        createdOfferings: Array<{ id: string }>;
+        skippedCount: number;
+      }>("/api/v1/academics/classes/subjects", {
         method: "POST",
         body: JSON.stringify({
           branchId: detail.branch.id,
-          subjectId: linkSubjectId,
-          schoolClassId: linkClassId,
-          academicSessionId: linkSessionId,
+          subjectName: newSubjectName.trim(),
+          ...(newSubjectDesc.trim() ? { description: newSubjectDesc.trim() } : {}),
+          academicSessionId: subjectSessionId,
+          schoolClassIds: selectedSubjectClassIds,
         }),
       });
-      setNotice("Linked subject to class offering.");
-      setLinkSubjectOpen(false);
+      const classWord = res.createdOfferings.length === 1 ? "class" : "classes";
+      setNotice(
+        res.skippedCount > 0
+          ? `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord} (${res.skippedCount} already assigned).`
+          : `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord}.`,
+      );
+      setAddSubjectOpen(false);
+      setNewSubjectName("");
+      setNewSubjectDesc("");
       await loadDetail();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to link subject to class",
-      );
+      setError(err instanceof ApiClientError ? err.message : "Failed to add subject");
     } finally {
       setActionBusy(false);
     }
@@ -913,7 +907,6 @@ export default function PlatformBranchDetailPage() {
   const teachersPagination = usePagination(detail?.teachers ?? [], 10);
   const studentsPagination = usePagination(detail?.students ?? [], 10);
   const classesPagination = usePagination(detail?.schoolClasses ?? [], 10);
-  const subjectsPagination = usePagination(detail?.subjects ?? [], 10);
   const activityPagination = usePagination(detail?.branchActivity ?? [], 15);
 
   const isSubjectTeacherMode =
@@ -957,7 +950,6 @@ export default function PlatformBranchDetailPage() {
             { id: "teachers", label: `Teachers (${detail?.teachers.length ?? 0})` },
             { id: "students", label: `Students (${detail?.students.length ?? 0})` },
             { id: "classes", label: `Classes (${detail?.schoolClasses.length ?? 0})` },
-            { id: "subjects", label: `Subjects (${detail?.subjects?.length ?? 0})` },
             { id: "academics", label: "Academic Sessions & Terms" },
             { id: "results", label: "Result Management Overview" },
             { id: "settings", label: "Branch Settings" },
@@ -1592,44 +1584,76 @@ export default function PlatformBranchDetailPage() {
             </SectionCard>
           )}
 
-          {/* 6. CLASSES */}
+          {/* 6. CLASSES (includes direct class-first Subject management) */}
           {activeSection === "classes" && (
             <SectionCard
               title={`Classes (${detail.schoolClasses.length})`}
-              description="Direct named academic classes configured for this branch (e.g. SS 1 Science, JSS 1A)."
+              description="Direct named academic classes and the subjects offered under each class."
               noPadding
               actions={
-                <PrimaryButton
-                  type="button"
-                  onClick={() => setCreateClassOpen(true)}
-                  className="py-1.5 px-3 text-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Class</span>
-                </PrimaryButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SecondaryButton
+                    type="button"
+                    disabled={detail.schoolClasses.length === 0 || detail.academicSessions.length === 0}
+                    onClick={() => openAddSubjectModal()}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Subject</span>
+                  </SecondaryButton>
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => setCreateClassOpen(true)}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create Class</span>
+                  </PrimaryButton>
+                </div>
               }
             >
               {detail.schoolClasses.length === 0 ? (
                 <EmptyState
                   icon={<BookOpen className="w-5 h-5" />}
                   title="No classes configured"
-                  description="Create direct named classes above for this branch."
+                  description="Create direct named classes above for this branch, then add subjects under them."
                 />
               ) : (
                 <>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
                       <tr>
-                        <th className="px-5 py-3">Class Name</th>
-                        <th className="px-5 py-3 text-right">Class Code</th>
+                        <th className="px-5 py-3">Class</th>
+                        <th className="px-4 py-3">Subjects Offered</th>
+                        <th className="px-5 py-3 text-right">Controls</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {classesPagination.paginatedItems.map((cl) => (
                         <tr key={cl.id}>
                           <td className="px-5 py-3.5 font-semibold text-sm">{cl.name}</td>
-                          <td className="px-5 py-3.5 text-right font-mono-tabular text-[var(--text-muted)]">
-                            {cl.code}
+                          <td className="px-4 py-3.5">
+                            {cl.classSubjects.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {cl.classSubjects.map((cs) => (
+                                  <StatusBadge key={cs.id} tone="info">
+                                    {cs.subject.name} · {cs.academicSession.name}
+                                  </StatusBadge>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">No subjects added yet</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <SecondaryButton
+                              type="button"
+                              disabled={detail.academicSessions.length === 0}
+                              onClick={() => openAddSubjectModal(cl.id)}
+                              className="py-1 px-2.5 text-[11px]"
+                            >
+                              + Add Subject
+                            </SecondaryButton>
                           </td>
                         </tr>
                       ))}
@@ -1648,121 +1672,6 @@ export default function PlatformBranchDetailPage() {
                 </>
               )}
             </SectionCard>
-          )}
-
-          {/* 6b. SUBJECTS (Active when SUBJECT_TEACHER mode is enabled) */}
-          {activeSection === "subjects" && (
-            <div className="space-y-4">
-              {!isSubjectTeacherMode && (
-                <div className="rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    Subject creation and subject-teacher assignments are only active when this branch
-                    uses <strong>SUBJECT_TEACHER</strong> result entry mode.
-                  </span>
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setActiveSection("settings")}
-                    className="py-1 px-2.5 text-[11px]"
-                  >
-                    Open Branch Settings
-                  </SecondaryButton>
-                </div>
-              )}
-
-              <SectionCard
-                title={`Subjects (${detail.subjects?.length ?? 0})`}
-                description="Branch subjects and class-session offerings used when assigning Subject Teachers."
-                noPadding
-                actions={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SecondaryButton
-                      type="button"
-                      disabled={
-                        !isSubjectTeacherMode ||
-                        (detail.subjects?.length ?? 0) === 0 ||
-                        detail.schoolClasses.length === 0 ||
-                        detail.academicSessions.length === 0
-                      }
-                      onClick={() => setLinkSubjectOpen(true)}
-                      className="py-1.5 px-3 text-xs"
-                    >
-                      Link to Class
-                    </SecondaryButton>
-                    <PrimaryButton
-                      type="button"
-                      disabled={!isSubjectTeacherMode}
-                      onClick={() => setCreateSubjectOpen(true)}
-                      className="py-1.5 px-3 text-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Create Subject</span>
-                    </PrimaryButton>
-                  </div>
-                }
-              >
-                {!detail.subjects || detail.subjects.length === 0 ? (
-                  <EmptyState
-                    icon={<BookOpen className="w-5 h-5" />}
-                    title="No subjects configured"
-                    description={
-                      isSubjectTeacherMode
-                        ? "Create subjects above, then link them to classes or assign directly to teachers."
-                        : "Switch Result Entry Mode to SUBJECT_TEACHER in Branch Settings to configure subjects."
-                    }
-                  />
-                ) : (
-                  <>
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                        <tr>
-                          <th className="px-5 py-3">Subject</th>
-                          <th className="px-4 py-3 hidden sm:table-cell">Code</th>
-                          <th className="px-5 py-3">Class Offerings</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {subjectsPagination.paginatedItems.map((sub) => (
-                          <tr key={sub.id}>
-                            <td className="px-5 py-3.5">
-                              <p className="font-semibold text-sm">{sub.name}</p>
-                              {sub.description && (
-                                <p className="text-[var(--text-muted)]">{sub.description}</p>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5 font-mono-tabular hidden sm:table-cell">
-                              {sub.code}
-                            </td>
-                            <td className="px-5 py-3.5">
-                              {sub.classSubjects.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {sub.classSubjects.map((cs) => (
-                                    <StatusBadge key={cs.id} tone="info">
-                                      {cs.schoolClass.name} · {cs.academicSession.name}
-                                    </StatusBadge>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-[var(--text-muted)]">Not linked to a class</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <TablePagination
-                      page={subjectsPagination.page}
-                      pageSize={subjectsPagination.pageSize}
-                      totalItems={subjectsPagination.totalItems}
-                      totalPages={subjectsPagination.totalPages}
-                      startItem={subjectsPagination.startItem}
-                      endItem={subjectsPagination.endItem}
-                      onPageChange={subjectsPagination.setPage}
-                      onPageSizeChange={subjectsPagination.setPageSize}
-                    />
-                  </>
-                )}
-              </SectionCard>
-            </div>
           )}
 
           {/* 7. ACADEMIC SESSIONS & TERMS */}
@@ -2747,7 +2656,7 @@ export default function PlatformBranchDetailPage() {
           </div>
           {(detail?.subjects?.length ?? 0) === 0 && (
             <p className="text-[11px] text-[var(--status-warning)]">
-              Create a subject in the Subjects tab first.
+              Add a subject under a class in the Classes tab first.
             </p>
           )}
           <div className="space-y-1">
@@ -2776,73 +2685,40 @@ export default function PlatformBranchDetailPage() {
         </form>
       </ModalDialog>
 
-      {/* Create Subject Modal */}
+      {/* Add Subject to Class Modal (auto-generates code server-side) */}
       <ModalDialog
-        open={createSubjectOpen}
-        onClose={() => setCreateSubjectOpen(false)}
-        title="Create Branch Subject"
+        open={addSubjectOpen}
+        onClose={() => setAddSubjectOpen(false)}
+        title="Add Subject to Class"
         subtitle={detail ? `Scoped to ${detail.branch.name}` : undefined}
       >
-        <form onSubmit={handleCreateSubject} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Subject Name</label>
-              <input
-                type="text"
-                required
-                value={newSubjectName}
-                onChange={(e) => setNewSubjectName(e.target.value)}
-                placeholder="e.g. Biology"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Subject Code</label>
-              <input
-                type="text"
-                required
-                value={newSubjectCode}
-                onChange={(e) => setNewSubjectCode(e.target.value.toUpperCase())}
-                placeholder="e.g. BIO"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular uppercase"
-              />
-            </div>
-          </div>
+        <form onSubmit={handleCreateSubjectUnderClasses} className="space-y-3.5 text-xs">
           <div className="space-y-1">
-            <label className="font-semibold block">Description (Optional)</label>
+            <label className="font-semibold block">Subject Name</label>
             <input
               type="text"
-              value={newSubjectDesc}
-              onChange={(e) => setNewSubjectDesc(e.target.value)}
-              placeholder="Science department subject"
+              required
+              list="branch-subject-suggestions"
+              value={newSubjectName}
+              onChange={(e) => setNewSubjectName(e.target.value)}
+              placeholder="e.g. Further Mathematics"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
+            <datalist id="branch-subject-suggestions">
+              {(detail?.subjects ?? []).map((sub) => (
+                <option key={sub.id} value={sub.name} />
+              ))}
+            </datalist>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Subject code is generated automatically. Matching an existing subject reuses it for the selected classes.
+            </p>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setCreateSubjectOpen(false)}>
-              Cancel
-            </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
-              {actionBusy ? "Creating..." : "Create Subject"}
-            </PrimaryButton>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Link Subject to Class Modal */}
-      <ModalDialog
-        open={linkSubjectOpen}
-        onClose={() => setLinkSubjectOpen(false)}
-        title="Link Subject to Class"
-        subtitle={detail ? `Scoped to ${detail.branch.name}` : undefined}
-      >
-        <form onSubmit={handleLinkClassSubject} className="space-y-3.5 text-xs">
           <div className="space-y-1">
             <label className="font-semibold block">Academic Session</label>
             <select
               required
-              value={linkSessionId}
-              onChange={(e) => setLinkSessionId(e.target.value)}
+              value={subjectSessionId}
+              onChange={(e) => setSubjectSessionId(e.target.value)}
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             >
               {(detail?.academicSessions ?? []).map((s) => (
@@ -2852,44 +2728,51 @@ export default function PlatformBranchDetailPage() {
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Class</label>
-              <select
-                required
-                value={linkClassId}
-                onChange={(e) => setLinkClassId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                {(detail?.schoolClasses ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Subject</label>
-              <select
-                required
-                value={linkSubjectId}
-                onChange={(e) => setLinkSubjectId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                {(detail?.subjects ?? []).map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name} ({sub.code})
-                  </option>
-                ))}
-              </select>
+          <div className="space-y-1.5">
+            <label className="font-semibold block">Classes Offering This Subject</label>
+            <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(detail?.schoolClasses ?? []).map((c) => {
+                const checked = selectedSubjectClassIds.includes(c.id);
+                return (
+                  <label
+                    key={c.id}
+                    className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 cursor-pointer border text-xs ${
+                      checked
+                        ? "border-[var(--brand-primary)] bg-[var(--bg-surface-container)] font-semibold"
+                        : "border-transparent hover:bg-[var(--bg-surface-container)]"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSubjectClass(c.id)}
+                      className="rounded border-[var(--border-subtle)]"
+                    />
+                    <span>{c.name}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Description (Optional)</label>
+            <input
+              type="text"
+              value={newSubjectDesc}
+              onChange={(e) => setNewSubjectDesc(e.target.value)}
+              placeholder="Optional department or curriculum note"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
           <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setLinkSubjectOpen(false)}>
+            <SecondaryButton type="button" onClick={() => setAddSubjectOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
-              {actionBusy ? "Linking..." : "Link Subject"}
+            <PrimaryButton
+              type="submit"
+              disabled={actionBusy || selectedSubjectClassIds.length === 0 || !subjectSessionId}
+            >
+              {actionBusy ? "Adding..." : "Add Subject"}
             </PrimaryButton>
           </div>
         </form>

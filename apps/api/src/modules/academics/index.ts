@@ -5,6 +5,7 @@ import {
   createAcademicSessionSchema,
   createAcademicTermSchema,
   createClassArmSchema,
+  createClassSubjectOfferingSchema,
   createSchoolClassSchema,
   createSubjectSchema,
   PERMISSIONS,
@@ -25,6 +26,7 @@ import {
   createSession,
   createSessionTerm,
   createSubject,
+  createSubjectUnderClasses,
   listClasses,
   listClassSubjects,
   listSessions,
@@ -250,7 +252,11 @@ router.get("/subjects", requirePermission(...VIEW_ACADEMICS_PERMS), async (req, 
 
 router.post(
   "/subjects",
-  requirePermission(PERMISSIONS.SUBJECTS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(
+    PERMISSIONS.SUBJECTS_MANAGE,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
   try {
     const authReq = req as AuthenticatedRequest;
@@ -261,6 +267,25 @@ router.post(
     next(error);
   }
 });
+
+router.post(
+  "/classes/subjects",
+  requirePermission(
+    PERMISSIONS.SUBJECTS_MANAGE,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = createClassSubjectOfferingSchema.parse(req.body);
+      const result = await createSubjectUnderClasses(authReq.auth!.account, input);
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get(
   "/class-subjects",

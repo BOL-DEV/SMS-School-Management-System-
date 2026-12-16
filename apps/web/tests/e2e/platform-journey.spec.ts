@@ -257,13 +257,15 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
   await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
 
-  // Create Subject via Subjects Tab (SUBJECT_TEACHER mode active)
-  await page.getByRole("button", { name: /^Subjects \(/i }).click();
-  await page.getByRole("button", { name: "Create Subject" }).click();
-  await page.getByPlaceholder("e.g. Biology", { exact: true }).fill("Biology");
-  await page.getByPlaceholder("e.g. BIO", { exact: true }).fill("BIO");
-  await page.locator("form").getByRole("button", { name: "Create Subject" }).click();
-  await expect(page.getByText("Biology").first()).toBeVisible();
+  // Create Subject directly under SS 1 from the Classes Tab (separate Subjects tab removed)
+  await expect(page.getByRole("button", { name: /^Subjects \(/i })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Classes \(/i }).click();
+  const ss1Row = page.locator("tr").filter({ has: page.locator("td:first-child", { hasText: /^SS 1$/ }) });
+  await ss1Row.getByRole("button", { name: /\+ Add Subject/i }).click();
+  await expect(page.getByPlaceholder("e.g. BIO")).toHaveCount(0);
+  await page.getByPlaceholder("e.g. Further Mathematics").fill("Biology");
+  await page.locator("form").getByRole("button", { name: "Add Subject" }).click();
+  await expect(ss1Row.getByText(/Biology/i).first()).toBeVisible();
 
   // Create Teacher via Branch Detail UI (no Teaching Responsibility selector) -> Assign Class & Assign Subject
   await page.getByRole("button", { name: /^Teachers \(/i }).click();
@@ -283,9 +285,16 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await teacherRow.getByRole("button", { name: "Assign Subject" }).click();
   await page.locator("form select").nth(1).selectOption({ label: "SS 1" });
-  await page.locator("form select").nth(2).selectOption({ label: "Biology (BIO)" });
+  const bioOptionValue = await page
+    .locator("form select")
+    .nth(2)
+    .locator("option", { hasText: /Biology/i })
+    .first()
+    .getAttribute("value");
+  if (!bioOptionValue) throw new Error("Biology option missing in Assign Subject modal");
+  await page.locator("form select").nth(2).selectOption(bioOptionValue);
   await page.getByRole("button", { name: "Confirm Subject Assignment" }).click();
-  await expect(teacherRow.getByText(/BIO/).first()).toBeVisible();
+  await expect(teacherRow.getByText(/BIO/i).first()).toBeVisible();
 
   const chidiRow = page.locator("tr", { hasText: "Chidi Nwosu" });
   await chidiRow.getByRole("button", { name: "Assign Class" }).click();

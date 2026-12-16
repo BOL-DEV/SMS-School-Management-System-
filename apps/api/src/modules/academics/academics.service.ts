@@ -6,6 +6,7 @@ import {
   type CreateAcademicSessionDto,
   type CreateAcademicTermDto,
   type CreateClassArmDto,
+  type CreateClassSubjectOfferingDto,
   type CreateSchoolClassDto,
   type CreateSubjectDto,
 } from "@bolxolve/contracts";
@@ -274,17 +275,152 @@ export async function listSubjects(actor: AuthAccountDto, requestedBranchId?: st
   });
 }
 
+function deriveSubjectCodeBase(name: string): string {
+  const cleaned = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return (cleaned || "SUBJ").slice(0, 32);
+}
+
+async function allocateUniqueSubjectCode(
+  db: Pick<ReturnType<typeof getPrismaClient>, "subject">,
+  branchId: string,
+  subjectName: string,
+  explicitCode?: string,
+): Promise<string> {
+  if (explicitCode && explicitCode.trim().length > 0) {
+    return explicitCode.trim().toUpperCase().slice(0, 40);
+  }
+  const base = deriveSubjectCodeBase(subjectName);
+  for (let attempt = 1; attempt <= 50; attempt += 1) {
+    const candidate = attempt === 1 ? base : `${base.slice(0, 28)}_${attempt}`;
+    const existing = await db.subject.findFirst({
+      where: { branchId, code: candidate },
+      select: { id: true },
+    });
+    if (!existing) {
+      return candidate;
+    }
+  }
+  return `${base.slice(0, 24)}_${Date.now().toString(36).toUpperCase()}`;
+}
+
 export async function createSubject(actor: AuthAccountDto, input: CreateSubjectDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
+  const code = await allocateUniqueSubjectCode(prisma, branchId, input.name, input.code);
 
   return prisma.subject.create({
     data: {
       branchId,
       name: input.name,
-      code: input.code,
+      code,
       description: input.description ?? null,
     },
+  });
+}
+
+export async function createSubjectUnderClasses(
+  actor: AuthAccountDto,
+  input: CreateClassSubjectOfferingDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+  const uniqueClassIds = [...new Set(input.schoolClassIds)];
+  const subjectName = input.subjectName.trim();
+
+  const [session, classes] = await Promise.all([
+    prisma.academicSession.findFirst({
+      where: { id: input.academicSessionId, branchId },
+      select: { id: true, name: true },
+    }),
+    prisma.schoolClass.findMany({
+      where: { branchId, id: { in: uniqueClassIds } },
+      select: { id: true, name: true, code: true },
+    }),
+  ]);
+
+  if (!session) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "Selected academic session does not belong to this branch.",
+    );
+  }
+  if (classes.length !== uniqueClassIds.length) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "One or more selected classes do not belong to this branch.",
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    let subject = await tx.subject.findFirst({
+      where: {
+        branchId,
+        name: { equals: subjectName, mode: "insensitive" },
+      },
+    });
+
+    if (!subject) {
+      const code = await allocateUniqueSubjectCode(tx, branchId, subjectName);
+      subject = await tx.subject.create({
+        data: {
+          branchId,
+          name: subjectName,
+          code,
+          description: input.description?.trim() ? input.description.trim() : null,
+        },
+      });
+    }
+
+    const createdOfferings = [];
+    let skippedCount = 0;
+
+    for (const classId of uniqueClassIds) {
+      const existingOffering = await tx.classSubject.findFirst({
+        where: {
+          branchId,
+          schoolClassId: classId,
+          subjectId: subject.id,
+          academicSessionId: session.id,
+        },
+        select: { id: true },
+      });
+
+      if (existingOffering) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const offering = await tx.classSubject.create({
+        data: {
+          branchId,
+          schoolClassId: classId,
+          subjectId: subject.id,
+          academicSessionId: session.id,
+        },
+        include: {
+          schoolClass: { select: { id: true, name: true, code: true } },
+          subject: { select: { id: true, name: true, code: true } },
+          academicSession: { select: { id: true, name: true, status: true } },
+        },
+      });
+      createdOfferings.push(offering);
+    }
+
+    if (createdOfferings.length === 0) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `"${subject.name}" is already configured on the selected class(es) for ${session.name}.`,
+      );
+    }
+
+    return { subject, createdOfferings, skippedCount };
   });
 }
 

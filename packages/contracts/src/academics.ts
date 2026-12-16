@@ -48,10 +48,19 @@ export type CreateClassArmDto = z.infer<typeof createClassArmSchema>;
 export const createSubjectSchema = z.object({
   branchId: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(100),
-  code: z.string().trim().toUpperCase().min(1).max(40),
+  code: z.string().trim().toUpperCase().min(1).max(40).optional(),
   description: z.string().trim().max(500).optional(),
 });
 export type CreateSubjectDto = z.infer<typeof createSubjectSchema>;
+
+export const createClassSubjectOfferingSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  subjectName: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(500).optional(),
+  academicSessionId: z.string().uuid(),
+  schoolClassIds: z.array(z.string().uuid()).min(1, "Select at least one class"),
+});
+export type CreateClassSubjectOfferingDto = z.infer<typeof createClassSubjectOfferingSchema>;
 
 export const assignClassSubjectSchema = z.object({
   branchId: z.string().uuid().optional(),
