@@ -70,7 +70,7 @@ async function ensureAllPermissionsSeeded(prisma) {
 }
 
 test(
-  "Slice 2 E2E: auth lifecycle, mustChangePassword gate, CSRF, atomic branch init, tenant isolation & session revocation",
+  "Slice 2 E2E: auth lifecycle, active account provisioning, CSRF, atomic branch init, tenant isolation & session revocation",
   { skip: !testDatabaseUrl },
   async () => {
     process.env.DATABASE_URL = testDatabaseUrl;
@@ -111,7 +111,6 @@ test(
         passwordHash: await hashPassword(platformPass),
         scopeType: "PLATFORM",
         status: "ACTIVE",
-        mustChangePassword: false,
       },
     });
     await prisma.accountRole.create({
@@ -141,7 +140,7 @@ test(
       assert.equal(platLogin.data.account.scopeType, "PLATFORM");
       assert.ok(platClient.cookies.has("bolxolve_sid"));
 
-      // 1. Platform Admin creates Org A (with initial Owner in PENDING_ACTIVATION + mustChangePassword=true) & Org B
+      // 1. Platform Admin creates Org A (immediately ACTIVE without forced password change) & Org B
       const orgASlug = `greenfield-${suffix}`;
       const orgBSlug = `crestview-${suffix}`;
       const ownerATempPass = "OwnerTemp#1234";
@@ -152,7 +151,7 @@ test(
         ownerAccount: {
           fullName: `Adaeze Okafor ${suffix}`,
           email: `adaeze.${suffix}@example.com`,
-          temporaryPassword: ownerATempPass,
+          password: ownerATempPass,
         },
       });
       assert.equal(orgACreate.status, 201);
@@ -179,19 +178,17 @@ test(
       assert.equal(hostLookup.data.mode, "ORGANIZATION");
       assert.equal(hostLookup.data.organizationId, orgAId);
 
-      // 2. Org A Owner logs in, hits mustChangePassword gate, CSRF protection & session rotation
+      // 2. Org A Owner logs in immediately as ACTIVE, verifies CSRF protection & optional password rotation
       const orgAClient = new HttpSessionClient(baseUrl);
       const ownerLogin = await orgAClient.request("POST", "/api/v1/auth/login", {
         username: ownerAUsername,
         password: ownerATempPass,
       });
       assert.equal(ownerLogin.status, 200);
-      assert.equal(ownerLogin.data.mustChangePassword, true);
-      assert.equal(ownerLogin.data.account.status, "PENDING_ACTIVATION");
+      assert.equal(ownerLogin.data.account.status, "ACTIVE");
 
-      const blockedBeforeChange = await orgAClient.request("GET", "/api/v1/branches");
-      assert.equal(blockedBeforeChange.status, 403);
-      assert.equal(blockedBeforeChange.data.error.code, "PASSWORD_CHANGE_REQUIRED");
+      const branchesBeforeChange = await orgAClient.request("GET", "/api/v1/branches");
+      assert.equal(branchesBeforeChange.status, 200);
 
       const oldSidCookie = orgAClient.cookies.get("bolxolve_sid");
 
@@ -209,7 +206,6 @@ test(
         newPassword: "OwnerNewStrong#999",
       });
       assert.equal(pwChanged.status, 200);
-      assert.equal(pwChanged.data.mustChangePassword, false);
       assert.equal(pwChanged.data.account.status, "ACTIVE");
 
       // Old session token must be invalidated
@@ -266,7 +262,7 @@ test(
         fullName: `Chinedu Eze ${suffix}`,
         scopeType: "BRANCH",
         branchId: branchAId,
-        temporaryPassword: "BranchHeadTemp#123",
+        password: "BranchHeadTemp#123",
         roleIds: [orgAOwnerRoleId],
       });
       assert.equal(mismatchedRoleRes.status, 422);
@@ -275,7 +271,7 @@ test(
         fullName: `Chinedu Eze ${suffix}`,
         scopeType: "BRANCH",
         branchId: branchAId,
-        temporaryPassword: "BranchHeadTemp#123",
+        password: "BranchHeadTemp#123",
         roleIds: [branchHeadRole.id],
       });
       assert.equal(branchHeadCreate.status, 201);

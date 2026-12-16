@@ -24,7 +24,6 @@ const SAFE_ACCOUNT_SELECT = {
   organizationId: true,
   branchId: true,
   status: true,
-  mustChangePassword: true,
   lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
@@ -217,7 +216,7 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
     branchId: targetBranchId,
   });
 
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const passwordHash = await hashPassword(input.password);
 
   const createdAccount = await prisma.$transaction(async (tx) => {
     const username = await allocateUniqueUsername(tx, input.fullName, input.username);
@@ -231,8 +230,7 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
         scopeType: input.scopeType,
         organizationId: targetOrgId,
         branchId: targetBranchId,
-        status: "PENDING_ACTIVATION",
-        mustChangePassword: true,
+        status: "ACTIVE",
       },
       select: { id: true },
     });
@@ -317,11 +315,11 @@ export async function updateScopedAccountStatus(
 export async function resetScopedAccountPassword(
   actor: AuthAccountDto,
   accountId: string,
-  temporaryPassword: string,
+  password: string,
 ) {
   const target = await assertActorOwnsTargetAccount(actor, accountId);
   const prisma = getPrismaClient();
-  const newHash = await hashPassword(temporaryPassword);
+  const newHash = await hashPassword(password);
 
   const updated = await prisma.$transaction(async (tx) => {
     await tx.authSession.updateMany({
@@ -333,7 +331,6 @@ export async function resetScopedAccountPassword(
       where: { id: target.id },
       data: {
         passwordHash: newHash,
-        mustChangePassword: true,
       },
       select: SAFE_ACCOUNT_SELECT,
     });

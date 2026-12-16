@@ -168,7 +168,6 @@ export async function loginWithPassword(
     response: {
       account: dto,
       csrfToken,
-      mustChangePassword: dto.mustChangePassword,
     },
     sessionToken,
     csrfToken,
@@ -229,7 +228,6 @@ export async function changeOwnPassword(
       where: { id: accountId },
       data: {
         passwordHash: newHash,
-        mustChangePassword: false,
         status: account.status === "PENDING_ACTIVATION" ? "ACTIVE" : account.status,
       },
       include: AUTH_ACCOUNT_INCLUDE,
@@ -241,7 +239,6 @@ export async function changeOwnPassword(
     response: {
       account: dto,
       csrfToken,
-      mustChangePassword: dto.mustChangePassword,
     },
     sessionToken,
     csrfToken,

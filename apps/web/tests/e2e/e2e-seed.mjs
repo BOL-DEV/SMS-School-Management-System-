@@ -88,7 +88,6 @@ export async function ensurePlatformAdmin(databaseUrl) {
       passwordHash: await hashPassword(password),
       scopeType: "PLATFORM",
       status: "ACTIVE",
-      mustChangePassword: false,
     },
   });
   await prisma.accountRole.create({
@@ -132,7 +131,7 @@ export async function seedAcademicResultsAndPortal({
     scopeType: "BRANCH",
     branchId: branch.id,
     roleIds: [branchHeadRole.id],
-    temporaryPassword: headTemp,
+    password: headTemp,
   });
 
   const headClient = new E2eApiClient(apiUrl);
@@ -196,7 +195,7 @@ export async function seedAcademicResultsAndPortal({
   const teacherPassword = "TeacherFinal#2026";
   const teacherRes = await headClient.request("POST", "/api/v1/teachers", {
     fullName: `Chidi Nwosu ${suffix}`,
-    temporaryPassword: teacherTemp,
+    password: teacherTemp,
     roleNames: ["Class Teacher", "Subject Teacher"],
   });
   await headClient.request("POST", "/api/v1/teachers/class-assignments", {
@@ -301,7 +300,7 @@ export async function seedAcademicResultsAndPortal({
   const studentPassword = "StudentFinal#2026";
   const portalRes = await headClient.request("POST", "/api/v1/portal/accounts/provision", {
     studentId: studentRes.student.id,
-    temporaryPassword: studentTemp,
+    password: studentTemp,
   });
   const studentClient = new E2eApiClient(apiUrl);
   await studentClient.request("POST", "/api/v1/auth/login", {

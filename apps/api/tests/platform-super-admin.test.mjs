@@ -107,7 +107,6 @@ test(
         passwordHash: await hashPassword(platPass),
         scopeType: "PLATFORM",
         status: "ACTIVE",
-        mustChangePassword: false,
       },
     });
     await prisma.accountRole.create({
@@ -167,7 +166,7 @@ test(
         billingContactEmail: `billing-${suffix}@saacademy.ng`,
         ownerAccount: {
           fullName: `Proprietor ${suffix}`,
-          temporaryPassword: ownerPass,
+          password: ownerPass,
         },
       });
       assert.equal(createOrgRes.status, 201);
@@ -227,17 +226,18 @@ test(
         scopeType: "BRANCH",
         branchId,
         roleIds: [branchHeadRole.id],
-        temporaryPassword: "BranchHead#2026!",
+        password: "BranchHead#2026!",
       });
       assert.equal(createBranchAdminRes.status, 201);
 
       const createTeacherRes = await client.request("POST", "/api/v1/teachers", {
         branchId,
         fullName: `SA Teacher ${suffix}`,
-        temporaryPassword: "TeacherTemp#2026!",
+        password: "TeacherTemp#2026!",
         roleNames: ["Class Teacher", "Subject Teacher"],
       });
       assert.equal(createTeacherRes.status, 201);
+      assert.equal(createTeacherRes.data.account.status, "ACTIVE");
 
       const createClassRes = await client.request("POST", "/api/v1/academics/classes", {
         branchId,
@@ -281,10 +281,11 @@ test(
         {
           branchId,
           studentId: createStudentRes.data.student.id,
-          temporaryPassword: "StudentTemp#2026!",
+          password: "StudentTemp#2026!",
         },
       );
       assert.equal(provisionPortalRes.status, 201);
+      assert.equal(provisionPortalRes.data.account.status, "ACTIVE");
 
       const createSubjectRes = await client.request("POST", "/api/v1/academics/subjects", {
         branchId,
@@ -411,12 +412,11 @@ test(
       const createAdminRes = await client.request("POST", "/api/v1/platform/admins", {
         fullName: `Billing Ops ${suffix}`,
         username: `ops.admin.${suffix}`,
-        temporaryPassword: "OpsAdmin#2026!",
+        password: "OpsAdmin#2026!",
         roleId: createRoleRes.data.role.id,
       });
       assert.equal(createAdminRes.status, 201);
-      assert.equal(createAdminRes.data.admin.status, "PENDING_ACTIVATION");
-      assert.equal(createAdminRes.data.admin.mustChangePassword, true);
+      assert.equal(createAdminRes.data.admin.status, "ACTIVE");
 
       const selfSuspendRes = await client.request(
         "PATCH",

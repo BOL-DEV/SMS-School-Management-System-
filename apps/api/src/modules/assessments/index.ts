@@ -7,7 +7,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
@@ -22,7 +21,7 @@ import {
 } from "./assessments.service.js";
 
 const router = Router();
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+router.use(authenticateSession, requireCsrf);
 
 router.get(
   "/grading-scales",

@@ -10,7 +10,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   requireScope,
   type AuthenticatedRequest,
@@ -34,7 +33,7 @@ import {
 
 const router = Router();
 
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+router.use(authenticateSession, requireCsrf);
 
 router.get(
   "/",

@@ -38,7 +38,7 @@ export const createOrganizationSchema = z.object({
       username: z.string().trim().toLowerCase().min(3).max(80).optional(),
       email: z.string().trim().email().max(254).optional(),
       phoneNumber: z.string().trim().max(40).optional(),
-      temporaryPassword: z.string().min(8).max(200),
+      password: z.string().min(8).max(200),
     })
     .optional(),
 });
@@ -122,7 +122,7 @@ export const createAccountSchema = z.object({
   scopeType: accountScopeSchema,
   organizationId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
-  temporaryPassword: z.string().min(8).max(200),
+  password: z.string().min(8).max(200),
   roleIds: z.array(z.string().uuid()).min(1, "Assign at least one role"),
 });
 export type CreateAccountDto = z.infer<typeof createAccountSchema>;
@@ -132,7 +132,7 @@ export const updateAccountStatusSchema = z.object({
 });
 
 export const resetAccountPasswordSchema = z.object({
-  temporaryPassword: z.string().min(8).max(200),
+  password: z.string().min(8).max(200),
 });
 
 export const createRoleSchema = z.object({

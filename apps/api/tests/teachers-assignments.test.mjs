@@ -53,7 +53,7 @@ test(
       // Teacher 1 holds BOTH Class Teacher and Subject Teacher roles
       const t1Res = await head.request("POST", "/api/v1/teachers", {
         fullName: `Olumide Adeyemi ${suffix}`,
-        temporaryPassword: "TeacherPass#1",
+        password: "TeacherPass#1",
         roleNames: ["Class Teacher", "Subject Teacher"],
       });
       assert.equal(t1Res.status, 201);
@@ -62,7 +62,7 @@ test(
       // Teacher 2 holds Subject Teacher role only
       const t2Res = await head.request("POST", "/api/v1/teachers", {
         fullName: `Ngozi Okeke ${suffix}`,
-        temporaryPassword: "TeacherPass#2",
+        password: "TeacherPass#2",
         roleNames: ["Subject Teacher"],
       });
       assert.equal(t2Res.status, 201);

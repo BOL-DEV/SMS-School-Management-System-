@@ -58,7 +58,6 @@ export interface PlatformOrganizationDetail {
     email: string | null;
     phoneNumber: string | null;
     status: string;
-    mustChangePassword: boolean;
     lastLoginAt: string | null;
     createdAt: string;
     accountRoles?: Array<{
@@ -87,7 +86,6 @@ export interface OrganizationControlAccount {
   organizationId: string | null;
   branchId: string | null;
   status: "PENDING_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "LOCKED";
-  mustChangePassword: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   branch: { id: string; name: string; code: string; slug: string } | null;
@@ -170,7 +168,6 @@ export interface OrganizationBranchControlDetail {
       email: string | null;
       phoneNumber: string | null;
       status: string;
-      mustChangePassword: boolean;
     };
     classTeacherAssignments: Array<{
       id: string;
@@ -198,7 +195,6 @@ export interface OrganizationBranchControlDetail {
         id: string;
         username: string;
         status: string;
-        mustChangePassword: boolean;
       };
     } | null;
     enrollments: Array<{
@@ -218,7 +214,6 @@ export interface OrganizationBranchControlDetail {
     email: string | null;
     phoneNumber: string | null;
     status: string;
-    mustChangePassword: boolean;
     lastLoginAt: string | null;
     accountRoles: Array<{
       role: { id: string; name: string; scopeType: string };
@@ -327,7 +322,6 @@ export interface PlatformAdminDto {
   email: string | null;
   phoneNumber: string | null;
   status: string;
-  mustChangePassword: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   accountRoles: Array<{

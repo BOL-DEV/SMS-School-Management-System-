@@ -10,7 +10,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   requireScope,
   type AuthenticatedRequest,
@@ -31,7 +30,7 @@ import {
 
 const router = Router();
 
-router.use(authenticateSession, requireCsrf, requirePasswordChanged, requireScope("PLATFORM"));
+router.use(authenticateSession, requireCsrf, requireScope("PLATFORM"));
 
 router.get(
   "/overview",
@@ -196,7 +195,7 @@ router.post(
       const admin = await resetPlatformAdminPassword(
         authReq.auth!.account,
         String(req.params.adminId),
-        input.temporaryPassword,
+        input.password,
         req.ip,
       );
       res.status(200).json({ admin });

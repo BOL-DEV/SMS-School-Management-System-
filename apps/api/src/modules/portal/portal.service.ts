@@ -52,7 +52,7 @@ export async function provisionStudentPortalAccount(
 ) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const passwordHash = await hashPassword(input.password);
 
   return prisma.$transaction(async (tx) => {
     const student = await tx.student.findFirst({
@@ -86,10 +86,9 @@ export async function provisionStudentPortalAccount(
         passwordHash,
         scopeType: "BRANCH",
         branchId,
-        status: "PENDING_ACTIVATION",
-        mustChangePassword: true,
+        status: "ACTIVE",
       },
-      select: { id: true, username: true, fullName: true, status: true, mustChangePassword: true },
+      select: { id: true, username: true, fullName: true, status: true },
     });
 
     await tx.accountRole.create({

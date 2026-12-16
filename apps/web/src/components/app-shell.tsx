@@ -19,7 +19,6 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
-  LogIn,
   LogOut,
   Menu,
   Moon,
@@ -126,7 +125,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
 
   useEffect(() => {
     let active = true;
-    if (!account || account.mustChangePassword) {
+    if (!account) {
       return;
     }
     apiFetch<{ notifications: NotificationItemDto[]; unreadCount: number }>("/api/v1/notifications")
@@ -217,19 +216,21 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     !account?.permissions.includes("results.enter") &&
     !account?.permissions.includes("academics.manage");
 
-  const canManageBranch =
-    !account ||
-    account.permissions.includes("academics.manage") ||
-    account.permissions.includes("students.manage") ||
-    account.permissions.includes("teachers.manage") ||
-    account.permissions.includes("results.publish") ||
-    account.permissions.includes("reports.manage");
+  const canManageBranch = Boolean(
+    account &&
+      (account.permissions.includes("academics.manage") ||
+        account.permissions.includes("students.manage") ||
+        account.permissions.includes("teachers.manage") ||
+        account.permissions.includes("results.publish") ||
+        account.permissions.includes("reports.manage")),
+  );
 
-  const canTeach =
-    !account ||
-    account.permissions.includes("results.enter") ||
-    account.permissions.includes("results.review") ||
-    account.permissions.includes("promotions.manage");
+  const canTeach = Boolean(
+    account &&
+      (account.permissions.includes("results.enter") ||
+        account.permissions.includes("results.review") ||
+        account.permissions.includes("promotions.manage")),
+  );
 
   const rawNavEntries: NavEntry[] = [
     {
@@ -238,7 +239,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Overview",
       icon: Activity,
       group: "Platform Control",
-      show: !account || account.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM",
     },
     {
       id: "platform-orgs",
@@ -246,7 +247,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Organizations",
       icon: Building2,
       group: "Platform Control",
-      show: !account || account.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM",
     },
     {
       id: "platform-billing",
@@ -254,7 +255,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Billing & Revenue",
       icon: CreditCard,
       group: "Platform Control",
-      show: !account || account.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM",
     },
     {
       id: "platform-config",
@@ -286,7 +287,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Organization Console",
       icon: Building2,
       group: "Organization",
-      show: !account || account.scopeType === "ORGANIZATION",
+      show: account?.scopeType === "ORGANIZATION",
     },
     {
       id: "branch",
@@ -294,7 +295,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Branch Overview",
       icon: School,
       group: "Overview",
-      show: (!account || account.scopeType === "BRANCH") && !isStudentPortalOnly && canManageBranch,
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
     },
     {
       id: "teacher",
@@ -302,7 +303,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Teacher Workspace",
       icon: UserCheck,
       group: "Overview",
-      show: (!account || account.scopeType === "BRANCH") && !isStudentPortalOnly && canTeach,
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canTeach,
     },
     {
       id: "students",
@@ -385,14 +386,6 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       group: "System",
       show: Boolean(account),
     },
-    {
-      id: "login",
-      href: "/login",
-      label: "Sign In",
-      icon: LogIn,
-      group: "System",
-      show: !account,
-    },
   ];
   const navEntries = rawNavEntries.filter((item) => item.show);
 
@@ -405,10 +398,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     "System",
   ];
 
-  const portalSubtitle =
-    account?.scopeType === "PLATFORM"
+  const portalSubtitle = !account
+    ? null
+    : account.scopeType === "PLATFORM"
       ? "Platform Operations"
-      : account?.scopeType === "ORGANIZATION"
+      : account.scopeType === "ORGANIZATION"
         ? "Organization Owner"
         : isStudentPortalOnly
           ? "Student Portal"
@@ -555,9 +549,16 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
               {!collapsed && (
                 <div className="flex flex-col truncate">
                   <span className="text-sm font-bold leading-none tracking-tight">BOLXOLVE</span>
-                  <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
-                    {portalSubtitle}
-                  </span>
+                  {portalSubtitle ? (
+                    <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
+                      {portalSubtitle}
+                    </span>
+                  ) : (
+                    <span
+                      className="mt-1 h-2.5 w-24 rounded bg-[var(--bg-surface-container)] animate-pulse inline-block"
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -572,43 +573,51 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           </div>
 
           {/* Grouped Role-Specific Navigation */}
-          <nav className="flex-1 p-3 space-y-4 overflow-y-auto" aria-label="Workspace Navigation">
-            {groupedOrder.map((group) => {
-              const entries = navEntries.filter((n) => n.group === group);
-              if (entries.length === 0) return null;
-              return (
-                <div key={group} className="flex flex-col gap-1">
-                  {!collapsed && (
-                    <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      {group}
-                    </span>
-                  )}
-                  {entries.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = item.id === activeNav;
-                    return (
-                      <Link
-                        key={item.id}
-                        href={item.href}
-                        title={collapsed ? item.label : undefined}
-                        className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-[13px] font-medium transition-colors ${isActive
-                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
-                          : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)] hover:text-[var(--text-primary)]"
-                          }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </Link>
-                    );
-                  })}
-                </div>
-              );
-            })}
+          <nav
+            className="flex-1 p-3 space-y-4 overflow-y-auto"
+            aria-label="Workspace Navigation"
+            aria-busy={!account}
+          >
+            {!account ? (
+              <SidebarNavSkeleton collapsed={collapsed} />
+            ) : (
+              groupedOrder.map((group) => {
+                const entries = navEntries.filter((n) => n.group === group);
+                if (entries.length === 0) return null;
+                return (
+                  <div key={group} className="flex flex-col gap-1">
+                    {!collapsed && (
+                      <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {group}
+                      </span>
+                    )}
+                    {entries.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = item.id === activeNav;
+                      return (
+                        <Link
+                          key={item.id}
+                          href={item.href}
+                          title={collapsed ? item.label : undefined}
+                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-[13px] font-medium transition-colors ${isActive
+                            ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
+                            : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)] hover:text-[var(--text-primary)]"
+                            }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
           </nav>
         </div>
 
         {/* User Footer */}
-        {account && (
+        {account ? (
           <div className="p-3 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
             <div className="flex items-center gap-2.5">
               <span className="w-8 h-8 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-xs font-bold shrink-0">
@@ -635,6 +644,8 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
               </button>
             )}
           </div>
+        ) : (
+          <SidebarFooterSkeleton collapsed={collapsed} />
         )}
       </aside>
 
@@ -661,38 +672,46 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
-              {groupedOrder.map((group) => {
-                const entries = navEntries.filter((n) => n.group === group);
-                if (entries.length === 0) return null;
-                return (
-                  <div key={group} className="flex flex-col gap-1">
-                    <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      {group}
-                    </span>
-                    {entries.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = item.id === activeNav;
-                      return (
-                        <Link
-                          key={item.id}
-                          href={item.href}
-                          onClick={() => setMobileOpen(false)}
-                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-xs font-medium ${isActive
-                            ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
-                            : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)]"
-                            }`}
-                        >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <span>{item.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+            <nav
+              className="flex-1 p-3 space-y-4 overflow-y-auto"
+              aria-label="Mobile Navigation"
+              aria-busy={!account}
+            >
+              {!account ? (
+                <SidebarNavSkeleton collapsed={false} />
+              ) : (
+                groupedOrder.map((group) => {
+                  const entries = navEntries.filter((n) => n.group === group);
+                  if (entries.length === 0) return null;
+                  return (
+                    <div key={group} className="flex flex-col gap-1">
+                      <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {group}
+                      </span>
+                      {entries.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = item.id === activeNav;
+                        return (
+                          <Link
+                            key={item.id}
+                            href={item.href}
+                            onClick={() => setMobileOpen(false)}
+                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-xs font-medium ${isActive
+                              ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
+                              : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)]"
+                              }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span>{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  );
+                })
+              )}
             </nav>
-            {account && (
+            {account ? (
               <div className="p-3 border-t border-[var(--border-subtle)]">
                 <button
                   type="button"
@@ -703,6 +722,8 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                   <span>Sign Out</span>
                 </button>
               </div>
+            ) : (
+              <SidebarFooterSkeleton collapsed={false} />
             )}
           </aside>
         </div>
@@ -722,9 +743,16 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-sm font-semibold tracking-tight truncate">
-                {account?.organizationName ?? "BOLXOLVE Platform"}
-              </span>
+              {account ? (
+                <span className="text-sm font-semibold tracking-tight truncate">
+                  {account.organizationName ?? "BOLXOLVE Platform"}
+                </span>
+              ) : (
+                <span
+                  className="h-4 w-36 rounded bg-[var(--bg-surface-container)] animate-pulse inline-block"
+                  aria-label="Loading workspace context"
+                />
+              )}
               {account?.branchName && (
                 <>
                   <span className="text-[var(--border-strong)]">/</span>
@@ -894,12 +922,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                 )}
               </div>
             ) : (
-              <Link
-                href="/login"
-                className="inline-flex items-center px-3 py-1.5 rounded-[var(--radius-md)] bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] text-xs font-semibold hover:bg-[var(--brand-primary-hover)]"
-              >
-                Sign In
-              </Link>
+              <div
+                className="h-7 w-28 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] animate-pulse"
+                aria-hidden="true"
+              />
             )}
             <button
               type="button"
@@ -963,6 +989,61 @@ function NotificationsDropdown({
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+const SIDEBAR_SKELETON_GROUPS = [
+  { groupWidth: "w-20", rowWidths: ["w-24", "w-28", "w-32"] },
+  { groupWidth: "w-16", rowWidths: ["w-28", "w-24"] },
+];
+
+function SidebarNavSkeleton({ collapsed }: { collapsed: boolean }) {
+  return (
+    <div className="space-y-5" role="status" aria-label="Loading navigation">
+      {SIDEBAR_SKELETON_GROUPS.map((section, groupIdx) => (
+        <div key={groupIdx} className="flex flex-col gap-1.5">
+          {!collapsed && (
+            <div
+              className={`mx-2.5 mb-0.5 h-2.5 ${section.groupWidth} rounded bg-[var(--bg-surface-container)] animate-pulse`}
+              aria-hidden="true"
+            />
+          )}
+          {section.rowWidths.map((widthClass, rowIdx) => (
+            <div key={rowIdx} className="flex items-center gap-2.5 px-2.5 py-2">
+              <span
+                className="h-4 w-4 rounded bg-[var(--bg-surface-container)] animate-pulse shrink-0"
+                aria-hidden="true"
+              />
+              {!collapsed && (
+                <span
+                  className={`h-3 ${widthClass} rounded bg-[var(--bg-surface-container)] animate-pulse`}
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SidebarFooterSkeleton({ collapsed }: { collapsed: boolean }) {
+  return (
+    <div className="p-3 border-t border-[var(--border-subtle)] space-y-2 shrink-0" aria-hidden="true">
+      <div className="flex items-center gap-2.5">
+        <span className="w-8 h-8 rounded-full bg-[var(--bg-surface-container)] animate-pulse shrink-0" />
+        {!collapsed && (
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="h-3 w-24 rounded bg-[var(--bg-surface-container)] animate-pulse" />
+            <div className="h-2.5 w-32 rounded bg-[var(--bg-surface-container)] animate-pulse" />
+          </div>
+        )}
+      </div>
+      {!collapsed && (
+        <div className="h-7 w-full rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] animate-pulse" />
       )}
     </div>
   );

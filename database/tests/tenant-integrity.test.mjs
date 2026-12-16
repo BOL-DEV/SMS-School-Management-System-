@@ -16,7 +16,7 @@ test(
            AND table_type = 'BASE TABLE'
            AND table_name <> '_prisma_migrations'`,
       );
-      assert.equal(tables.rows[0].count, 65);
+      assert.equal(tables.rows[0].count, 67);
 
       const triggers = await client.query(
         `SELECT COUNT(*)::int AS count

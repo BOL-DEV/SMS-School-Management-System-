@@ -215,7 +215,6 @@ export async function getOrganizationById(actor: AuthAccountDto, idOrSlug: strin
           email: true,
           phoneNumber: true,
           status: true,
-          mustChangePassword: true,
           lastLoginAt: true,
           createdAt: true,
           accountRoles: {
@@ -293,7 +292,7 @@ export async function createOrganization(input: CreateOrganizationDto, actor?: A
         input.ownerAccount.fullName,
         input.ownerAccount.username,
       );
-      const passwordHash = await hashPassword(input.ownerAccount.temporaryPassword);
+      const passwordHash = await hashPassword(input.ownerAccount.password);
       const created = await tx.userAccount.create({
         data: {
           username,
@@ -303,8 +302,7 @@ export async function createOrganization(input: CreateOrganizationDto, actor?: A
           passwordHash,
           scopeType: "ORGANIZATION",
           organizationId: org.id,
-          status: "PENDING_ACTIVATION",
-          mustChangePassword: true,
+          status: "ACTIVE",
         },
         select: { id: true, username: true, fullName: true },
       });
@@ -446,7 +444,6 @@ export async function getOrganizationControlDirectory(
         organizationId: true,
         branchId: true,
         status: true,
-        mustChangePassword: true,
         lastLoginAt: true,
         createdAt: true,
         branch: { select: { id: true, name: true, code: true, slug: true } },
@@ -576,7 +573,6 @@ export async function getOrganizationBranchControlDetail(
             email: true,
             phoneNumber: true,
             status: true,
-            mustChangePassword: true,
           },
         },
         classTeacherAssignments: {
@@ -611,7 +607,6 @@ export async function getOrganizationBranchControlDetail(
                 id: true,
                 username: true,
                 status: true,
-                mustChangePassword: true,
               },
             },
           },
@@ -642,7 +637,6 @@ export async function getOrganizationBranchControlDetail(
         email: true,
         phoneNumber: true,
         status: true,
-        mustChangePassword: true,
         lastLoginAt: true,
         accountRoles: {
           include: {

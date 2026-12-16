@@ -61,10 +61,6 @@ export default function BranchAnnualPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         await loadData();
         if (active) setLoading(false);
@@ -245,7 +241,7 @@ export default function BranchAnnualPage() {
                     type="button"
                     onClick={() => void handleInspectCumulative(enr.id)}
                   >
-                    {st.lastName}, {st.firstName} · {enr.academicSession.name}
+                    {st.lastName} {st.firstName} · {enr.academicSession.name}
                   </SecondaryButton>
                 )),
               )}

@@ -12,7 +12,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
@@ -35,7 +34,7 @@ import {
 } from "./academics.service.js";
 
 const router = Router();
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+router.use(authenticateSession, requireCsrf);
 
 const VIEW_ACADEMICS_PERMS = [
   PERMISSIONS.ACADEMICS_MANAGE,

@@ -80,7 +80,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByPlaceholder("greenfield", { exact: true }).fill(orgSlug);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByPlaceholder("Owner Full Name").fill(`Amaka Nwosu ${admin.suffix}`);
-  await page.getByPlaceholder("Temporary Password (min 8 chars)").fill(ownerTempPass);
+  await page.getByPlaceholder("Password (min 8 chars)").fill(ownerTempPass);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Confirm & Create Organization" }).click();
@@ -99,9 +99,12 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await signOutViaUi(page);
 
-  // 3. Organization Owner forced password rotation -> /org Branch Provisioning
+  // 3. Organization Owner signs straight into /org (ACTIVE immediately), optional /change-password still works -> /org Branch Provisioning
   const ownerNewPass = "OwnerStrong#2026";
   await signInViaUi(page, ownerUsername, ownerTempPass);
+  await expect(page).toHaveURL(/\/org/);
+
+  await page.getByRole("link", { name: "Password Security" }).first().click();
   await expect(page).toHaveURL(/\/change-password/);
   await page.locator("#currentPassword").fill(ownerTempPass);
   await page.locator("#newPassword").fill(ownerNewPass);
@@ -249,7 +252,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   expect(roleOptionsText).not.toMatch(/Teacher|Student/i);
   await page.getByPlaceholder("Principal Full Name").fill(`E2E Branch Admin ${admin.suffix}`);
   await page
-    .getByPlaceholder("Temporary Password (min 8 chars)")
+    .getByPlaceholder("Password (min 8 chars)")
     .fill("BranchAdmin#2026");
   await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
   await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
@@ -267,11 +270,12 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Create Teacher" }).click();
   await expect(page.getByText("Teaching Responsibility")).toHaveCount(0);
   await page.getByPlaceholder("Teacher Full Name").fill(`E2E Extra Teacher ${admin.suffix}`);
-  await page.getByPlaceholder("Teacher Temporary Password").fill("ExtraTeacher#2026");
+  await page.getByPlaceholder("Teacher Password").fill("ExtraTeacher#2026");
   await page.locator("form").getByRole("button", { name: "Create Teacher" }).click();
   await expect(page.getByText(`E2E Extra Teacher ${admin.suffix}`).first()).toBeVisible();
 
   const teacherRow = page.locator("tr", { hasText: `E2E Extra Teacher ${admin.suffix}` });
+  await expect(teacherRow.getByText("ACTIVE").first()).toBeVisible();
   await teacherRow.getByRole("button", { name: "Assign Class" }).click();
   await page.locator("form select").nth(1).selectOption({ label: "SS 1" });
   await page.getByRole("button", { name: "Confirm Class Assignment" }).click();
@@ -291,7 +295,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByPlaceholder("First Name").fill("Ngozi");
   await page.getByPlaceholder("Last Name").fill("Eze");
   await page.locator("form").getByRole("button", { name: "Register Student" }).click();
-  await expect(page.getByText(/Eze, Ngozi/i).first()).toBeVisible();
+  await expect(page.getByText(/Eze Ngozi/i).first()).toBeVisible();
 
   await expect(page.getByRole("button", { name: "Result Management Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Result Management Overview" }).click();
@@ -322,4 +326,30 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   expect(pageErrors).toEqual([]);
   expect(serverErrors).toEqual([]);
+});
+
+test("AppShell renders loading skeleton instead of cross-role nav flash while auth loads", async ({
+  page,
+}) => {
+  let releaseAuthMe!: () => void;
+  const authMeGate = new Promise<void>((resolve) => {
+    releaseAuthMe = resolve;
+  });
+
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await authMeGate;
+    await route.continue();
+  });
+
+  await page.goto("/branch", { waitUntil: "domcontentloaded" });
+
+  await expect(page.getByRole("status", { name: "Loading navigation" })).toBeVisible();
+  await expect(page.getByText("Branch Portal")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Teacher Workspace" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Organization Console" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign In" })).toHaveCount(0);
+
+  releaseAuthMe();
+  await expect(page).toHaveURL(/\/login/);
+  await page.unroute("**/api/v1/auth/me");
 });

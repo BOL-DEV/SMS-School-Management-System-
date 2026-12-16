@@ -94,7 +94,7 @@ test(
       // Teacher setup
       const ctRes = await head.request("POST", "/api/v1/teachers", {
         fullName: `Form Master ${suffix}`,
-        temporaryPassword: "FormMaster#2026",
+        password: "FormMaster#2026",
         roleNames: ["Class Teacher"],
       });
       await head.request("POST", "/api/v1/teachers/class-assignments", {
@@ -207,11 +207,11 @@ test(
       // Provision Student A & Student B portal logins BEFORE publishing report cards so notifications fire
       const portARes = await head.request("POST", "/api/v1/portal/accounts/provision", {
         studentId: stuAId,
-        temporaryPassword: "StudentA#2026",
+        password: "StudentA#2026",
       });
       const portBRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
         studentId: stuBId,
-        temporaryPassword: "StudentB#2026",
+        password: "StudentB#2026",
       });
       assert.equal(portARes.status, 201);
       assert.equal(portBRes.status, 201);

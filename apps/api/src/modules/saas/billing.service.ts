@@ -927,7 +927,7 @@ export async function getOrganizationBillingOverview(
           academicTermName: ch.academicTerm.name,
           studentEnrollmentId: ch.studentEnrollmentId,
           enrollmentStatus: ch.studentEnrollment.status,
-          studentName: `${ch.studentEnrollment.student.lastName}, ${ch.studentEnrollment.student.firstName}`,
+          studentName: `${ch.studentEnrollment.student.lastName} ${ch.studentEnrollment.student.firstName}`,
           admissionNumber: ch.studentEnrollment.student.admissionNumber,
           standardUnitMinor: toMinorNumber(ch.standardUnitMinor),
           discountMinor: toMinorNumber(ch.discountMinor),

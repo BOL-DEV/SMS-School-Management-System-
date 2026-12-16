@@ -565,8 +565,8 @@ model UserAccount {
   scopeType                          AccountScope                @map("scope_type")
   organizationId                     String?                     @map("organization_id") @db.Uuid
   branchId                           String?                     @map("branch_id") @db.Uuid
-  status                             AccountStatus               @default(PENDING_ACTIVATION)
-  mustChangePassword                 Boolean                     @default(true) @map("must_change_password")
+  status                             AccountStatus               @default(ACTIVE)
+  mustChangePassword                 Boolean                     @default(false) @map("must_change_password")
   lastLoginAt                        DateTime?                   @map("last_login_at") @db.Timestamptz(6)
   createdAt                          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)

@@ -29,7 +29,6 @@ export async function listTeachers(actor: AuthAccountDto, requestedBranchId?: st
           email: true,
           phoneNumber: true,
           status: true,
-          mustChangePassword: true,
           accountRoles: { include: { role: { select: { id: true, name: true } } } },
         },
       },
@@ -64,7 +63,7 @@ export async function createTeacherWithAccount(
 ) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const passwordHash = await hashPassword(input.password);
 
   return prisma.$transaction(async (tx) => {
     let roles = await tx.role.findMany({
@@ -105,8 +104,7 @@ export async function createTeacherWithAccount(
         passwordHash,
         scopeType: "BRANCH",
         branchId,
-        status: "PENDING_ACTIVATION",
-        mustChangePassword: true,
+        status: "ACTIVE",
       },
       select: {
         id: true,
@@ -115,7 +113,6 @@ export async function createTeacherWithAccount(
         email: true,
         phoneNumber: true,
         status: true,
-        mustChangePassword: true,
       },
     });
 

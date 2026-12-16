@@ -36,7 +36,6 @@ export function toAuthAccountDto(record: {
   organizationId: string | null;
   branchId: string | null;
   status: "PENDING_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "LOCKED";
-  mustChangePassword: boolean;
   lastLoginAt: Date | null;
   organization: { slug: string; name: string } | null;
   branch: { slug: string; name: string; organization: { id: string; slug: string; name: string } } | null;
@@ -69,7 +68,6 @@ export function toAuthAccountDto(record: {
     branchSlug: record.branch?.slug ?? null,
     branchName: record.branch?.name ?? null,
     status: record.status,
-    mustChangePassword: record.mustChangePassword,
     lastLoginAt: record.lastLoginAt ? record.lastLoginAt.toISOString() : null,
     roles: roleNames,
     permissions: [...permissionSet].sort(),
@@ -191,25 +189,6 @@ export function requireCsrf(req: Request, _res: Response, next: NextFunction): v
     return;
   }
 
-  next();
-}
-
-export function requirePasswordChanged(req: Request, _res: Response, next: NextFunction): void {
-  const authReq = req as AuthenticatedRequest;
-  if (!authReq.auth) {
-    next(new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Authentication required"));
-    return;
-  }
-  if (authReq.auth.account.mustChangePassword) {
-    next(
-      new ApiHttpError(
-        403,
-        ERROR_CODES.PASSWORD_CHANGE_REQUIRED,
-        "You must change your temporary password before accessing platform resources",
-      ),
-    );
-    return;
-  }
   next();
 }
 

@@ -71,9 +71,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 }
 
 export function routePathForAccount(account: AuthAccountDto): string {
-  if (account.mustChangePassword) {
-    return "/change-password";
-  }
   if (account.scopeType === "PLATFORM") {
     return "/platform";
   }

@@ -72,7 +72,6 @@ async function ensureUser(
         organizationId: orgId,
         branchId,
         status: "ACTIVE",
-        mustChangePassword: false,
       },
     });
   }

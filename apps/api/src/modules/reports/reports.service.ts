@@ -377,7 +377,7 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
           termName: termRecord.name,
           student: {
             admissionNumber: student.admissionNumber,
-            fullName: `${student.lastName}, ${student.firstName}`,
+            fullName: `${student.lastName} ${student.firstName}`,
           },
           className: `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`,
           subjects: subjectRows.map((r) => ({
@@ -421,7 +421,7 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
         const pdfLines = [
           `BOLXOLVE SCHOOL REPORT CARD (TERM) - ${branch.organization.name}`,
           `Branch: ${branch.name} | Session: ${sessionRecord.name} | ${termRecord.name}`,
-          `Student: ${student.lastName}, ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
+          `Student: ${student.lastName} ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
           `Term Overall Avg: ${snapshot.termOverallDisplay ?? "N/A"}% | Progressive Cumulative: ${snapshot.cumulativeToDateDisplay ?? "N/A"}% (${snapshot.cumulativeStatus})`,
           "--------------------------------------------------------------------",
           ...snapshot.subjects.map(
@@ -471,7 +471,7 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
           sessionName: sessionRecord.name,
           student: {
             admissionNumber: student.admissionNumber,
-            fullName: `${student.lastName}, ${student.firstName}`,
+            fullName: `${student.lastName} ${student.firstName}`,
           },
           className: `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`,
           overallAverageDisplay: Number(annual.overallAverageDisplay),
@@ -512,7 +512,7 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
         const pdfLines = [
           `BOLXOLVE ANNUAL REPORT CARD - ${branch.organization.name}`,
           `Branch: ${branch.name} | Session: ${sessionRecord.name}`,
-          `Student: ${student.lastName}, ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
+          `Student: ${student.lastName} ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
           `Annual Cumulative Overall: ${snapshot.overallAverageDisplay.toFixed(2)}% | Grade: ${snapshot.gradeLabel ?? ""}`,
           "--------------------------------------------------------------------",
           ...snapshot.subjects.map(

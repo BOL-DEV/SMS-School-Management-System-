@@ -382,7 +382,7 @@ export async function globalPlatformSearch(actor: AuthAccountDto, rawQuery: stri
     ...students.map((st) => ({
       entityType: "STUDENT" as const,
       id: st.id,
-      title: `${st.lastName}, ${st.firstName}`,
+      title: `${st.lastName} ${st.firstName}`,
       subtitle: `${st.admissionNumber} · ${st.branch.name}`,
       organizationName: st.branch.organization.name,
       organizationSlug: st.branch.organization.slug,
@@ -411,7 +411,6 @@ export async function listPlatformAdmins(actor: AuthAccountDto) {
         email: true,
         phoneNumber: true,
         status: true,
-        mustChangePassword: true,
         lastLoginAt: true,
         createdAt: true,
         accountRoles: {
@@ -470,7 +469,7 @@ export async function createPlatformAdmin(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target platform role not found");
   }
 
-  const passwordHash = await hashPassword(input.temporaryPassword);
+  const passwordHash = await hashPassword(input.password);
 
   const created = await prisma.$transaction(async (tx) => {
     const username = await allocateUniqueUsername(tx, input.fullName, input.username);
@@ -482,8 +481,7 @@ export async function createPlatformAdmin(
         phoneNumber: input.phoneNumber ?? null,
         passwordHash,
         scopeType: "PLATFORM",
-        status: "PENDING_ACTIVATION",
-        mustChangePassword: true,
+        status: "ACTIVE",
       },
       select: {
         id: true,
@@ -492,7 +490,6 @@ export async function createPlatformAdmin(
         email: true,
         phoneNumber: true,
         status: true,
-        mustChangePassword: true,
         createdAt: true,
       },
     });
@@ -617,7 +614,6 @@ export async function updatePlatformAdminStatus(
         username: true,
         fullName: true,
         status: true,
-        mustChangePassword: true,
       },
     });
   });
@@ -640,7 +636,7 @@ export async function updatePlatformAdminStatus(
 export async function resetPlatformAdminPassword(
   actor: AuthAccountDto,
   adminAccountId: string,
-  temporaryPassword: string,
+  password: string,
   ipAddress?: string,
 ) {
   assertPlatformScope(actor);
@@ -652,7 +648,7 @@ export async function resetPlatformAdminPassword(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Platform administrator not found");
   }
 
-  const newHash = await hashPassword(temporaryPassword);
+  const newHash = await hashPassword(password);
   const updated = await prisma.$transaction(async (tx) => {
     await tx.authSession.updateMany({
       where: { accountId: target.id, revokedAt: null },
@@ -660,8 +656,8 @@ export async function resetPlatformAdminPassword(
     });
     return tx.userAccount.update({
       where: { id: target.id },
-      data: { passwordHash: newHash, mustChangePassword: true },
-      select: { id: true, username: true, fullName: true, status: true, mustChangePassword: true },
+      data: { passwordHash: newHash },
+      select: { id: true, username: true, fullName: true, status: true },
     });
   });
 
@@ -672,7 +668,7 @@ export async function resetPlatformAdminPassword(
     severity: "CRITICAL",
     targetType: "PLATFORM_ADMIN",
     targetId: target.id,
-    summary: `Issued temporary recovery password for platform admin @${target.username}`,
+    summary: `Reset password for platform admin @${target.username}`,
     ipAddress,
   });
 

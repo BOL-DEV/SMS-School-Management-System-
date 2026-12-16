@@ -103,7 +103,7 @@ test(
       // Onboard Class Teacher & login
       const ctRes = await head.request("POST", "/api/v1/teachers", {
         fullName: `Primary Five Teacher ${suffix}`,
-        temporaryPassword: "PriFive#2026",
+        password: "PriFive#2026",
         roleNames: ["Class Teacher"],
       });
       await head.request("POST", "/api/v1/teachers/class-assignments", {

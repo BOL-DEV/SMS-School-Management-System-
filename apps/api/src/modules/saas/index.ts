@@ -14,7 +14,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
@@ -62,8 +61,8 @@ router.post("/webhooks/:provider", async (req, res, next) => {
   }
 });
 
-// All interactive SaaS billing routes require authenticated session + CSRF + activated password
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+// All interactive SaaS billing routes require authenticated session + CSRF
+router.use(authenticateSession, requireCsrf);
 
 router.get("/payment-providers", (_req, res) => {
   res.status(200).json({ providers: listPaymentProviderAdapters() });

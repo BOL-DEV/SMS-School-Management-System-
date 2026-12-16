@@ -39,7 +39,6 @@ export const authAccountDtoSchema = z.object({
   branchSlug: z.string().nullable(),
   branchName: z.string().nullable(),
   status: accountStatusSchema,
-  mustChangePassword: z.boolean(),
   lastLoginAt: z.string().nullable(),
   roles: z.array(z.string()),
   permissions: z.array(z.string()),
@@ -49,7 +48,6 @@ export type AuthAccountDto = z.infer<typeof authAccountDtoSchema>;
 export const loginResponseSchema = z.object({
   account: authAccountDtoSchema,
   csrfToken: z.string(),
-  mustChangePassword: z.boolean(),
 });
 export type LoginResponseDto = z.infer<typeof loginResponseSchema>;
 

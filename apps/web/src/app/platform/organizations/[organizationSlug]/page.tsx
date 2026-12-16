@@ -326,10 +326,6 @@ export default function PlatformOrganizationWorkspacePage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         if (res.account.scopeType !== "PLATFORM") {
           router.replace(routePathForAccount(res.account));
           return;
@@ -471,10 +467,10 @@ export default function PlatformOrganizationWorkspacePage() {
     try {
       await apiFetch(`/api/v1/accounts/${resetTarget.id}/reset-password`, {
         method: "POST",
-        body: JSON.stringify({ temporaryPassword: resetTempPassword }),
+        body: JSON.stringify({ password: resetTempPassword }),
       });
       setNotice(
-        `Temporary recovery password issued for @${resetTarget.username}. Active sessions were revoked.`,
+        `Password updated for @${resetTarget.username}. Active sessions were revoked.`,
       );
       setResetTarget(null);
       setResetTempPassword("");
@@ -503,7 +499,7 @@ export default function PlatformOrganizationWorkspacePage() {
             fullName: newAdminName,
             ...(newAdminEmail ? { email: newAdminEmail } : {}),
             ...(newAdminPhone ? { phoneNumber: newAdminPhone } : {}),
-            temporaryPassword: newAdminTempPassword,
+            password: newAdminTempPassword,
             scopeType: "ORGANIZATION",
             organizationId: org.id,
             roleIds: [ownerRole.id],
@@ -1166,8 +1162,8 @@ export default function PlatformOrganizationWorkspacePage() {
                           {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
                         </td>
                         <td className="px-4 py-3">
-                          <StatusBadge status={u.mustChangePassword ? "PENDING" : u.status} dot>
-                            {u.mustChangePassword ? `${u.status} · TEMP PWD` : u.status}
+                          <StatusBadge status={u.status} dot>
+                            {u.status}
                           </StatusBadge>
                         </td>
                         <td className="px-5 py-3 text-right">
@@ -1296,11 +1292,8 @@ export default function PlatformOrganizationWorkspacePage() {
                                 )}
                               </td>
                               <td className="px-4 py-3">
-                                <StatusBadge
-                                  status={acc.mustChangePassword ? "PENDING" : acc.status}
-                                  dot
-                                >
-                                  {acc.mustChangePassword ? `${acc.status} · TEMP PWD` : acc.status}
+                                <StatusBadge status={acc.status} dot>
+                                  {acc.status}
                                 </StatusBadge>
                               </td>
                               <td className="px-5 py-3 text-right">
@@ -2210,7 +2203,7 @@ export default function PlatformOrganizationWorkspacePage() {
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
               required
@@ -2236,19 +2229,19 @@ export default function PlatformOrganizationWorkspacePage() {
           setResetTarget(null);
           setResetTempPassword("");
         }}
-        title="Reset Account Temporary Password"
+        title="Reset Account Password"
         subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-semibold">New Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
               required
               minLength={8}
               value={resetTempPassword}
               onChange={(e) => setResetTempPassword(e.target.value)}
-              placeholder="Enter new temporary password"
+              placeholder="Enter new password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -2256,7 +2249,7 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Issue Temp Password</PrimaryButton>
+            <PrimaryButton type="submit">Reset Password</PrimaryButton>
           </div>
         </form>
       </ModalDialog>

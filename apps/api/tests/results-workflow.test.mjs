@@ -92,12 +92,12 @@ test(
       // Onboard Class Teacher (also teaches English for self-review conflict test) & Math Subject Teacher
       const ctRes = await head.request("POST", "/api/v1/teachers", {
         fullName: `Class Teacher ${suffix}`,
-        temporaryPassword: "PassWord#111",
+        password: "PassWord#111",
         roleNames: ["Class Teacher", "Subject Teacher"],
       });
       const stRes = await head.request("POST", "/api/v1/teachers", {
         fullName: `Math Teacher ${suffix}`,
-        temporaryPassword: "PassWord#222",
+        password: "PassWord#222",
         roleNames: ["Subject Teacher"],
       });
 

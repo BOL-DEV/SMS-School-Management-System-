@@ -69,8 +69,7 @@ export default function LoginPage() {
             </div>
             <h2 className="text-xl font-bold tracking-tight">Sign in to your workspace</h2>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              Enter your assigned lowercase username and password. First-time accounts rotate
-              temporary credentials before entering the workspace.
+              Enter your assigned lowercase username and password to access your workspace.
             </p>
           </div>
 

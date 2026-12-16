@@ -75,10 +75,6 @@ export default function PlatformAdministratorsPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         if (res.account.scopeType !== "PLATFORM") {
           router.replace(routePathForAccount(res.account));
           return;
@@ -119,7 +115,7 @@ export default function PlatformAdministratorsPage() {
             ...(username.trim() ? { username: username.trim().toLowerCase() } : {}),
             ...(email.trim() ? { email: email.trim() } : {}),
             ...(phoneNumber.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
-            temporaryPassword,
+            password: temporaryPassword,
             ...(selectedRoleId ? { roleId: selectedRoleId } : {}),
           }),
         },
@@ -186,9 +182,9 @@ export default function PlatformAdministratorsPage() {
     try {
       await apiFetch(`/api/v1/platform/admins/${resetTarget.id}/reset-password`, {
         method: "POST",
-        body: JSON.stringify({ temporaryPassword: resetTempPwd }),
+        body: JSON.stringify({ password: resetTempPwd }),
       });
-      setNotice(`Temporary recovery password issued for @${resetTarget.username}.`);
+      setNotice(`Password reset for @${resetTarget.username}.`);
       setResetTarget(null);
       setResetTempPwd("");
       await loadAdmins();
@@ -277,8 +273,8 @@ export default function PlatformAdministratorsPage() {
                         {adm.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
                       </td>
                       <td className="px-4 py-3">
-                        <StatusBadge status={adm.mustChangePassword ? "PENDING" : adm.status} dot>
-                          {adm.mustChangePassword ? `${adm.status} · TEMP PWD` : adm.status}
+                        <StatusBadge status={adm.status} dot>
+                          {adm.status}
                         </StatusBadge>
                       </td>
                       <td className="px-5 py-3 text-right">
@@ -417,7 +413,7 @@ export default function PlatformAdministratorsPage() {
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
               required
@@ -528,7 +524,7 @@ export default function PlatformAdministratorsPage() {
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-semibold">New Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
               required
@@ -542,7 +538,7 @@ export default function PlatformAdministratorsPage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Issue Temp Password</PrimaryButton>
+            <PrimaryButton type="submit">Reset Password</PrimaryButton>
           </div>
         </form>
       </ModalDialog>

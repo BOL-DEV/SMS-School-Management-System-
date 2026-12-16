@@ -70,15 +70,13 @@ export default function ChangePasswordPage() {
             <>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <StatusBadge tone={account?.mustChangePassword ? "warning" : "lime"}>
-                    {account?.mustChangePassword ? "REQUIRED PASSWORD ACTIVATION" : "PASSWORD ROTATION"}
-                  </StatusBadge>
+                  <StatusBadge tone="lime">PASSWORD SECURITY</StatusBadge>
                   <KeyRound className="w-4 h-4 text-[var(--text-muted)]" />
                 </div>
                 <h2 className="text-xl font-bold tracking-tight">Set a new password</h2>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  Rotating your password activates your account, invalidates previous sessions, and
-                  issues a fresh session cookie.
+                  Updating your password invalidates previous sessions and issues a fresh session
+                  cookie.
                 </p>
               </div>
 
@@ -91,7 +89,7 @@ export default function ChangePasswordPage() {
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="currentPassword" className="block text-xs font-semibold">
-                    Current / Temporary Password
+                    Current Password
                   </label>
                   <input
                     id="currentPassword"

@@ -13,6 +13,6 @@ export const provisionStudentPortalSchema = z.object({
   branchId: z.string().uuid().optional(),
   studentId: z.string().uuid(),
   username: z.string().trim().toLowerCase().min(3).max(80).optional(),
-  temporaryPassword: z.string().min(8).max(200),
+  password: z.string().min(8).max(200),
 });
 export type ProvisionStudentPortalDto = z.infer<typeof provisionStudentPortalSchema>;

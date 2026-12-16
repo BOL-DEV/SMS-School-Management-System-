@@ -84,10 +84,6 @@ export default function BranchConsolePage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         if (res.account.scopeType === "BRANCH" && res.account.branchId) {
           await loadSettingsAndStats(res.account.branchId);

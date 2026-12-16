@@ -274,10 +274,6 @@ export default function PlatformBranchDetailPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         if (res.account.scopeType !== "PLATFORM") {
           router.replace(routePathForAccount(res.account));
           return;
@@ -397,9 +393,9 @@ export default function PlatformBranchDetailPage() {
     try {
       await apiFetch(`/api/v1/accounts/${resetTarget.id}/reset-password`, {
         method: "POST",
-        body: JSON.stringify({ temporaryPassword: resetTempPassword }),
+        body: JSON.stringify({ password: resetTempPassword }),
       });
-      setNotice(`Temporary recovery password issued for @${resetTarget.username}.`);
+      setNotice(`Password reset for @${resetTarget.username}.`);
       setResetTarget(null);
       setResetTempPassword("");
       await loadDetail();
@@ -423,7 +419,7 @@ export default function PlatformBranchDetailPage() {
             fullName: newAdminName,
             ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
             ...(newAdminPhone.trim() ? { phoneNumber: newAdminPhone.trim() } : {}),
-            temporaryPassword: newAdminPassword,
+            password: newAdminPassword,
             scopeType: "BRANCH",
             branchId: detail.branch.id,
             roleIds: [newAdminRoleId],
@@ -461,7 +457,7 @@ export default function PlatformBranchDetailPage() {
             branchId: detail.branch.id,
             fullName: newTeacherName,
             ...(newTeacherEmail.trim() ? { email: newTeacherEmail.trim() } : {}),
-            temporaryPassword: newTeacherPassword,
+            password: newTeacherPassword,
             roleNames: ["Class Teacher", "Subject Teacher"],
           }),
         },
@@ -665,7 +661,7 @@ export default function PlatformBranchDetailPage() {
             body: JSON.stringify({
               branchId: detail.branch.id,
               studentId: res.student.id,
-              temporaryPassword: newStudentPortalPwd,
+              password: newStudentPortalPwd,
             }),
           },
         );
@@ -673,7 +669,7 @@ export default function PlatformBranchDetailPage() {
       }
 
       setNotice(
-        `Registered student ${res.student.lastName}, ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` with portal @${portalUsername}` : ""}.`,
+        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` with portal @${portalUsername}` : ""}.`,
       );
       setCreateStudentOpen(false);
       setNewStudentAdmNo("");
@@ -706,7 +702,7 @@ export default function PlatformBranchDetailPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             studentId: provisionPortalStudent.id,
-            temporaryPassword: provisionPortalPwd,
+            password: provisionPortalPwd,
           }),
         },
       );
@@ -1187,8 +1183,8 @@ export default function PlatformBranchDetailPage() {
                             {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
                           </td>
                           <td className="px-4 py-3">
-                            <StatusBadge status={acc.mustChangePassword ? "PENDING" : acc.status} dot>
-                              {acc.mustChangePassword ? `${acc.status} · TEMP PWD` : acc.status}
+                            <StatusBadge status={acc.status} dot>
+                              {acc.status}
                             </StatusBadge>
                           </td>
                           <td className="px-5 py-3 text-right">
@@ -1441,7 +1437,7 @@ export default function PlatformBranchDetailPage() {
                               {st.admissionNumber}
                             </td>
                             <td className="px-4 py-3 font-semibold text-sm">
-                              {st.lastName}, {st.firstName}
+                              {st.lastName} {st.firstName}
                             </td>
                             <td className="px-4 py-3 text-[var(--text-muted)] hidden sm:table-cell">
                               {latest
@@ -1502,7 +1498,7 @@ export default function PlatformBranchDetailPage() {
                                   onClick={() =>
                                     setProvisionPortalStudent({
                                       id: st.id,
-                                      fullName: `${st.lastName}, ${st.firstName}`,
+                                      fullName: `${st.lastName} ${st.firstName}`,
                                       admissionNumber: st.admissionNumber,
                                     })
                                   }
@@ -2048,19 +2044,19 @@ export default function PlatformBranchDetailPage() {
           setResetTarget(null);
           setResetTempPassword("");
         }}
-        title="Reset Account Temporary Password"
+        title="Reset Account Password"
         subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-semibold">New Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
               required
               minLength={8}
               value={resetTempPassword}
               onChange={(e) => setResetTempPassword(e.target.value)}
-              placeholder="Enter new temporary password"
+              placeholder="Enter new password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -2068,7 +2064,7 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Issue Temp Password</PrimaryButton>
+            <PrimaryButton type="submit">Reset Password</PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2136,7 +2132,7 @@ export default function PlatformBranchDetailPage() {
             </select>
           </div>
           <div className="space-y-1">
-            <label className="font-semibold block">Temporary Password (min 8 chars)</label>
+            <label className="font-semibold block">Password (min 8 chars)</label>
             <input
               type="password"
               name="branch_admin_temp_password"
@@ -2145,7 +2141,7 @@ export default function PlatformBranchDetailPage() {
               minLength={8}
               value={newAdminPassword}
               onChange={(e) => setNewAdminPassword(e.target.value)}
-              placeholder="Temporary Password (min 8 chars)"
+              placeholder="Password (min 8 chars)"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -2194,7 +2190,7 @@ export default function PlatformBranchDetailPage() {
             />
           </div>
           <div className="space-y-1">
-            <label className="font-semibold block">Temporary Password (min 8 chars)</label>
+            <label className="font-semibold block">Password (min 8 chars)</label>
             <input
               type="password"
               name="branch_teacher_temp_password"
@@ -2203,7 +2199,7 @@ export default function PlatformBranchDetailPage() {
               minLength={8}
               value={newTeacherPassword}
               onChange={(e) => setNewTeacherPassword(e.target.value)}
-              placeholder="Teacher Temporary Password"
+              placeholder="Teacher Password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -2347,7 +2343,7 @@ export default function PlatformBranchDetailPage() {
                 minLength={8}
                 value={newStudentPortalPwd}
                 onChange={(e) => setNewStudentPortalPwd(e.target.value)}
-                placeholder="Student Portal Temporary Password (min 8 chars)"
+                placeholder="Student Portal Password (min 8 chars)"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             )}
@@ -2380,14 +2376,14 @@ export default function PlatformBranchDetailPage() {
       >
         <form onSubmit={handleProvisionPortal} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
               required
               minLength={8}
               value={provisionPortalPwd}
               onChange={(e) => setProvisionPortalPwd(e.target.value)}
-              placeholder="Enter temporary password"
+              placeholder="Enter password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>

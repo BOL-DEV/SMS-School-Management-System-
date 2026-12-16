@@ -8,7 +8,7 @@ export const createTeacherSchema = z.object({
   username: z.string().trim().toLowerCase().min(3).max(80).optional(),
   email: z.string().trim().email().max(254).optional(),
   phoneNumber: z.string().trim().max(40).optional(),
-  temporaryPassword: z.string().min(8).max(200),
+  password: z.string().min(8).max(200),
   roleNames: z
     .array(z.enum(["Class Teacher", "Subject Teacher"]))
     .min(1)

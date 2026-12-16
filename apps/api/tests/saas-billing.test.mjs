@@ -36,7 +36,7 @@ test(
         scopeType: "BRANCH",
         branchId: branchBId,
         roleIds: [branchBHeadRole.id],
-        temporaryPassword: headBTemp,
+        password: headBTemp,
       });
       assert.equal(headBCreate.status, 201);
       const branchBHeadClient = new HttpSessionClient(baseUrl);

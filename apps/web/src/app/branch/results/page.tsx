@@ -113,10 +113,6 @@ export default function ResultsConsolePage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         await loadSheets();
         if (active) setLoading(false);

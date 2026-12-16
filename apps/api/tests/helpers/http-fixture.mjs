@@ -109,7 +109,6 @@ export async function bootstrapTenantWorkspace(prisma, baseUrl, branchOptions = 
       passwordHash: await hashPassword(platformPass),
       scopeType: "PLATFORM",
       status: "ACTIVE",
-      mustChangePassword: false,
     },
   });
   await prisma.accountRole.create({
@@ -128,7 +127,7 @@ export async function bootstrapTenantWorkspace(prisma, baseUrl, branchOptions = 
     slug: `academy-${suffix}`,
     ownerAccount: {
       fullName: `Owner ${suffix}`,
-      temporaryPassword: ownerTemp,
+      password: ownerTemp,
     },
   });
   const orgId = orgRes.data.organization.id;
@@ -168,7 +167,7 @@ export async function bootstrapTenantWorkspace(prisma, baseUrl, branchOptions = 
     scopeType: "BRANCH",
     branchId: branchAId,
     roleIds: [branchARoles.get("Branch Head")],
-    temporaryPassword: headTemp,
+    password: headTemp,
   });
 
   const branchHeadClient = new HttpSessionClient(baseUrl);

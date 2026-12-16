@@ -9,7 +9,6 @@ import {
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
@@ -24,7 +23,7 @@ import {
 
 const router = Router();
 
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+router.use(authenticateSession, requireCsrf);
 
 router.get(
   "/",
@@ -93,7 +92,7 @@ router.post(
       const account = await resetScopedAccountPassword(
         authReq.auth!.account,
         String(req.params.accountId),
-        input.temporaryPassword,
+        input.password,
       );
       res.status(200).json({ account });
     } catch (error) {
@@ -124,6 +123,6 @@ router.put(
 export const accountsModule: PlatformModuleDefinition = {
   name: "accounts",
   basePath: "/accounts",
-  responsibility: "User account lifecycle, temporary passwords, suspension and role assignment",
+  responsibility: "User account lifecycle, password resets, suspension and role assignment",
   router,
 };

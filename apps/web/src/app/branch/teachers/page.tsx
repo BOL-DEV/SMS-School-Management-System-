@@ -110,10 +110,6 @@ export default function BranchTeachersPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         await refreshData();
         if (active) setLoading(false);
@@ -139,7 +135,7 @@ export default function BranchTeachersPage() {
         method: "POST",
         body: JSON.stringify({
           fullName,
-          temporaryPassword: tempPass,
+          password: tempPass,
           roleNames: roleNames.length > 0 ? roleNames : ["Subject Teacher"],
         }),
       });
@@ -493,7 +489,7 @@ export default function BranchTeachersPage() {
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         title="Onboard Teacher Account"
-        subtitle="Provisions user account with temporary password and TeacherProfile."
+        subtitle="Provisions an active teacher user account and TeacherProfile."
       >
         <form onSubmit={handleCreateTeacher} className="space-y-4">
           <div className="space-y-1">
@@ -508,14 +504,14 @@ export default function BranchTeachersPage() {
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
               required
               minLength={8}
               value={tempPass}
               onChange={(e) => setTempPass(e.target.value)}
-              placeholder="Temporary Password"
+              placeholder="Password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>

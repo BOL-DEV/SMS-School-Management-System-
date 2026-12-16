@@ -3,7 +3,6 @@ import { PERMISSIONS } from "@bolxolve/contracts";
 import {
   authenticateSession,
   requireCsrf,
-  requirePasswordChanged,
   requirePermission,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
@@ -15,7 +14,7 @@ import {
 } from "./notifications.service.js";
 
 const router = Router();
-router.use(authenticateSession, requireCsrf, requirePasswordChanged);
+router.use(authenticateSession, requireCsrf);
 
 router.get("/", requirePermission(PERMISSIONS.NOTIFICATIONS_VIEW), async (req, res, next) => {
   try {

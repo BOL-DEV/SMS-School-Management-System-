@@ -59,7 +59,6 @@ interface AccountItem {
   fullName: string;
   scopeType: string;
   status: string;
-  mustChangePassword: boolean;
   accountRoles: Array<{ role: { id: string; name: string } }>;
 }
 
@@ -243,10 +242,6 @@ export default function OrganizationConsolePage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         if (res.account.scopeType === "ORGANIZATION") {
           await refreshOrgWorkspace();
@@ -299,10 +294,10 @@ export default function OrganizationConsolePage() {
           scopeType: "BRANCH",
           branchId: staffBranchId,
           roleIds: [staffRoleId],
-          temporaryPassword: staffTempPassword,
+          password: staffTempPassword,
         }),
       });
-      setNotice(`Created branch user @${res.account.username} (temporary password active).`);
+      setNotice(`Created branch user @${res.account.username} (active).`);
       setStaffName("");
       setStaffTempPassword("");
       setInviteStaffOpen(false);
@@ -425,10 +420,7 @@ export default function OrganizationConsolePage() {
       a.fullName.toLowerCase().includes(staffSearch.toLowerCase()) ||
       a.username.toLowerCase().includes(staffSearch.toLowerCase());
     const matchesStatus =
-      staffStatusFilter === "ALL" ||
-      (staffStatusFilter === "PENDING"
-        ? a.mustChangePassword
-        : a.status === staffStatusFilter);
+      staffStatusFilter === "ALL" || a.status === staffStatusFilter;
     return matchesSearch && matchesStatus;
   });
 
@@ -464,22 +456,12 @@ export default function OrganizationConsolePage() {
     (r) => r.scopeType === "BRANCH" && r.branchId === staffBranchId,
   );
   const activeBranches = branches.filter((b) => b.status === "ACTIVE");
-  const pendingAccounts = accounts.filter((a) => a.mustChangePassword && a.status !== "SUSPENDED");
   const suspendedAccounts = accounts.filter((a) => a.status === "SUSPENDED");
   const approvalBranchesCount = branches.filter(
     (b) => b.branchSettings?.approvalMode === "REQUIRES_APPROVAL",
   ).length;
 
   const attentionItems = [
-    ...pendingAccounts.slice(0, 4).map((acc) => ({
-      id: `pending-${acc.id}`,
-      title: `Pending password activation — ${acc.fullName}`,
-      subtitle: `@${acc.username} (${acc.accountRoles.map((ar) => ar.role.name).join(", ") || acc.scopeType}) has not rotated their temporary password.`,
-      badge: "Pending Activation",
-      tone: "info" as const,
-      actionLabel: "View Staff",
-      onAction: () => setActiveTab("staff"),
-    })),
     ...(activePeriod && activePeriod.outstandingBalanceMinor > 0
       ? [
           {
@@ -581,7 +563,7 @@ export default function OrganizationConsolePage() {
         <KpiCard
           label="Scoped Staff Accounts"
           value={accounts.length}
-          subtext={`${pendingAccounts.length} pending activation · ${suspendedAccounts.length} suspended`}
+          subtext={`${accounts.length - suspendedAccounts.length} active · ${suspendedAccounts.length} suspended`}
           icon={<Users className="w-4 h-4" />}
           tone="info"
         />
@@ -872,7 +854,6 @@ export default function OrganizationConsolePage() {
               >
                 <option value="ALL">Status: All</option>
                 <option value="ACTIVE">Active</option>
-                <option value="PENDING">Pending Activation</option>
                 <option value="SUSPENDED">Suspended</option>
               </select>
             </div>
@@ -902,8 +883,8 @@ export default function OrganizationConsolePage() {
                       {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
                     </td>
                     <td className="px-5 py-3.5">
-                      <StatusBadge status={acc.mustChangePassword ? "PENDING" : acc.status} dot>
-                        {acc.mustChangePassword ? `${acc.status} · TEMP PWD` : acc.status}
+                      <StatusBadge status={acc.status} dot>
+                        {acc.status}
                       </StatusBadge>
                     </td>
                     <td className="px-5 py-3.5 text-right">
@@ -1336,7 +1317,7 @@ export default function OrganizationConsolePage() {
         open={inviteStaffOpen}
         onClose={() => setInviteStaffOpen(false)}
         title="Create Branch Staff Account"
-        subtitle="Issues a scoped account with temporary password requiring rotation on first login."
+        subtitle="Provisions an active scoped branch account ready for immediate sign-in."
       >
         <form onSubmit={handleCreateBranchAccount} className="space-y-4">
           <div className="space-y-1">
@@ -1388,14 +1369,14 @@ export default function OrganizationConsolePage() {
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Temporary Password (min 8 chars)</label>
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
               required
               minLength={8}
               value={staffTempPassword}
               onChange={(e) => setStaffTempPassword(e.target.value)}
-              placeholder="Temporary Password"
+              placeholder="Password"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>

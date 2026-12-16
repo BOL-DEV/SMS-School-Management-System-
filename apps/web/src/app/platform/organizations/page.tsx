@@ -110,10 +110,6 @@ export default function PlatformOrganizationsPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         if (res.account.scopeType !== "PLATFORM") {
           router.replace(routePathForAccount(res.account));
           return;
@@ -165,7 +161,7 @@ export default function PlatformOrganizationsPage() {
     }
     if (wizardStep === 2) {
       if (ownerFullName.trim().length < 2 || ownerTempPassword.length < 8) {
-        setError("Initial Organization Owner full name and temporary password (min 8 chars) are required.");
+        setError("Initial Organization Owner full name and password (min 8 chars) are required.");
         return;
       }
       setWizardStep(3);
@@ -206,7 +202,7 @@ export default function PlatformOrganizationsPage() {
             fullName: ownerFullName,
             ...(ownerEmail ? { email: ownerEmail } : {}),
             ...(ownerPhone ? { phoneNumber: ownerPhone } : {}),
-            temporaryPassword: ownerTempPassword,
+            password: ownerTempPassword,
           },
         }),
       });
@@ -611,7 +607,7 @@ export default function PlatformOrganizationsPage() {
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-semibold">
-                  Initial Temporary Password (min 8 chars)
+                  Owner Password (min 8 chars)
                 </label>
                 <input
                   type="password"
@@ -619,11 +615,11 @@ export default function PlatformOrganizationsPage() {
                   minLength={8}
                   value={ownerTempPassword}
                   onChange={(e) => setOwnerTempPassword(e.target.value)}
-                  placeholder="Temporary Password (min 8 chars)"
+                  placeholder="Password (min 8 chars)"
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Hashed securely on the backend; the owner must set a permanent password on first login.
+                  Hashed securely on the backend; the owner can update it later under Password Security.
                 </p>
               </div>
             </div>

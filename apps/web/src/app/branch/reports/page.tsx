@@ -105,10 +105,6 @@ export default function BranchReportsPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         await refreshData();
         if (active) setLoading(false);
@@ -190,7 +186,7 @@ export default function BranchReportsPage() {
         method: "POST",
         body: JSON.stringify({
           studentId: portalStudentId,
-          temporaryPassword: portalTempPass,
+          password: portalTempPass,
         }),
       });
       setPortalTempPass("");
@@ -386,7 +382,7 @@ export default function BranchReportsPage() {
                 >
                   {students.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.lastName}, {s.firstName} ({s.admissionNumber})
+                      {s.lastName} {s.firstName} ({s.admissionNumber})
                     </option>
                   ))}
                 </select>
@@ -396,7 +392,7 @@ export default function BranchReportsPage() {
                   minLength={8}
                   value={portalTempPass}
                   onChange={(e) => setPortalTempPass(e.target.value)}
-                  placeholder="Temporary Password (min 8 chars)"
+                  placeholder="Password (min 8 chars)"
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
                 <SecondaryButton type="submit" className="w-full">

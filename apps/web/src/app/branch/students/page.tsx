@@ -93,10 +93,6 @@ export default function BranchStudentsPage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
-        if (res.account.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
         setAccount(res.account);
         await refreshData();
         if (active) setLoading(false);
@@ -304,7 +300,7 @@ export default function BranchStudentsPage() {
                         {st.admissionNumber}
                       </td>
                       <td className="px-5 py-3.5 font-semibold">
-                        {st.lastName}, {st.firstName}
+                        {st.lastName} {st.firstName}
                       </td>
                       <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
                         {latestEnrollment?.academicSession.name ?? "—"}
