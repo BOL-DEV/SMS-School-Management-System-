@@ -273,13 +273,13 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   const teacherRow = page.locator("tr", { hasText: `E2E Extra Teacher ${admin.suffix}` });
   await teacherRow.getByRole("button", { name: "Assign Class" }).click();
-  await page.locator("form select").nth(1).selectOption({ label: "SS 1 (SS1)" });
+  await page.locator("form select").nth(1).selectOption({ label: "SS 1" });
   await page.getByRole("button", { name: "Confirm Class Assignment" }).click();
   await expect(teacherRow.getByText(/SS 1/).first()).toBeVisible();
 
   await teacherRow.getByRole("button", { name: "Assign Subject" }).click();
-  await page.locator("form select").nth(1).selectOption({ label: "SS 1 (SS1)" });
-  await page.locator("form select").nth(3).selectOption({ label: "Biology (BIO)" });
+  await page.locator("form select").nth(1).selectOption({ label: "SS 1" });
+  await page.locator("form select").nth(2).selectOption({ label: "Biology (BIO)" });
   await page.getByRole("button", { name: "Confirm Subject Assignment" }).click();
   await expect(teacherRow.getByText(/BIO/).first()).toBeVisible();
 

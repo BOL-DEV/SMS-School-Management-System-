@@ -95,7 +95,6 @@ export default function PlatformBranchDetailPage() {
   } | null>(null);
   const [assignClassSessionId, setAssignClassSessionId] = useState("");
   const [assignClassId, setAssignClassId] = useState("");
-  const [assignClassArmId, setAssignClassArmId] = useState("");
   const [assignClassDate, setAssignClassDate] = useState(new Date().toISOString().slice(0, 10));
 
   const [assignSubjectTarget, setAssignSubjectTarget] = useState<{
@@ -105,7 +104,6 @@ export default function PlatformBranchDetailPage() {
   const [assignSubSessionId, setAssignSubSessionId] = useState("");
   const [assignSubClassId, setAssignSubClassId] = useState("");
   const [assignSubSubjectId, setAssignSubSubjectId] = useState("");
-  const [assignSubArmId, setAssignSubArmId] = useState("");
   const [assignSubDate, setAssignSubDate] = useState(new Date().toISOString().slice(0, 10));
 
   // Subjects tab modals
@@ -128,7 +126,6 @@ export default function PlatformBranchDetailPage() {
   const [newStudentEnrollNow, setNewStudentEnrollNow] = useState(false);
   const [newStudentSessionId, setNewStudentSessionId] = useState("");
   const [newStudentClassId, setNewStudentClassId] = useState("");
-  const [newStudentArmId, setNewStudentArmId] = useState("");
   const [newStudentEnrollDate, setNewStudentEnrollDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
@@ -143,11 +140,9 @@ export default function PlatformBranchDetailPage() {
   } | null>(null);
   const [provisionPortalPwd, setProvisionPortalPwd] = useState("");
 
-  // Create Class & Add Arm modals
+  // Create Class modal
   const [createClassOpen, setCreateClassOpen] = useState(false);
   const [newClassName, setNewClassName] = useState("");
-  const [addArmClass, setAddArmClass] = useState<{ id: string; name: string } | null>(null);
-  const [newArmName, setNewArmName] = useState("");
 
   // Create Session & Term modals
   const [createSessionOpen, setCreateSessionOpen] = useState(false);
@@ -498,13 +493,11 @@ export default function PlatformBranchDetailPage() {
           teacherProfileId: assignClassTarget.teacherProfileId,
           academicSessionId: assignClassSessionId,
           schoolClassId: assignClassId,
-          ...(assignClassArmId ? { classArmId: assignClassArmId } : {}),
           effectiveFrom: assignClassDate,
         }),
       });
       setNotice(`Assigned ${assignClassTarget.fullName} as Class Teacher.`);
       setAssignClassTarget(null);
-      setAssignClassArmId("");
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to assign teacher to class");
@@ -558,13 +551,11 @@ export default function PlatformBranchDetailPage() {
           branchId: detail.branch.id,
           teacherProfileId: assignSubjectTarget.teacherProfileId,
           classSubjectId,
-          ...(assignSubArmId ? { classArmId: assignSubArmId } : {}),
           effectiveFrom: assignSubDate,
         }),
       });
       setNotice(`Assigned subject teaching to ${assignSubjectTarget.fullName}.`);
       setAssignSubjectTarget(null);
-      setAssignSubArmId("");
       await loadDetail();
     } catch (err) {
       setError(
@@ -658,7 +649,6 @@ export default function PlatformBranchDetailPage() {
                 initialEnrollment: {
                   academicSessionId: newStudentSessionId,
                   schoolClassId: newStudentClassId,
-                  ...(newStudentArmId ? { classArmId: newStudentArmId } : {}),
                   enrollmentDate: newStudentEnrollDate,
                 },
               }
@@ -692,7 +682,6 @@ export default function PlatformBranchDetailPage() {
       setNewStudentGender("");
       setNewStudentEmail("");
       setNewStudentEnrollNow(false);
-      setNewStudentArmId("");
       setNewStudentPortalNow(false);
       setNewStudentPortalPwd("");
       await loadDetail();
@@ -767,31 +756,6 @@ export default function PlatformBranchDetailPage() {
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create class");
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
-  const handleAddArm = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!detail || !addArmClass) return;
-    setActionBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await apiFetch(
-        `/api/v1/academics/classes/${addArmClass.id}/arms?branchId=${encodeURIComponent(detail.branch.id)}`,
-        {
-          method: "POST",
-          body: JSON.stringify({ name: newArmName.trim() }),
-        },
-      );
-      setNotice(`Added arm "${newArmName.trim()}" to ${addArmClass.name}.`);
-      setAddArmClass(null);
-      setNewArmName("");
-      await loadDetail();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to add class arm");
     } finally {
       setActionBusy(false);
     }
@@ -1357,7 +1321,6 @@ export default function PlatformBranchDetailPage() {
                               <SecondaryButton
                                 type="button"
                                 onClick={() => {
-                                  setAssignClassArmId("");
                                   setAssignClassTarget({
                                     teacherProfileId: t.id,
                                     fullName: t.account.fullName,
@@ -1376,7 +1339,6 @@ export default function PlatformBranchDetailPage() {
                                     : "Enable SUBJECT_TEACHER mode in Branch Settings to assign subjects"
                                 }
                                 onClick={() => {
-                                  setAssignSubArmId("");
                                   setAssignSubjectTarget({
                                     teacherProfileId: t.id,
                                     fullName: t.account.fullName,
@@ -1575,7 +1537,7 @@ export default function PlatformBranchDetailPage() {
           {activeSection === "classes" && (
             <SectionCard
               title={`Classes (${detail.schoolClasses.length})`}
-              description="Configured academic classes and optional class arms for this branch."
+              description="Direct named academic classes configured for this branch (e.g. SS 1 Science, JSS 1A)."
               noPadding
               actions={
                 <PrimaryButton
@@ -1592,47 +1554,23 @@ export default function PlatformBranchDetailPage() {
                 <EmptyState
                   icon={<BookOpen className="w-5 h-5" />}
                   title="No classes configured"
-                  description="Create classes and optional arms above for this branch."
+                  description="Create direct named classes above for this branch."
                 />
               ) : (
                 <>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
                       <tr>
-                        <th className="px-5 py-3">Class</th>
-                        <th className="px-4 py-3">Arms</th>
-                        <th className="px-5 py-3 text-right">Actions</th>
+                        <th className="px-5 py-3">Class Name</th>
+                        <th className="px-5 py-3 text-right">Class Code</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {classesPagination.paginatedItems.map((cl) => (
                         <tr key={cl.id}>
-                          <td className="px-5 py-3.5">
-                            <p className="font-semibold text-sm">{cl.name}</p>
-                            <p className="font-mono-tabular text-[var(--text-muted)]">{cl.code}</p>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            {cl.arms.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {cl.arms.map((a) => (
-                                  <StatusBadge key={a.id} tone="info">
-                                    {a.name}
-                                  </StatusBadge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-[var(--text-muted)]">No arms</span>
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <SecondaryButton
-                              type="button"
-                              onClick={() => setAddArmClass({ id: cl.id, name: cl.name })}
-                              className="py-1 px-2.5 text-[11px]"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Add Arm</span>
-                            </SecondaryButton>
+                          <td className="px-5 py-3.5 font-semibold text-sm">{cl.name}</td>
+                          <td className="px-5 py-3.5 text-right font-mono-tabular text-[var(--text-muted)]">
+                            {cl.code}
                           </td>
                         </tr>
                       ))}
@@ -2373,29 +2311,12 @@ export default function PlatformBranchDetailPage() {
                   </select>
                   <select
                     value={newStudentClassId}
-                    onChange={(e) => {
-                      setNewStudentClassId(e.target.value);
-                      setNewStudentArmId("");
-                    }}
+                    onChange={(e) => setNewStudentClassId(e.target.value)}
                     className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
                   >
                     {detail.schoolClasses.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} ({c.code})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={newStudentArmId}
-                    onChange={(e) => setNewStudentArmId(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-                  >
-                    <option value="">Whole Class (No Arm)</option>
-                    {(
-                      detail.schoolClasses.find((c) => c.id === newStudentClassId)?.arms ?? []
-                    ).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        Arm {a.name}
+                        {c.name}
                       </option>
                     ))}
                   </select>
@@ -2403,7 +2324,7 @@ export default function PlatformBranchDetailPage() {
                     type="date"
                     value={newStudentEnrollDate}
                     onChange={(e) => setNewStudentEnrollDate(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono-tabular"
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono-tabular sm:col-span-2"
                   />
                 </div>
               )}
@@ -2500,8 +2421,7 @@ export default function PlatformBranchDetailPage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
             <p className="text-[11px] text-[var(--text-muted)]">
-              Class code is generated automatically from the name. Use &ldquo;Add Arm&rdquo; on the
-              class row afterwards if you want sub-arms.
+              Enter a direct class name such as SS 1 Science, SS 1 Art, or JSS 2.
             </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -2510,39 +2430,6 @@ export default function PlatformBranchDetailPage() {
             </SecondaryButton>
             <PrimaryButton type="submit" disabled={actionBusy}>
               {actionBusy ? "Creating..." : "Create Class"}
-            </PrimaryButton>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Add Class Arm Modal */}
-      <ModalDialog
-        open={Boolean(addArmClass)}
-        onClose={() => {
-          setAddArmClass(null);
-          setNewArmName("");
-        }}
-        title="Add Class Arm"
-        subtitle={addArmClass ? `Class: ${addArmClass.name}` : undefined}
-      >
-        <form onSubmit={handleAddArm} className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Arm Name</label>
-            <input
-              type="text"
-              required
-              value={newArmName}
-              onChange={(e) => setNewArmName(e.target.value)}
-              placeholder="e.g. A, Gold, Science"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setAddArmClass(null)}>
-              Cancel
-            </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
-              {actionBusy ? "Adding..." : "Add Arm"}
             </PrimaryButton>
           </div>
         </form>
@@ -2705,42 +2592,20 @@ export default function PlatformBranchDetailPage() {
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Class</label>
-              <select
-                required
-                value={assignClassId}
-                onChange={(e) => {
-                  setAssignClassId(e.target.value);
-                  setAssignClassArmId("");
-                }}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                {(detail?.schoolClasses ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Arm (Optional)</label>
-              <select
-                value={assignClassArmId}
-                onChange={(e) => setAssignClassArmId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                <option value="">Whole Class (No Arm)</option>
-                {(
-                  detail?.schoolClasses.find((c) => c.id === assignClassId)?.arms ?? []
-                ).map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Class</label>
+            <select
+              required
+              value={assignClassId}
+              onChange={(e) => setAssignClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {(detail?.schoolClasses ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-1">
             <label className="font-semibold block">Effective From</label>
@@ -2795,57 +2660,37 @@ export default function PlatformBranchDetailPage() {
               <select
                 required
                 value={assignSubClassId}
-                onChange={(e) => {
-                  setAssignSubClassId(e.target.value);
-                  setAssignSubArmId("");
-                }}
+                onChange={(e) => setAssignSubClassId(e.target.value)}
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
                 {(detail?.schoolClasses ?? []).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
+                    {c.name}
                   </option>
                 ))}
               </select>
             </div>
             <div className="space-y-1">
-              <label className="font-semibold block">Arm (Optional)</label>
+              <label className="font-semibold block">Subject</label>
               <select
-                value={assignSubArmId}
-                onChange={(e) => setAssignSubArmId(e.target.value)}
+                required
+                value={assignSubSubjectId}
+                onChange={(e) => setAssignSubSubjectId(e.target.value)}
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
-                <option value="">Whole Class (No Arm)</option>
-                {(
-                  detail?.schoolClasses.find((c) => c.id === assignSubClassId)?.arms ?? []
-                ).map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
+                {(detail?.subjects ?? []).map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name} ({sub.code})
                   </option>
                 ))}
               </select>
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="font-semibold block">Subject</label>
-            <select
-              required
-              value={assignSubSubjectId}
-              onChange={(e) => setAssignSubSubjectId(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            >
-              {(detail?.subjects ?? []).map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name} ({sub.code})
-                </option>
-              ))}
-            </select>
-            {(detail?.subjects?.length ?? 0) === 0 && (
-              <p className="text-[11px] text-[var(--status-warning)]">
-                Create a subject in the Subjects tab first.
-              </p>
-            )}
-          </div>
+          {(detail?.subjects?.length ?? 0) === 0 && (
+            <p className="text-[11px] text-[var(--status-warning)]">
+              Create a subject in the Subjects tab first.
+            </p>
+          )}
           <div className="space-y-1">
             <label className="font-semibold block">Effective From</label>
             <input
