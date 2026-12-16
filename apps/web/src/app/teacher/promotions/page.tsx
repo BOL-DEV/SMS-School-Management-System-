@@ -13,6 +13,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface SessionItem {
   id: string;
@@ -45,8 +46,7 @@ export default function TeacherPromotionsPage() {
   const [targetClassId, setTargetClassId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const loadData = useCallback(async () => {
     const [sRes, cRes, stRes] = await Promise.all([

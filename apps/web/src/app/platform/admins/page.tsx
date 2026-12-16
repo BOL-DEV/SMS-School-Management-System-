@@ -17,6 +17,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import type { PlatformAdminDto, PlatformRoleDto } from "@/lib/platform-types";
 
 export default function PlatformAdministratorsPage() {
@@ -29,8 +30,7 @@ export default function PlatformAdministratorsPage() {
   >([]);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   // Create Platform Admin Modal
   const [createAdminOpen, setCreateAdminOpen] = useState(false);

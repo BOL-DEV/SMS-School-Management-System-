@@ -7,6 +7,7 @@ import { KeyRound } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -16,7 +17,7 @@ export default function ChangePasswordPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError, toast } = useFeedback();
 
   useEffect(() => {
     let active = true;
@@ -52,6 +53,7 @@ export default function ChangePasswordPage() {
         method: "POST",
         body: JSON.stringify({ currentPassword, newPassword }),
       });
+      toast.success("Password updated successfully.");
       router.push(routePathForAccount(result.account));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update password");

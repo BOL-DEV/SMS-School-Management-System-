@@ -14,6 +14,7 @@ import {
   TablePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import type { PlatformAuditEventDto, PlatformOrganizationSummary } from "@/lib/platform-types";
 
 export default function PlatformSecurityAuditPage() {
@@ -35,7 +36,7 @@ export default function PlatformSecurityAuditPage() {
   const [totalPages, setTotalPages] = useState(1);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError } = useFeedback();
 
   const loadAudit = useCallback(async () => {
     const params = new URLSearchParams();

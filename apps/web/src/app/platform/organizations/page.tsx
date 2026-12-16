@@ -26,6 +26,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import { formatMinorCurrency } from "@/lib/currency";
 import type {
   PlatformOrgBillingSummary,
@@ -55,8 +56,7 @@ export default function PlatformOrganizationsPage() {
   const [sortBy, setSortBy] = useState<SortKey>("newest");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
   const [createdResult, setCreatedResult] = useState<{
     id: string;
     name: string;

@@ -15,6 +15,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface StudentOverviewDto {
   student: {
@@ -73,7 +74,7 @@ export default function StudentPortalPage() {
   );
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError } = useFeedback();
 
   useEffect(() => {
     let active = true;

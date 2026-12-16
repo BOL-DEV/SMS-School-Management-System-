@@ -14,6 +14,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface SessionOption {
   id: string;
@@ -43,8 +44,7 @@ export default function BranchAnnualPage() {
   const [reason, setReason] = useState("");
   const [cumulativePreview, setCumulativePreview] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const loadData = useCallback(async () => {
     const [sRes, stRes] = await Promise.all([

@@ -30,6 +30,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import { formatMinorCurrency, parseDecimalToMinor } from "@/lib/currency";
 
 interface BranchItem {
@@ -168,8 +169,7 @@ export default function OrganizationConsolePage() {
   >(null);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<"overview" | "branches" | "staff" | "billing">(
     "overview",

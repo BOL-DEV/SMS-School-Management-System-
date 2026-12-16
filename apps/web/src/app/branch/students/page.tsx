@@ -18,6 +18,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface StudentRow {
   id: string;
@@ -60,8 +61,7 @@ export default function BranchStudentsPage() {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("ALL");

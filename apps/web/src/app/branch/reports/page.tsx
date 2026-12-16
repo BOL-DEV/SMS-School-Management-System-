@@ -17,6 +17,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface TemplateRow {
   id: string;
@@ -73,8 +74,7 @@ export default function BranchReportsPage() {
   const [portalTempPass, setPortalTempPass] = useState("");
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const refreshData = useCallback(async () => {
     const [tRes, cRes, sRes, clRes, stRes, psRes] = await Promise.all([

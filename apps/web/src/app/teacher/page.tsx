@@ -26,6 +26,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface TeacherWorkspaceDto {
   profile: {
@@ -121,8 +122,7 @@ export default function UnifiedTeacherPage() {
   const [reqMessage, setReqMessage] = useState("");
   const [savingScores, setSavingScores] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const hydrateDraftsFromSheet = (sheet: ResultSheetDetail) => {
     const next: Record<string, CellDraft> = {};

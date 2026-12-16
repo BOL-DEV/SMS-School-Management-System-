@@ -287,6 +287,18 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Confirm Subject Assignment" }).click();
   await expect(teacherRow.getByText(/BIO/).first()).toBeVisible();
 
+  const chidiRow = page.locator("tr", { hasText: "Chidi Nwosu" });
+  await chidiRow.getByRole("button", { name: "Assign Class" }).click();
+  await page.locator("form select").nth(1).selectOption({ label: "SS 1" });
+  await page.getByRole("button", { name: "Confirm Class Assignment" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Notifications" })
+      .getByText(/SS 1 already has an active Class Teacher/i)
+      .first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
   // Register Student via Branch Detail UI
   await page.getByRole("button", { name: /^Students \(/i }).click();
   await expect(page.getByText(/Zainab/i).first()).toBeVisible();

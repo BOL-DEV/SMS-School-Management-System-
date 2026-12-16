@@ -7,6 +7,7 @@ import { LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,7 +15,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError, toast } = useFeedback();
 
   useEffect(() => {
     let active = true;
@@ -42,6 +43,7 @@ export default function LoginPage() {
           deviceLabel: "web-browser",
         }),
       });
+      toast.success(`Signed in as ${result.account.fullName}.`);
       router.push(routePathForAccount(result.account));
     } catch (err) {
       if (err instanceof ApiClientError) {

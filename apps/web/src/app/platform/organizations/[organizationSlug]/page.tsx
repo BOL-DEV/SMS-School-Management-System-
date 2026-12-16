@@ -36,6 +36,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import { formatMinorCurrency, parseDecimalToMinor } from "@/lib/currency";
 import type {
   DetailedOrgBillingDto,
@@ -182,8 +183,7 @@ export default function PlatformOrganizationWorkspacePage() {
   const [activeTab, setActiveTab] = useState<OrgWorkspaceTab>("overview");
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   // Settings tab
   const [editName, setEditName] = useState("");

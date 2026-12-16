@@ -78,7 +78,7 @@ test(
       });
       assert.equal(ctaWhole.status, 201);
 
-      // Assigning an arm-specific Class Teacher while whole-class CTA is active must fail (422)
+      // Assigning an arm-specific Class Teacher while whole-class CTA is active must fail (422) with clear reason
       const ctaArmOverlap = await head.request("POST", "/api/v1/teachers/class-assignments", {
         teacherProfileId: t2ProfileId,
         schoolClassId: cls.id,
@@ -87,6 +87,18 @@ test(
         effectiveFrom: "2026-09-01",
       });
       assert.equal(ctaArmOverlap.status, 422);
+      assert.match(ctaArmOverlap.data.error.message, /already has an active Class Teacher/i);
+
+      // Assigning whole-class Class Teacher to a second teacher must also explain who holds it
+      const ctaWholeOverlap = await head.request("POST", "/api/v1/teachers/class-assignments", {
+        teacherProfileId: t2ProfileId,
+        schoolClassId: cls.id,
+        classArmId: null,
+        academicSessionId: session.id,
+        effectiveFrom: "2026-09-01",
+      });
+      assert.equal(ctaWholeOverlap.status, 422);
+      assert.match(ctaWholeOverlap.data.error.message, /Olumide Adeyemi/i);
 
       // Teachers rotate temp passwords
       const t1Client = new HttpSessionClient(baseUrl);

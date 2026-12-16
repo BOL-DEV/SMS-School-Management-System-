@@ -14,6 +14,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import type { PlatformConfigDto } from "@/lib/platform-types";
 
 export default function PlatformConfigurationPage() {
@@ -22,8 +23,7 @@ export default function PlatformConfigurationPage() {
   const [config, setConfig] = useState<PlatformConfigDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const [platformName, setPlatformName] = useState("BOLXOLVE");
   const [supportEmail, setSupportEmail] = useState("");

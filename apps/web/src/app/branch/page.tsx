@@ -23,6 +23,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface BranchSettingsDto {
   resultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER";
@@ -50,8 +51,7 @@ export default function BranchConsolePage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [settings, setSettings] = useState<BranchSettingsDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
 
   const [studentCount, setStudentCount] = useState(0);

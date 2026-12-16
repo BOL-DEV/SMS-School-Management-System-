@@ -19,8 +19,10 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { useFeedback } from "@/components/ui/toast";
 import {
   EmptyState,
   KpiCard,
@@ -63,8 +65,7 @@ export default function PlatformBranchDetailPage() {
   const [branchRoles, setBranchRoles] = useState<OrganizationControlRole[]>([]);
   const [activeSection, setActiveSection] = useState<BranchSection>("overview");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   // Branch Profile edit
   const [branchName, setBranchName] = useState("");
@@ -470,6 +471,46 @@ export default function PlatformBranchDetailPage() {
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create teacher");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleEndClassAssignment = async (assignmentId: string, label: string) => {
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/teachers/class-assignments/${assignmentId}/end`, {
+        method: "POST",
+        body: JSON.stringify({ effectiveTo: new Date().toISOString().slice(0, 10) }),
+      });
+      setNotice(`Ended Class Teacher assignment for ${label}.`);
+      await loadDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to end class teacher assignment",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleEndSubjectAssignment = async (assignmentId: string, label: string) => {
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/teachers/teaching-assignments/${assignmentId}/end`, {
+        method: "POST",
+        body: JSON.stringify({ effectiveTo: new Date().toISOString().slice(0, 10) }),
+      });
+      setNotice(`Ended subject teaching assignment for ${label}.`);
+      await loadDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to end subject teaching assignment",
+      );
     } finally {
       setActionBusy(false);
     }
@@ -1281,12 +1322,29 @@ export default function PlatformBranchDetailPage() {
                           <td className="px-4 py-3 hidden sm:table-cell">
                             {t.classTeacherAssignments.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
-                                {t.classTeacherAssignments.map((a) => (
-                                  <StatusBadge key={a.id} tone="info">
-                                    {a.schoolClass.name}
-                                    {a.classArm ? ` (${a.classArm.name})` : ""}
-                                  </StatusBadge>
-                                ))}
+                                {t.classTeacherAssignments.map((a) => {
+                                  const label = `${a.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""}`;
+                                  return (
+                                    <StatusBadge key={a.id} tone="info">
+                                      <span>{label}</span>
+                                      <button
+                                        type="button"
+                                        disabled={actionBusy}
+                                        onClick={() =>
+                                          void handleEndClassAssignment(
+                                            a.id,
+                                            `${label} (${t.account.fullName})`,
+                                          )
+                                        }
+                                        title={`End Class Teacher assignment for ${label}`}
+                                        aria-label={`End Class Teacher assignment for ${label}`}
+                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </StatusBadge>
+                                  );
+                                })}
                               </div>
                             ) : (
                               "—"
@@ -1295,13 +1353,29 @@ export default function PlatformBranchDetailPage() {
                           <td className="px-4 py-3 hidden md:table-cell">
                             {t.teachingAssignments.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
-                                {t.teachingAssignments.map((a) => (
-                                  <StatusBadge key={a.id}>
-                                    {a.classSubject.schoolClass.name}
-                                    {a.classArm ? ` (${a.classArm.name})` : ""} ·{" "}
-                                    {a.classSubject.subject.code}
-                                  </StatusBadge>
-                                ))}
+                                {t.teachingAssignments.map((a) => {
+                                  const label = `${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
+                                  return (
+                                    <StatusBadge key={a.id}>
+                                      <span>{label}</span>
+                                      <button
+                                        type="button"
+                                        disabled={actionBusy}
+                                        onClick={() =>
+                                          void handleEndSubjectAssignment(
+                                            a.id,
+                                            `${label} (${t.account.fullName})`,
+                                          )
+                                        }
+                                        title={`End subject assignment for ${label}`}
+                                        aria-label={`End subject assignment for ${label}`}
+                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </StatusBadge>
+                                  );
+                                })}
                               </div>
                             ) : (
                               "—"

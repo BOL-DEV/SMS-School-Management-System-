@@ -89,6 +89,31 @@ function extractMappedDatabaseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+function extractDeepDriverMessage(node: unknown, depth = 0): string | undefined {
+  if (depth > 6 || typeof node !== "object" || node === null) {
+    return undefined;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const nestedKey of ["cause", "driverAdapterError", "meta"]) {
+    const nested = obj[nestedKey];
+    if (typeof nested === "object" && nested !== null) {
+      const deep = extractDeepDriverMessage(nested, depth + 1);
+      if (deep) return deep;
+    }
+  }
+  if (typeof obj.message === "string" && obj.message.trim().length > 0 && depth > 0) {
+    const msg = obj.message.trim();
+    if (
+      msg.length <= 220 &&
+      !/violates (foreign key|check|unique|not-null) constraint/i.test(msg) &&
+      !/\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE)\b/.test(msg)
+    ) {
+      return msg;
+    }
+  }
+  return undefined;
+}
+
 export function notFoundHandler(req: RequestWithContext, res: Response): void {
   const payload: ApiErrorEnvelope = {
     error: {
@@ -147,10 +172,13 @@ export function errorHandler(
   }
 
   if (pgCode === "23503" || pgCode === "23514") {
+    const triggerDetail = pgCode === "23514" ? extractDeepDriverMessage(error) : undefined;
     res.status(422).json({
       error: {
         code: ERROR_CODES.CONSTRAINT_VIOLATION,
-        message: "The requested operation violates tenant or academic integrity constraints",
+        message:
+          triggerDetail ??
+          "The requested operation violates tenant or academic integrity constraints",
         requestId,
       },
     } satisfies ApiErrorEnvelope);

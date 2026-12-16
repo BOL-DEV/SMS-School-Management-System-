@@ -13,6 +13,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface GradingScaleRow {
   id: string;
@@ -55,8 +56,7 @@ export default function BranchAssessmentsPage() {
   const [caMax, setCaMax] = useState("30");
   const [examMax, setExamMax] = useState("70");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const refreshData = useCallback(async () => {
     const [gsRes, stRes, csRes, sessRes] = await Promise.all([

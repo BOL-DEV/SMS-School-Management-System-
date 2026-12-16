@@ -26,6 +26,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 import { formatMinorCurrency } from "@/lib/currency";
 import type { PlatformOverviewDto } from "@/lib/platform-types";
 
@@ -34,7 +35,7 @@ export default function PlatformOverviewPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError } = useFeedback();
 
   const loadOverview = useCallback(async () => {
     const res = await apiFetch<PlatformOverviewDto>("/api/v1/platform/overview");

@@ -24,6 +24,7 @@ import {
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useFeedback } from "@/components/ui/toast";
 
 interface SheetSummary {
   id: string;
@@ -84,8 +85,7 @@ export default function ResultsConsolePage() {
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { error, setError, notice, setNotice } = useFeedback();
 
   const loadSheets = useCallback(async () => {
     const [res, stRes] = await Promise.all([
