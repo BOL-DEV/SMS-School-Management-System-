@@ -65,7 +65,7 @@ export default function PlatformBranchDetailPage() {
   const [branchRoles, setBranchRoles] = useState<OrganizationControlRole[]>([]);
   const [activeSection, setActiveSection] = useState<BranchSection>("overview");
   const [loading, setLoading] = useState(true);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   // Branch Profile edit
   const [branchName, setBranchName] = useState("");
@@ -927,7 +927,7 @@ export default function PlatformBranchDetailPage() {
         title={detail?.branch.name ?? "Branch Workspace"}
         subtitle={
           detail
-            ? `${orgName} · Code ${detail.branch.code} · Slug ${detail.branch.slug}`
+            ? `${orgName} · ${detail.branch.code} · ${detail.branch.slug}`
             : "Loading branch management workspace..."
         }
         meta={
@@ -946,17 +946,6 @@ export default function PlatformBranchDetailPage() {
           </Link>
         }
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       {/* Required 10 Branch Detail Sections */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] pb-3">

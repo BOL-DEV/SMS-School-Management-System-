@@ -61,7 +61,7 @@ export default function BranchStudentsPage() {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("ALL");
@@ -190,17 +190,6 @@ export default function BranchStudentsPage() {
           </PrimaryButton>
         }
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       {/* Stitch 4-Card Summary */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

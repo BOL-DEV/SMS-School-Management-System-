@@ -36,7 +36,7 @@ export default function PlatformSecurityAuditPage() {
   const [totalPages, setTotalPages] = useState(1);
 
   const [loading, setLoading] = useState(true);
-  const { error, setError } = useFeedback();
+  const { setError } = useFeedback();
 
   const loadAudit = useCallback(async () => {
     const params = new URLSearchParams();
@@ -103,12 +103,6 @@ export default function PlatformSecurityAuditPage() {
         title="Security & Audit"
         subtitle="Immutable platform-wide log of administrative actions, tenant lifecycle transitions, billing actions, configuration edits, and failed authentication events."
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
 
       <SectionCard
         title="Audit Filters"

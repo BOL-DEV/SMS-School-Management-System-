@@ -56,7 +56,7 @@ export default function BranchAssessmentsPage() {
   const [caMax, setCaMax] = useState("30");
   const [examMax, setExamMax] = useState("70");
   const [loading, setLoading] = useState(true);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   const refreshData = useCallback(async () => {
     const [gsRes, stRes, csRes, sessRes] = await Promise.all([
@@ -166,17 +166,6 @@ export default function BranchAssessmentsPage() {
         subtitle="Define versioned grade bands and CA + Exam assessment component structures summing to 100."
         meta={<StatusBadge tone="lime">UNROUNDED GRADING RULE</StatusBadge>}
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Grading Scales" value={scales.length} icon={<Award className="w-4 h-4" />} />

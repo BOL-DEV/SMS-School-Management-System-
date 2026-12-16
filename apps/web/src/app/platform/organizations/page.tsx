@@ -56,7 +56,7 @@ export default function PlatformOrganizationsPage() {
   const [sortBy, setSortBy] = useState<SortKey>("newest");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
   const [createdResult, setCreatedResult] = useState<{
     id: string;
     name: string;
@@ -287,16 +287,6 @@ export default function PlatformOrganizationsPage() {
         }
       />
 
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
       {createdResult && (
         <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3.5 text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="font-medium text-[var(--status-success)]">

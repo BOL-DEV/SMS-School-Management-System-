@@ -74,7 +74,7 @@ export default function StudentPortalPage() {
   );
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const { error, setError } = useFeedback();
+  const { setError } = useFeedback();
 
   useEffect(() => {
     let active = true;
@@ -185,12 +185,6 @@ export default function StudentPortalPage() {
           </select>
         )}
       </div>
-
-      {error && (
-        <div className="mb-5 rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
 
       {loading ? (
         <p className="text-sm text-[var(--text-muted)]">Loading your published academic records...</p>

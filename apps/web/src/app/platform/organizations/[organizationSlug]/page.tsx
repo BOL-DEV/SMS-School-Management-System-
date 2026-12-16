@@ -183,7 +183,7 @@ export default function PlatformOrganizationWorkspacePage() {
   const [activeTab, setActiveTab] = useState<OrgWorkspaceTab>("overview");
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   // Settings tab
   const [editName, setEditName] = useState("");
@@ -750,7 +750,7 @@ export default function PlatformOrganizationWorkspacePage() {
     <AppShell activeNav="platform-orgs" account={account}>
       <PageHeader
         title={org?.name ?? "Organization Workspace"}
-        subtitle={org ? `Organization Slug: ${org.slug}` : "Loading organization workspace..."}
+        subtitle={org ? org.slug : "Loading organization workspace..."}
         meta={
           org ? (
             <StatusBadge status={org.status} dot>
@@ -779,17 +779,6 @@ export default function PlatformOrganizationWorkspacePage() {
           </div>
         }
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard

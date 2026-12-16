@@ -35,7 +35,7 @@ export default function PlatformOverviewPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const { error, setError } = useFeedback();
+  const { setError } = useFeedback();
 
   const loadOverview = useCallback(async () => {
     const res = await apiFetch<PlatformOverviewDto>("/api/v1/platform/overview");
@@ -96,12 +96,6 @@ export default function PlatformOverviewPage() {
           </div>
         }
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link href="/platform/organizations" className="block">

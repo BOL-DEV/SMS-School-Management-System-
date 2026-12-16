@@ -46,7 +46,7 @@ export default function TeacherPromotionsPage() {
   const [targetClassId, setTargetClassId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [loading, setLoading] = useState(true);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   const loadData = useCallback(async () => {
     const [sRes, cRes, stRes] = await Promise.all([
@@ -126,17 +126,6 @@ export default function TeacherPromotionsPage() {
         subtitle="Explicit Class Teacher promotion decisions during a Promotion Term — zero automated pass/fail logic."
         meta={<StatusBadge tone="lime">NO AUTOMATED PASS/FAIL</StatusBadge>}
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiCard

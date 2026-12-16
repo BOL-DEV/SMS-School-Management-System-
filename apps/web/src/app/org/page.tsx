@@ -169,7 +169,7 @@ export default function OrganizationConsolePage() {
   >(null);
 
   const [loading, setLoading] = useState(true);
-  const { error, setError, notice, setNotice } = useFeedback();
+  const { setError, setNotice } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<"overview" | "branches" | "staff" | "billing">(
     "overview",
@@ -515,17 +515,6 @@ export default function OrganizationConsolePage() {
           </>
         }
       />
-
-      {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-4 py-3 text-xs font-medium text-[var(--status-error)]">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs font-medium text-[var(--status-success)]">
-          {notice}
-        </div>
-      )}
 
       {/* Navigation Pills */}
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
