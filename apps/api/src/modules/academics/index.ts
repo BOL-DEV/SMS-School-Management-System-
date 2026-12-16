@@ -249,7 +249,10 @@ router.get("/subjects", requirePermission(...VIEW_ACADEMICS_PERMS), async (req, 
   }
 });
 
-router.post("/subjects", requirePermission(PERMISSIONS.SUBJECTS_MANAGE), async (req, res, next) => {
+router.post(
+  "/subjects",
+  requirePermission(PERMISSIONS.SUBJECTS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const input = createSubjectSchema.parse(req.body);
@@ -285,7 +288,7 @@ router.get(
 
 router.post(
   "/class-subjects",
-  requirePermission(PERMISSIONS.SUBJECTS_MANAGE),
+  requirePermission(PERMISSIONS.SUBJECTS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

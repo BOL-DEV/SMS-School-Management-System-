@@ -524,6 +524,7 @@ export async function getOrganizationBranchControlDetail(
   const [
     academicSessions,
     schoolClasses,
+    subjects,
     teachers,
     students,
     branchAccounts,
@@ -545,6 +546,19 @@ export async function getOrganizationBranchControlDetail(
           where: { status: "ACTIVE" },
           include: {
             subject: { select: { id: true, name: true, code: true } },
+            academicSession: { select: { id: true, name: true } },
+          },
+        },
+      },
+    }),
+    prisma.subject.findMany({
+      where: { branchId: branch.id },
+      orderBy: { name: "asc" },
+      include: {
+        classSubjects: {
+          where: { status: "ACTIVE" },
+          include: {
+            schoolClass: { select: { id: true, name: true, code: true } },
             academicSession: { select: { id: true, name: true } },
           },
         },
@@ -575,6 +589,7 @@ export async function getOrganizationBranchControlDetail(
         teachingAssignments: {
           where: { status: "ACTIVE", effectiveTo: null },
           include: {
+            classArm: { select: { id: true, name: true } },
             classSubject: {
               include: {
                 schoolClass: { select: { id: true, name: true } },
@@ -721,6 +736,7 @@ export async function getOrganizationBranchControlDetail(
     branch,
     academicSessions,
     schoolClasses,
+    subjects,
     teachers,
     students,
     branchAccounts,

@@ -67,7 +67,7 @@ export async function createTeacherWithAccount(
   const passwordHash = await hashPassword(input.temporaryPassword);
 
   return prisma.$transaction(async (tx) => {
-    const roles = await tx.role.findMany({
+    let roles = await tx.role.findMany({
       where: {
         branchId,
         scopeType: "BRANCH",
@@ -76,7 +76,18 @@ export async function createTeacherWithAccount(
       select: { id: true, name: true },
     });
 
-    if (roles.length !== input.roleNames.length) {
+    if (roles.length === 0) {
+      roles = await tx.role.findMany({
+        where: {
+          branchId,
+          scopeType: "BRANCH",
+          name: { in: ["Class & Subject Teacher", "Class Teacher", "Subject Teacher"] },
+        },
+        select: { id: true, name: true },
+      });
+    }
+
+    if (roles.length === 0) {
       throw new ApiHttpError(
         400,
         ERROR_CODES.VALIDATION_ERROR,

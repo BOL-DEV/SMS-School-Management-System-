@@ -243,9 +243,11 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator("form").getByRole("button", { name: "Create Class" }).click();
   await expect(page.getByText("SS 1").first()).toBeVisible();
 
-  // Create Branch Administrator via Branch Detail UI
+  // Create Branch Administrator via Branch Detail UI (admin roles only)
   await page.getByRole("button", { name: /^Branch Administrators \(/i }).click();
   await page.getByRole("button", { name: "Create Administrator" }).click();
+  const roleOptionsText = await page.locator("form select").innerText();
+  expect(roleOptionsText).not.toMatch(/Teacher|Student/i);
   await page.getByPlaceholder("Principal Full Name").fill(`E2E Branch Admin ${admin.suffix}`);
   await page
     .getByPlaceholder("Temporary Password (min 8 chars)")
@@ -253,13 +255,34 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
   await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
 
-  // Create Teacher via Branch Detail UI
+  // Create Subject via Subjects Tab (SUBJECT_TEACHER mode active)
+  await page.getByRole("button", { name: /^Subjects \(/i }).click();
+  await page.getByRole("button", { name: "Create Subject" }).click();
+  await page.getByPlaceholder("e.g. Biology", { exact: true }).fill("Biology");
+  await page.getByPlaceholder("e.g. BIO", { exact: true }).fill("BIO");
+  await page.locator("form").getByRole("button", { name: "Create Subject" }).click();
+  await expect(page.getByText("Biology").first()).toBeVisible();
+
+  // Create Teacher via Branch Detail UI (no Teaching Responsibility selector) -> Assign Class & Assign Subject
   await page.getByRole("button", { name: /^Teachers \(/i }).click();
   await page.getByRole("button", { name: "Create Teacher" }).click();
+  await expect(page.getByText("Teaching Responsibility")).toHaveCount(0);
   await page.getByPlaceholder("Teacher Full Name").fill(`E2E Extra Teacher ${admin.suffix}`);
   await page.getByPlaceholder("Teacher Temporary Password").fill("ExtraTeacher#2026");
   await page.locator("form").getByRole("button", { name: "Create Teacher" }).click();
   await expect(page.getByText(`E2E Extra Teacher ${admin.suffix}`).first()).toBeVisible();
+
+  const teacherRow = page.locator("tr", { hasText: `E2E Extra Teacher ${admin.suffix}` });
+  await teacherRow.getByRole("button", { name: "Assign Class" }).click();
+  await page.locator("form select").nth(1).selectOption({ label: "SS 1 (SS1)" });
+  await page.getByRole("button", { name: "Confirm Class Assignment" }).click();
+  await expect(teacherRow.getByText(/SS 1/).first()).toBeVisible();
+
+  await teacherRow.getByRole("button", { name: "Assign Subject" }).click();
+  await page.locator("form select").nth(1).selectOption({ label: "SS 1 (SS1)" });
+  await page.locator("form select").nth(3).selectOption({ label: "Biology (BIO)" });
+  await page.getByRole("button", { name: "Confirm Subject Assignment" }).click();
+  await expect(teacherRow.getByText(/BIO/).first()).toBeVisible();
 
   // Register Student via Branch Detail UI
   await page.getByRole("button", { name: /^Students \(/i }).click();

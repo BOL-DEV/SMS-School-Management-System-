@@ -148,6 +148,17 @@ export interface OrganizationBranchControlDetail {
       academicSession: { id: string; name: string };
     }>;
   }>;
+  subjects: Array<{
+    id: string;
+    name: string;
+    code: string;
+    description: string | null;
+    classSubjects: Array<{
+      id: string;
+      schoolClass: { id: string; name: string; code: string };
+      academicSession: { id: string; name: string };
+    }>;
+  }>;
   teachers: Array<{
     id: string;
     employeeNumber: string | null;
@@ -168,6 +179,7 @@ export interface OrganizationBranchControlDetail {
     }>;
     teachingAssignments: Array<{
       id: string;
+      classArm: { id: string; name: string } | null;
       classSubject: {
         schoolClass: { id: string; name: string };
         subject: { id: string; name: string; code: string };

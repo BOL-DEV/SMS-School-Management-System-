@@ -275,6 +275,59 @@ test(
       });
       assert.equal(createStudentRes.status, 201);
 
+      const createSubjectRes = await client.request("POST", "/api/v1/academics/subjects", {
+        branchId,
+        name: "Physics",
+        code: "PHY",
+      });
+      assert.equal(createSubjectRes.status, 201);
+
+      const linkClassSubjectRes = await client.request(
+        "POST",
+        "/api/v1/academics/class-subjects",
+        {
+          branchId,
+          schoolClassId: createClassRes.data.schoolClass.id,
+          subjectId: createSubjectRes.data.subject.id,
+          academicSessionId: createSessionRes.data.session.id,
+        },
+      );
+      assert.equal(linkClassSubjectRes.status, 201);
+
+      const assignClassRes = await client.request(
+        "POST",
+        "/api/v1/teachers/class-assignments",
+        {
+          branchId,
+          teacherProfileId: createTeacherRes.data.teacherProfile.id,
+          schoolClassId: createClassRes.data.schoolClass.id,
+          academicSessionId: createSessionRes.data.session.id,
+          effectiveFrom: "2026-09-02",
+        },
+      );
+      assert.equal(assignClassRes.status, 201);
+
+      const assignSubRes = await client.request(
+        "POST",
+        "/api/v1/teachers/teaching-assignments",
+        {
+          branchId,
+          teacherProfileId: createTeacherRes.data.teacherProfile.id,
+          classSubjectId: linkClassSubjectRes.data.classSubject.id,
+          effectiveFrom: "2026-09-02",
+        },
+      );
+      assert.equal(assignSubRes.status, 201);
+
+      const refreshedBranchDetail = await client.request(
+        "GET",
+        `/api/v1/organizations/${orgSlug}/branches/${branchSlug}/detail`,
+      );
+      assert.equal(refreshedBranchDetail.status, 200);
+      assert.ok(
+        refreshedBranchDetail.data.subjects.some((s) => s.code === "PHY"),
+      );
+
       // 4. Custom Domains API (token verification without faking SSL ACTIVE)
       const domHostname = `portal-${suffix}.school.edu.ng`;
       const addDomRes = await client.request(
