@@ -98,10 +98,7 @@ export default function BranchAcademicsPage() {
     const activeSes = sRes.sessions.find((s) => s.status === "ACTIVE") ?? sRes.sessions[0];
     if (!termSessionId && activeSes) setTermSessionId(activeSes.id);
     if (!subjectSessionId && activeSes) setSubjectSessionId(activeSes.id);
-    if (selectedSubjectClassIds.length === 0 && cRes.classes[0]) {
-      setSelectedSubjectClassIds([cRes.classes[0].id]);
-    }
-  }, [termSessionId, subjectSessionId, selectedSubjectClassIds.length]);
+  }, [termSessionId, subjectSessionId]);
 
   useEffect(() => {
     let active = true;

@@ -601,13 +601,7 @@ export default function PlatformBranchDetailPage() {
     const activeSes =
       detail.academicSessions.find((s) => s.status === "ACTIVE") ?? detail.academicSessions[0];
     setSubjectSessionId((prev) => prev || activeSes?.id || "");
-    setSelectedSubjectClassIds(
-      preselectClassId
-        ? [preselectClassId]
-        : detail.schoolClasses[0]
-          ? [detail.schoolClasses[0].id]
-          : [],
-    );
+    setSelectedSubjectClassIds(preselectClassId ? [preselectClassId] : []);
     setNewSubjectName("");
     setNewSubjectDesc("");
     setAddSubjectOpen(true);
@@ -812,13 +806,18 @@ export default function PlatformBranchDetailPage() {
         },
       );
       if (newSessionActivate) {
-        await apiFetch(
-          `/api/v1/academics/sessions/${created.session.id}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
-          {
-            method: "POST",
-            body: JSON.stringify({ completePreviousActive: false }),
-          },
-        );
+        try {
+          await apiFetch(
+            `/api/v1/academics/sessions/${created.session.id}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
+            {
+              method: "POST",
+              body: JSON.stringify({ completePreviousActive: true }),
+            },
+          );
+        } catch (activateErr) {
+          await loadDetail();
+          throw activateErr;
+        }
       }
       setNotice(`Created academic session ${created.session.name}.`);
       setCreateSessionOpen(false);
@@ -875,7 +874,7 @@ export default function PlatformBranchDetailPage() {
     try {
       await apiFetch(
         `/api/v1/academics/sessions/${sessionId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
-        { method: "POST", body: JSON.stringify({ completePreviousActive: false }) },
+        { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
       );
       setNotice(`Activated academic session ${name}.`);
       await loadDetail();
@@ -2444,14 +2443,24 @@ export default function PlatformBranchDetailPage() {
               />
             </div>
           </div>
-          <label className="flex items-center gap-2 font-semibold">
-            <input
-              type="checkbox"
-              checked={newSessionActivate}
-              onChange={(e) => setNewSessionActivate(e.target.checked)}
-            />
-            <span>Activate this session immediately</span>
-          </label>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={newSessionActivate}
+                onChange={(e) => setNewSessionActivate(e.target.checked)}
+              />
+              <span>Activate this session immediately</span>
+            </label>
+            {newSessionActivate &&
+              detail?.academicSessions.some((s) => s.status === "ACTIVE") && (
+                <p className="text-[11px] text-[var(--text-muted)] pl-5">
+                  The current active session (
+                  {detail.academicSessions.find((s) => s.status === "ACTIVE")?.name}) will be
+                  marked COMPLETED.
+                </p>
+              )}
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setCreateSessionOpen(false)}>
               Cancel

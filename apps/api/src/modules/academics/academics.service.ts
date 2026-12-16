@@ -45,6 +45,31 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
   }
 
   const prisma = getPrismaClient();
+  const duplicateByName = await prisma.academicSession.findFirst({
+    where: { branchId, name: input.name },
+    select: { id: true, name: true },
+  });
+  if (duplicateByName) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Academic session "${input.name}" already exists in this branch.`,
+    );
+  }
+  if (input.code) {
+    const duplicateByCode = await prisma.academicSession.findFirst({
+      where: { branchId, code: input.code },
+      select: { id: true, code: true },
+    });
+    if (duplicateByCode) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Academic session code "${input.code}" is already in use in this branch.`,
+      );
+    }
+  }
+
   return prisma.academicSession.create({
     data: {
       branchId,
@@ -83,6 +108,18 @@ export async function activateSession(
         where: { branchId, status: "ACTIVE", id: { not: sessionId } },
         data: { status: "COMPLETED" },
       });
+    } else {
+      const activeOther = await tx.academicSession.findFirst({
+        where: { branchId, status: "ACTIVE", id: { not: sessionId } },
+        select: { id: true, name: true },
+      });
+      if (activeOther) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          `Cannot activate "${target.name}" while "${activeOther.name}" is still ACTIVE.`,
+        );
+      }
     }
 
     return tx.academicSession.update({
@@ -151,6 +188,21 @@ export async function createSessionTerm(
   });
   if (!session) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  const conflictingTerm = await prisma.academicTerm.findFirst({
+    where: {
+      academicSessionId: session.id,
+      OR: [{ name: input.name }, { sequenceNumber: input.sequenceNumber }],
+    },
+    select: { name: true, sequenceNumber: true },
+  });
+  if (conflictingTerm) {
+    const reason =
+      conflictingTerm.name === input.name
+        ? `A term named "${input.name}" already exists in this session.`
+        : `Sequence #${input.sequenceNumber} is already used by "${conflictingTerm.name}" in this session.`;
+    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, reason);
   }
 
   return prisma.academicTerm.create({
