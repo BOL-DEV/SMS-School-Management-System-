@@ -13,7 +13,7 @@ const executablePath =
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  timeout: 150_000,
+  timeout: 240_000,
   expect: {
     timeout: 15_000,
   },

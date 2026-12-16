@@ -8,8 +8,20 @@ export const createAcademicSessionSchema = z.object({
   code: z.string().trim().max(50).optional(),
   startDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format"),
   endDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format"),
+  activateImmediately: z.boolean().default(false).optional(),
 });
 export type CreateAcademicSessionDto = z.infer<typeof createAcademicSessionSchema>;
+
+export const updateAcademicSessionSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    startDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format").optional(),
+    endDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format").optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one session field to update",
+  });
+export type UpdateAcademicSessionDto = z.infer<typeof updateAcademicSessionSchema>;
 
 export const activateSessionSchema = z.object({
   completePreviousActive: z.boolean().default(false),
@@ -23,6 +35,19 @@ export const createAcademicTermSchema = z.object({
   isPromotionTerm: z.boolean().default(false),
 });
 export type CreateAcademicTermDto = z.infer<typeof createAcademicTermSchema>;
+
+export const updateAcademicTermSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    sequenceNumber: z.number().int().min(1).max(12).optional(),
+    startDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format").optional(),
+    endDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format").optional(),
+    isPromotionTerm: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one term field to update",
+  });
+export type UpdateAcademicTermDto = z.infer<typeof updateAcademicTermSchema>;
 
 export const createSchoolClassSchema = z.object({
   branchId: z.string().uuid().optional(),

@@ -154,6 +154,24 @@ export default function PlatformBranchDetailPage() {
   const [newTermEnd, setNewTermEnd] = useState("");
   const [newTermPromo, setNewTermPromo] = useState(false);
 
+  // Edit Session & Edit Term modals
+  const [editSessionTarget, setEditSessionTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [editSessionName, setEditSessionName] = useState("");
+  const [editSessionStart, setEditSessionStart] = useState("");
+  const [editSessionEnd, setEditSessionEnd] = useState("");
+  const [editTermTarget, setEditTermTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [editTermName, setEditTermName] = useState("");
+  const [editTermSeq, setEditTermSeq] = useState("1");
+  const [editTermStart, setEditTermStart] = useState("");
+  const [editTermEnd, setEditTermEnd] = useState("");
+  const [editTermPromo, setEditTermPromo] = useState(false);
+
   const [actionBusy, setActionBusy] = useState(false);
 
   // Branch Settings + Student Portal Settings
@@ -651,6 +669,33 @@ export default function PlatformBranchDetailPage() {
     }
   };
 
+  const handleRemoveClassSubject = async (
+    classSubjectId: string,
+    subjectName: string,
+    className: string,
+  ) => {
+    if (!detail) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(
+        `/api/v1/academics/class-subjects/${encodeURIComponent(classSubjectId)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      setNotice(`Removed ${subjectName} from ${className}.`);
+      await loadDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : `Failed to remove ${subjectName} from ${className}`,
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleCreateStudent = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -802,23 +847,10 @@ export default function PlatformBranchDetailPage() {
             name: newSessionName.trim(),
             startDate: newSessionStart,
             endDate: newSessionEnd,
+            activateImmediately: newSessionActivate,
           }),
         },
       );
-      if (newSessionActivate) {
-        try {
-          await apiFetch(
-            `/api/v1/academics/sessions/${created.session.id}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
-            {
-              method: "POST",
-              body: JSON.stringify({ completePreviousActive: true }),
-            },
-          );
-        } catch (activateErr) {
-          await loadDetail();
-          throw activateErr;
-        }
-      }
       setNotice(`Created academic session ${created.session.name}.`);
       setCreateSessionOpen(false);
       setNewSessionName("");
@@ -827,6 +859,53 @@ export default function PlatformBranchDetailPage() {
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create academic session");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleUpdateSession = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editSessionTarget) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ session: { id: string; name: string } }>(
+        `/api/v1/academics/sessions/${encodeURIComponent(editSessionTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editSessionName.trim(),
+            startDate: editSessionStart,
+            endDate: editSessionEnd,
+          }),
+        },
+      );
+      setNotice(`Updated academic session ${res.session.name}.`);
+      setEditSessionTarget(null);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update academic session");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCompleteSession = async (sessionId: string, name: string) => {
+    if (!detail) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${encodeURIComponent(sessionId)}/complete?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      setNotice(`Marked academic session ${name} as COMPLETED.`);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to complete session");
     } finally {
       setActionBusy(false);
     }
@@ -874,12 +953,42 @@ export default function PlatformBranchDetailPage() {
     try {
       await apiFetch(
         `/api/v1/academics/sessions/${sessionId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
-        { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
+        { method: "POST", body: JSON.stringify({ completePreviousActive: false }) },
       );
       setNotice(`Activated academic session ${name}.`);
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to activate session");
+    }
+  };
+
+  const handleUpdateTerm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editTermTarget) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ term: { id: string; name: string } }>(
+        `/api/v1/academics/terms/${encodeURIComponent(editTermTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editTermName.trim(),
+            sequenceNumber: Number(editTermSeq) || 1,
+            startDate: editTermStart,
+            endDate: editTermEnd,
+            isPromotionTerm: editTermPromo,
+          }),
+        },
+      );
+      setNotice(`Updated term ${res.term.name}.`);
+      setEditTermTarget(null);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update term");
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -1636,7 +1745,24 @@ export default function PlatformBranchDetailPage() {
                               <div className="flex flex-wrap gap-1">
                                 {cl.classSubjects.map((cs) => (
                                   <StatusBadge key={cs.id} tone="info">
-                                    {cs.subject.name} · {cs.academicSession.name}
+                                    <span>
+                                      {cs.subject.name} · {cs.academicSession.name}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleRemoveClassSubject(
+                                          cs.id,
+                                          cs.subject.name,
+                                          cl.name,
+                                        )
+                                      }
+                                      title={`Remove ${cs.subject.name} from ${cl.name}`}
+                                      aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
+                                      className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
                                   </StatusBadge>
                                 ))}
                               </div>
@@ -1681,7 +1807,12 @@ export default function PlatformBranchDetailPage() {
               actions={
                 <PrimaryButton
                   type="button"
-                  onClick={() => setCreateSessionOpen(true)}
+                  onClick={() => {
+                    setNewSessionActivate(
+                      !detail.academicSessions.some((s) => s.status === "ACTIVE"),
+                    );
+                    setCreateSessionOpen(true);
+                  }}
                   className="py-1.5 px-3 text-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1713,7 +1844,27 @@ export default function PlatformBranchDetailPage() {
                           <StatusBadge status={ses.status} dot>
                             {ses.status}
                           </StatusBadge>
-                          {ses.status !== "ACTIVE" && (
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => {
+                              setEditSessionTarget({ id: ses.id, name: ses.name });
+                              setEditSessionName(ses.name);
+                              setEditSessionStart(ses.startDate.slice(0, 10));
+                              setEditSessionEnd(ses.endDate.slice(0, 10));
+                            }}
+                            className="py-1 px-2 text-[11px]"
+                          >
+                            Edit
+                          </SecondaryButton>
+                          {ses.status === "ACTIVE" ? (
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => void handleCompleteSession(ses.id, ses.name)}
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              Complete
+                            </SecondaryButton>
+                          ) : (
                             <SecondaryButton
                               type="button"
                               onClick={() => void handleActivateSession(ses.id, ses.name)}
@@ -1741,11 +1892,30 @@ export default function PlatformBranchDetailPage() {
                             key={t.id}
                             className="p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-2"
                           >
-                            <span>
-                              #{t.sequenceNumber} {t.name}
-                            </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="min-w-0">
+                              <p className="font-medium truncate">
+                                #{t.sequenceNumber} {t.name}
+                              </p>
+                              <p className="text-[10px] font-mono-tabular text-[var(--text-muted)]">
+                                {t.startDate.slice(0, 10)} → {t.endDate.slice(0, 10)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
                               <StatusBadge status={t.status}>{t.status}</StatusBadge>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  setEditTermTarget({ id: t.id, name: t.name });
+                                  setEditTermName(t.name);
+                                  setEditTermSeq(String(t.sequenceNumber));
+                                  setEditTermStart(t.startDate.slice(0, 10));
+                                  setEditTermEnd(t.endDate.slice(0, 10));
+                                  setEditTermPromo(Boolean(t.isPromotionTerm));
+                                }}
+                                className="py-0.5 px-1.5 text-[10px]"
+                              >
+                                Edit
+                              </SecondaryButton>
                               {t.status !== "ACTIVE" && (
                                 <SecondaryButton
                                   type="button"
@@ -2454,10 +2624,10 @@ export default function PlatformBranchDetailPage() {
             </label>
             {newSessionActivate &&
               detail?.academicSessions.some((s) => s.status === "ACTIVE") && (
-                <p className="text-[11px] text-[var(--text-muted)] pl-5">
-                  The current active session (
-                  {detail.academicSessions.find((s) => s.status === "ACTIVE")?.name}) will be
-                  marked COMPLETED.
+                <p className="text-[11px] text-[var(--status-warning)] pl-5">
+                  Only one session can be ACTIVE at a time. Complete{" "}
+                  {detail.academicSessions.find((s) => s.status === "ACTIVE")?.name} first or
+                  uncheck this option.
                 </p>
               )}
           </div>
@@ -2782,6 +2952,130 @@ export default function PlatformBranchDetailPage() {
               disabled={actionBusy || selectedSubjectClassIds.length === 0 || !subjectSessionId}
             >
               {actionBusy ? "Adding..." : "Add Subject"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Academic Session Modal */}
+      <ModalDialog
+        open={Boolean(editSessionTarget)}
+        onClose={() => setEditSessionTarget(null)}
+        title="Edit Academic Session"
+        subtitle={editSessionTarget?.name}
+      >
+        <form onSubmit={handleUpdateSession} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Session Name</label>
+            <input
+              type="text"
+              required
+              value={editSessionName}
+              onChange={(e) => setEditSessionName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionStart}
+                onChange={(e) => setEditSessionStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionEnd}
+                onChange={(e) => setEditSessionEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditSessionTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={actionBusy}>
+              {actionBusy ? "Saving..." : "Save Session"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Academic Term Modal */}
+      <ModalDialog
+        open={Boolean(editTermTarget)}
+        onClose={() => setEditTermTarget(null)}
+        title="Edit Academic Term"
+        subtitle={editTermTarget?.name}
+      >
+        <form onSubmit={handleUpdateTerm} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Term Name</label>
+              <input
+                type="text"
+                required
+                value={editTermName}
+                onChange={(e) => setEditTermName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Sequence #</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={12}
+                value={editTermSeq}
+                onChange={(e) => setEditTermSeq(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editTermStart}
+                onChange={(e) => setEditTermStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={editTermEnd}
+                onChange={(e) => setEditTermEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input
+              type="checkbox"
+              checked={editTermPromo}
+              onChange={(e) => setEditTermPromo(e.target.checked)}
+            />
+            <span>Promotion / Final Term</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditTermTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={actionBusy}>
+              {actionBusy ? "Saving..." : "Save Term"}
             </PrimaryButton>
           </div>
         </form>

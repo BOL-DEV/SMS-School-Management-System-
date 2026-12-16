@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { BookOpen, Calendar, Layers, Plus } from "lucide-react";
+import { BookOpen, Calendar, Layers, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -69,6 +69,18 @@ export default function BranchAcademicsPage() {
   const [sessionName, setSessionName] = useState("");
   const [sessionStart, setSessionStart] = useState("2026-09-01");
   const [sessionEnd, setSessionEnd] = useState("2027-07-31");
+
+  const [editSessionId, setEditSessionId] = useState<string | null>(null);
+  const [editSessionName, setEditSessionName] = useState("");
+  const [editSessionStart, setEditSessionStart] = useState("");
+  const [editSessionEnd, setEditSessionEnd] = useState("");
+
+  const [editTermId, setEditTermId] = useState<string | null>(null);
+  const [editTermName, setEditTermName] = useState("");
+  const [editTermSeq, setEditTermSeq] = useState("1");
+  const [editTermStart, setEditTermStart] = useState("");
+  const [editTermEnd, setEditTermEnd] = useState("");
+  const [editTermPromo, setEditTermPromo] = useState(false);
 
   const [termSessionId, setTermSessionId] = useState("");
   const [termName, setTermName] = useState("");
@@ -140,12 +152,72 @@ export default function BranchAcademicsPage() {
     try {
       await apiFetch(`/api/v1/academics/sessions/${id}/activate`, {
         method: "POST",
-        body: JSON.stringify({ completePreviousActive: true }),
+        body: JSON.stringify({ completePreviousActive: false }),
       });
       setNotice("Academic session activated.");
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to activate session");
+    }
+  };
+
+  const handleCompleteSession = async (id: string) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/academics/sessions/${id}/complete`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNotice("Academic session marked as COMPLETED.");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to complete session");
+    }
+  };
+
+  const handleUpdateSession = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editSessionId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/sessions/${editSessionId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editSessionName.trim(),
+          startDate: editSessionStart,
+          endDate: editSessionEnd,
+        }),
+      });
+      setEditSessionId(null);
+      setNotice("Academic session updated.");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update session");
+    }
+  };
+
+  const handleUpdateTerm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTermId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/terms/${editTermId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editTermName.trim(),
+          sequenceNumber: Number(editTermSeq) || 1,
+          startDate: editTermStart,
+          endDate: editTermEnd,
+          isPromotionTerm: editTermPromo,
+        }),
+      });
+      setEditTermId(null);
+      setNotice("Academic term updated.");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update term");
     }
   };
 
@@ -237,6 +309,28 @@ export default function BranchAcademicsPage() {
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to add subject to class");
+    }
+  };
+
+  const handleRemoveClassSubject = async (
+    classSubjectId: string,
+    subName: string,
+    clsName: string,
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/class-subjects/${classSubjectId}`, {
+        method: "DELETE",
+      });
+      setNotice(`Removed ${subName} from ${clsName}.`);
+      await refreshData();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : `Failed to remove ${subName} from ${clsName}`,
+      );
     }
   };
 
@@ -425,14 +519,36 @@ export default function BranchAcademicsPage() {
                               {s.startDate.slice(0, 10)} → {s.endDate.slice(0, 10)}
                             </p>
                           </div>
-                          {s.status !== "ACTIVE" && (
-                            <PrimaryButton
+                          <div className="flex flex-wrap items-center gap-2">
+                            <SecondaryButton
                               type="button"
-                              onClick={() => void handleActivateSession(s.id)}
+                              onClick={() => {
+                                setEditSessionId(s.id);
+                                setEditSessionName(s.name);
+                                setEditSessionStart(s.startDate.slice(0, 10));
+                                setEditSessionEnd(s.endDate.slice(0, 10));
+                              }}
+                              className="py-1.5 px-2.5 text-xs"
                             >
-                              Activate Session
-                            </PrimaryButton>
-                          )}
+                              Edit
+                            </SecondaryButton>
+                            {s.status === "ACTIVE" ? (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => void handleCompleteSession(s.id)}
+                                className="py-1.5 px-2.5 text-xs"
+                              >
+                                Complete
+                              </SecondaryButton>
+                            ) : (
+                              <PrimaryButton
+                                type="button"
+                                onClick={() => void handleActivateSession(s.id)}
+                              >
+                                Activate Session
+                              </PrimaryButton>
+                            )}
+                          </div>
                         </div>
                         {s.terms.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -447,19 +563,38 @@ export default function BranchAcademicsPage() {
                                   </span>
                                   <StatusBadge status={t.status}>{t.status}</StatusBadge>
                                 </div>
+                                <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                                  {t.startDate.slice(0, 10)} → {t.endDate.slice(0, 10)}
+                                </p>
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
                                     {t.isPromotionTerm ? "Promotion Term" : "Standard Term"}
                                   </span>
-                                  {t.status !== "ACTIVE" && (
+                                  <div className="flex items-center gap-2">
                                     <button
                                       type="button"
-                                      onClick={() => void handleActivateTerm(t.id)}
+                                      onClick={() => {
+                                        setEditTermId(t.id);
+                                        setEditTermName(t.name);
+                                        setEditTermSeq(String(t.sequenceNumber));
+                                        setEditTermStart(t.startDate.slice(0, 10));
+                                        setEditTermEnd(t.endDate.slice(0, 10));
+                                        setEditTermPromo(t.isPromotionTerm);
+                                      }}
                                       className="text-[11px] font-semibold underline hover:opacity-80"
                                     >
-                                      Activate
+                                      Edit
                                     </button>
-                                  )}
+                                    {t.status !== "ACTIVE" && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleActivateTerm(t.id)}
+                                        className="text-[11px] font-semibold underline hover:opacity-80"
+                                      >
+                                        Activate
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             ))}
@@ -599,7 +734,22 @@ export default function BranchAcademicsPage() {
                                 <div className="flex flex-wrap gap-1.5">
                                   {classOfferings.map((cs) => (
                                     <StatusBadge key={cs.id} tone="info">
-                                      {cs.subject.name}
+                                      <span>{cs.subject.name}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleRemoveClassSubject(
+                                            cs.id,
+                                            cs.subject.name,
+                                            c.name,
+                                          )
+                                        }
+                                        title={`Remove ${cs.subject.name} from ${c.name}`}
+                                        aria-label={`Remove ${cs.subject.name} from ${c.name}`}
+                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
                                     </StatusBadge>
                                   ))}
                                 </div>
@@ -664,6 +814,124 @@ export default function BranchAcademicsPage() {
               Cancel
             </SecondaryButton>
             <PrimaryButton type="submit">Save Session</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editSessionId)}
+        onClose={() => setEditSessionId(null)}
+        title="Edit Academic Session"
+        subtitle="Adjust the session name or extend/shorten its start and end dates."
+      >
+        <form onSubmit={handleUpdateSession} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Session Name</label>
+            <input
+              type="text"
+              required
+              value={editSessionName}
+              onChange={(e) => setEditSessionName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionStart}
+                onChange={(e) => setEditSessionStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">End Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionEnd}
+                onChange={(e) => setEditSessionEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditSessionId(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Save Changes</PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editTermId)}
+        onClose={() => setEditTermId(null)}
+        title="Edit Academic Term"
+        subtitle="Adjust term dates, sequence order, or promotion designation."
+      >
+        <form onSubmit={handleUpdateTerm} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Term Name</label>
+              <input
+                type="text"
+                required
+                value={editTermName}
+                onChange={(e) => setEditTermName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Sequence #</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={12}
+                value={editTermSeq}
+                onChange={(e) => setEditTermSeq(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editTermStart}
+                onChange={(e) => setEditTermStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">End Date</label>
+              <input
+                type="date"
+                required
+                value={editTermEnd}
+                onChange={(e) => setEditTermEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={editTermPromo}
+              onChange={(e) => setEditTermPromo(e.target.checked)}
+            />
+            Promotion Term (Final Session Term)
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditTermId(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit">Save Changes</PrimaryButton>
           </div>
         </form>
       </ModalDialog>

@@ -131,6 +131,9 @@ export interface OrganizationBranchControlDetail {
       id: string;
       name: string;
       sequenceNumber: number;
+      startDate: string;
+      endDate: string;
+      isPromotionTerm: boolean;
       status: string;
     }>;
   }>;

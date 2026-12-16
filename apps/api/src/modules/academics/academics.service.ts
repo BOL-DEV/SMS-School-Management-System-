@@ -9,6 +9,8 @@ import {
   type CreateClassSubjectOfferingDto,
   type CreateSchoolClassDto,
   type CreateSubjectDto,
+  type UpdateAcademicSessionDto,
+  type UpdateAcademicTermDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
@@ -70,6 +72,20 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
     }
   }
 
+  if (input.activateImmediately) {
+    const activeOther = await prisma.academicSession.findFirst({
+      where: { branchId, status: "ACTIVE" },
+      select: { id: true, name: true },
+    });
+    if (activeOther) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Cannot activate "${input.name}" while "${activeOther.name}" is still ACTIVE. Create it without activating or complete "${activeOther.name}" first.`,
+      );
+    }
+  }
+
   return prisma.academicSession.create({
     data: {
       branchId,
@@ -77,8 +93,58 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
       code: input.code ?? null,
       startDate,
       endDate,
-      status: "DRAFT",
+      status: input.activateImmediately ? "ACTIVE" : "DRAFT",
       createdByAccountId: actor.id,
+    },
+  });
+}
+
+export async function updateSession(
+  actor: AuthAccountDto,
+  sessionId: string,
+  input: UpdateAcademicSessionDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.academicSession.findFirst({
+    where: { id: sessionId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  const nextStart = input.startDate ? parseIsoDateUtc(input.startDate) : existing.startDate;
+  const nextEnd = input.endDate ? parseIsoDateUtc(input.endDate) : existing.endDate;
+  if (nextStart >= nextEnd) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Session endDate must be strictly after startDate",
+    );
+  }
+
+  if (input.name && input.name !== existing.name) {
+    const duplicate = await prisma.academicSession.findFirst({
+      where: { branchId, name: input.name, id: { not: existing.id } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Academic session "${input.name}" already exists in this branch.`,
+      );
+    }
+  }
+
+  return prisma.academicSession.update({
+    where: { id: existing.id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.startDate !== undefined ? { startDate: nextStart } : {}),
+      ...(input.endDate !== undefined ? { endDate: nextEnd } : {}),
     },
   });
 }
@@ -215,6 +281,67 @@ export async function createSessionTerm(
       endDate,
       isPromotionTerm: input.isPromotionTerm,
       status: "DRAFT",
+    },
+  });
+}
+
+export async function updateSessionTerm(
+  actor: AuthAccountDto,
+  termId: string,
+  input: UpdateAcademicTermDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.academicTerm.findFirst({
+    where: { id: termId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
+  }
+
+  const nextStart = input.startDate ? parseIsoDateUtc(input.startDate) : existing.startDate;
+  const nextEnd = input.endDate ? parseIsoDateUtc(input.endDate) : existing.endDate;
+  if (nextStart >= nextEnd) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Term endDate must be strictly after startDate",
+    );
+  }
+
+  if (
+    (input.name && input.name !== existing.name) ||
+    (input.sequenceNumber !== undefined && input.sequenceNumber !== existing.sequenceNumber)
+  ) {
+    const nextName = input.name ?? existing.name;
+    const nextSeq = input.sequenceNumber ?? existing.sequenceNumber;
+    const conflict = await prisma.academicTerm.findFirst({
+      where: {
+        academicSessionId: existing.academicSessionId,
+        id: { not: existing.id },
+        OR: [{ name: nextName }, { sequenceNumber: nextSeq }],
+      },
+      select: { name: true, sequenceNumber: true },
+    });
+    if (conflict) {
+      const reason =
+        conflict.name === nextName
+          ? `A term named "${nextName}" already exists in this session.`
+          : `Sequence #${nextSeq} is already used by "${conflict.name}" in this session.`;
+      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, reason);
+    }
+  }
+
+  return prisma.academicTerm.update({
+    where: { id: existing.id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.sequenceNumber !== undefined ? { sequenceNumber: input.sequenceNumber } : {}),
+      ...(input.startDate !== undefined ? { startDate: nextStart } : {}),
+      ...(input.endDate !== undefined ? { endDate: nextEnd } : {}),
+      ...(input.isPromotionTerm !== undefined ? { isPromotionTerm: input.isPromotionTerm } : {}),
     },
   });
 }
@@ -496,6 +623,68 @@ export async function listClassSubjects(
     },
     orderBy: [{ displayOrder: "asc" }, { createdAt: "asc" }],
   });
+}
+
+export async function deleteClassSubjectOffering(
+  actor: AuthAccountDto,
+  classSubjectId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.classSubject.findFirst({
+    where: { id: classSubjectId, branchId },
+    include: {
+      subject: { select: { id: true, name: true } },
+      schoolClass: { select: { id: true, name: true } },
+      _count: {
+        select: {
+          teachingAssignments: true,
+          teachingAssignmentRequests: true,
+          assessmentStructures: true,
+          resultSheets: true,
+          annualResultSubjects: true,
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class subject offering not found in branch");
+  }
+
+  if (existing._count.teachingAssignments > 0) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot remove "${existing.subject.name}" from "${existing.schoolClass.name}" while a Subject Teacher is assigned. Remove the teacher's subject assignment first.`,
+    );
+  }
+
+  if (
+    existing._count.resultSheets > 0 ||
+    existing._count.annualResultSubjects > 0 ||
+    existing._count.assessmentStructures > 0 ||
+    existing._count.teachingAssignmentRequests > 0
+  ) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot remove "${existing.subject.name}" from "${existing.schoolClass.name}" because assessments, result sheets, or teaching requests already reference it.`,
+    );
+  }
+
+  await prisma.classSubject.delete({
+    where: { id: existing.id },
+  });
+
+  return {
+    removed: true,
+    id: existing.id,
+    subjectName: existing.subject.name,
+    className: existing.schoolClass.name,
+  };
 }
 
 export async function assignClassSubject(actor: AuthAccountDto, input: AssignClassSubjectDto) {

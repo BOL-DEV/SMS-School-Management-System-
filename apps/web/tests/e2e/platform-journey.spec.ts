@@ -257,15 +257,30 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
   await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
 
-  // Create Subject directly under SS 1 from the Classes Tab (separate Subjects tab removed)
-  await expect(page.getByRole("button", { name: /^Subjects \(/i })).toHaveCount(0);
+  // Verify header Add Subject does not pre-select JSS 1 and clicking outside closes modal
   await page.getByRole("button", { name: /^Classes \(/i }).click();
+  await page.getByRole("button", { name: "Add Subject", exact: true }).click();
+  await expect(
+    page.locator("form label", { hasText: "JSS 1" }).locator('input[type="checkbox"]'),
+  ).not.toBeChecked();
+  await page.locator('[role="dialog"]').click({ position: { x: 8, y: 8 } });
+  await expect(page.getByRole("heading", { name: "Add Subject to Class" })).toHaveCount(0);
+
+  // Create Subject directly under SS 1 from the Classes Tab, plus add & remove Physics inline
+  await expect(page.getByRole("button", { name: /^Subjects \(/i })).toHaveCount(0);
   const ss1Row = page.locator("tr").filter({ has: page.locator("td:first-child", { hasText: /^SS 1$/ }) });
   await ss1Row.getByRole("button", { name: /\+ Add Subject/i }).click();
   await expect(page.getByPlaceholder("e.g. BIO")).toHaveCount(0);
   await page.getByPlaceholder("e.g. Further Mathematics").fill("Biology");
   await page.locator("form").getByRole("button", { name: "Add Subject" }).click();
   await expect(ss1Row.getByText(/Biology/i).first()).toBeVisible();
+
+  await ss1Row.getByRole("button", { name: /\+ Add Subject/i }).click();
+  await page.getByPlaceholder("e.g. Further Mathematics").fill("Physics");
+  await page.locator("form").getByRole("button", { name: "Add Subject" }).click();
+  await expect(ss1Row.getByText(/Physics/i).first()).toBeVisible();
+  await ss1Row.getByRole("button", { name: "Remove Physics from SS 1" }).click();
+  await expect(ss1Row.getByText(/Physics/i)).toHaveCount(0);
 
   // Create Teacher via Branch Detail UI (no Teaching Responsibility selector) -> Assign Class & Assign Subject
   await page.getByRole("button", { name: /^Teachers \(/i }).click();
@@ -317,6 +332,18 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByPlaceholder("Last Name").fill("Eze");
   await page.locator("form").getByRole("button", { name: "Register Student" }).click();
   await expect(page.getByText(/Eze Ngozi/i).first()).toBeVisible();
+
+  // Edit Academic Session & Term dates (elongate/shorten period)
+  await page.getByRole("button", { name: "Academic Sessions & Terms" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await page.locator('form input[type="date"]').nth(1).fill("2027-08-15");
+  await page.getByRole("button", { name: "Save Session" }).click();
+  await expect(page.getByText(/2027-08-15/).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).nth(1).click();
+  await page.locator('form input[type="date"]').nth(1).fill("2026-12-22");
+  await page.getByRole("button", { name: "Save Term" }).click();
+  await expect(page.getByText(/2026-12-22/).first()).toBeVisible();
 
   await expect(page.getByRole("button", { name: "Result Management Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Result Management Overview" }).click();

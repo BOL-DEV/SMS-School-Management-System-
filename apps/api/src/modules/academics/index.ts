@@ -9,6 +9,8 @@ import {
   createSchoolClassSchema,
   createSubjectSchema,
   PERMISSIONS,
+  updateAcademicSessionSchema,
+  updateAcademicTermSchema,
 } from "@bolxolve/contracts";
 import {
   authenticateSession,
@@ -27,12 +29,15 @@ import {
   createSessionTerm,
   createSubject,
   createSubjectUnderClasses,
+  deleteClassSubjectOffering,
   listClasses,
   listClassSubjects,
   listSessions,
   listSessionTerms,
   listSubjects,
   setTermStatus,
+  updateSession,
+  updateSessionTerm,
 } from "./academics.service.js";
 
 const router = Router();
@@ -72,6 +77,27 @@ router.post(
     next(error);
   }
 });
+
+router.patch(
+  "/sessions/:sessionId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateAcademicSessionSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const session = await updateSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        input,
+        branchId,
+      );
+      res.status(200).json({ session });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/sessions/:sessionId/activate",
@@ -173,6 +199,27 @@ router.post(
   },
 );
 
+router.patch(
+  "/terms/:termId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateAcademicTermSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const term = await updateSessionTerm(
+        authReq.auth!.account,
+        String(req.params.termId),
+        input,
+        branchId,
+      );
+      res.status(200).json({ term });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/terms/:termId/complete",
   requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
@@ -184,6 +231,27 @@ router.post(
         authReq.auth!.account,
         String(req.params.termId),
         "COMPLETED",
+        branchId,
+      );
+      res.status(200).json({ term });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.patch(
+  "/terms/:termId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateAcademicTermSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const term = await updateSessionTerm(
+        authReq.auth!.account,
+        String(req.params.termId),
+        input,
         branchId,
       );
       res.status(200).json({ term });
@@ -319,6 +387,29 @@ router.post(
       const input = assignClassSubjectSchema.parse(req.body);
       const classSubject = await assignClassSubject(authReq.auth!.account, input);
       res.status(201).json({ classSubject });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/class-subjects/:classSubjectId",
+  requirePermission(
+    PERMISSIONS.SUBJECTS_MANAGE,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteClassSubjectOffering(
+        authReq.auth!.account,
+        String(req.params.classSubjectId),
+        branchId,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

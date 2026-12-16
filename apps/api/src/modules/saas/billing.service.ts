@@ -1017,47 +1017,78 @@ export async function listPlatformOrganizationsBilling(actor: AuthAccountDto) {
   assertPlatformActor(actor);
   const prisma = getPrismaClient();
 
-  const orgs = await prisma.schoolOrganization.findMany({
-    include: {
-      branches: { select: { id: true, name: true } },
-      pricingAgreements: {
-        where: { status: "ACTIVE" },
-        take: 1,
+  const [orgs, ledgerGroups] = await Promise.all([
+    prisma.schoolOrganization.findMany({
+      include: {
+        _count: {
+          select: {
+            branches: true,
+            billingPeriods: true,
+          },
+        },
+        pricingAgreements: {
+          where: { status: "ACTIVE" },
+          select: { id: true },
+          take: 1,
+        },
       },
-      billingPeriods: {
-        orderBy: [{ termSequence: "desc" }, { createdAt: "desc" }],
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.billingLedgerEntry.groupBy({
+      by: ["organizationId", "entryType"],
+      _sum: { amountMinor: true },
+    }),
+  ]);
 
-  const rows = [];
-  for (const org of orgs) {
-    let totalChargesMinor = 0n;
-    let totalCreditsMinor = 0n;
-    let totalPaymentsMinor = 0n;
-    for (const p of org.billingPeriods) {
-      const s = await prisma.$transaction((tx) => computePeriodLedgerSummaryTx(tx, p.id));
-      totalChargesMinor += s.chargesTotalMinor;
-      totalCreditsMinor += s.creditsTotalMinor;
-      totalPaymentsMinor += s.paymentsTotalMinor;
+  const totalsByOrg = new Map<
+    string,
+    { chargesTotalMinor: bigint; creditsTotalMinor: bigint; paymentsTotalMinor: bigint }
+  >();
+
+  for (const grp of ledgerGroups) {
+    const sum = grp._sum.amountMinor ?? 0n;
+    const acc = totalsByOrg.get(grp.organizationId) ?? {
+      chargesTotalMinor: 0n,
+      creditsTotalMinor: 0n,
+      paymentsTotalMinor: 0n,
+    };
+    if (
+      grp.entryType === "ENROLLMENT_CHARGE" ||
+      grp.entryType === "ADDITIONAL_ENROLLMENT_CHARGE"
+    ) {
+      acc.chargesTotalMinor += sum;
+    } else if (grp.entryType === "BILLING_CREDIT" || grp.entryType === "CREDIT_APPLIED") {
+      acc.creditsTotalMinor += sum;
+    } else if (grp.entryType === "PAYMENT_RECEIVED") {
+      acc.paymentsTotalMinor += sum;
+    } else if (grp.entryType === "PAYMENT_REVERSAL" || grp.entryType === "REFUND") {
+      acc.paymentsTotalMinor -= sum;
     }
-    const net = totalChargesMinor - totalCreditsMinor - totalPaymentsMinor;
-    rows.push({
+    totalsByOrg.set(grp.organizationId, acc);
+  }
+
+  const rows = orgs.map((org) => {
+    const sums = totalsByOrg.get(org.id) ?? {
+      chargesTotalMinor: 0n,
+      creditsTotalMinor: 0n,
+      paymentsTotalMinor: 0n,
+    };
+    const net = sums.chargesTotalMinor - sums.creditsTotalMinor - sums.paymentsTotalMinor;
+    return {
       organizationId: org.id,
       name: org.name,
       slug: org.slug,
       status: org.status,
-      branchCount: org.branches.length,
-      periodCount: org.billingPeriods.length,
+      branchCount: org._count.branches,
+      periodCount: org._count.billingPeriods,
       hasPrivateAgreement: org.pricingAgreements.length > 0,
-      totalChargesMinor: toMinorNumber(totalChargesMinor),
-      totalCreditsMinor: toMinorNumber(totalCreditsMinor),
-      totalPaymentsMinor: toMinorNumber(totalPaymentsMinor),
+      totalChargesMinor: toMinorNumber(sums.chargesTotalMinor),
+      totalCreditsMinor: toMinorNumber(sums.creditsTotalMinor),
+      totalPaymentsMinor: toMinorNumber(sums.paymentsTotalMinor),
       outstandingBalanceMinor: toMinorNumber(net > 0n ? net : 0n),
       availableCreditMinor: toMinorNumber(net < 0n ? -net : 0n),
-    });
-  }
+    };
+  });
 
   return { organizations: rows };
 }
