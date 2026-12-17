@@ -251,7 +251,6 @@ export default function PlatformOrganizationWorkspacePage() {
   // Domains modal & DNS instructions
   const [addDomainOpen, setAddDomainOpen] = useState(false);
   const [newHostname, setNewHostname] = useState("");
-  const [newDomainBranchId, setNewDomainBranchId] = useState("");
   const [newDomainPrimary, setNewDomainPrimary] = useState(false);
   const [dnsInstructions, setDnsInstructions] = useState<{
     hostname: string;
@@ -640,7 +639,6 @@ export default function PlatformOrganizationWorkspacePage() {
         method: "POST",
         body: JSON.stringify({
           hostname: newHostname.trim().toLowerCase(),
-          branchId: newDomainBranchId || null,
           isPrimary: newDomainPrimary,
         }),
       });
@@ -648,7 +646,6 @@ export default function PlatformOrganizationWorkspacePage() {
       setNotice(`Registered custom domain ${res.domain.hostname} (pending verification).`);
       setAddDomainOpen(false);
       setNewHostname("");
-      setNewDomainBranchId("");
       setNewDomainPrimary(false);
       await loadOrganizationDetail();
     } catch (err) {
@@ -1659,7 +1656,7 @@ export default function PlatformOrganizationWorkspacePage() {
 
               <SectionCard
                 title={`Custom School Domains (${domains.length})`}
-                description="School-owned custom domains and branch portal hosts with explicit DNS verification and SSL tracking."
+                description="Organization-wide custom school domains with explicit DNS verification and SSL tracking. User branch access is resolved automatically upon login."
                 noPadding
                 actions={
                   allowCustomDomains ? (
@@ -1687,7 +1684,6 @@ export default function PlatformOrganizationWorkspacePage() {
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
                       <tr>
                         <th className="px-5 py-3">Hostname</th>
-                        <th className="px-4 py-3 hidden sm:table-cell">Target Scope</th>
                         <th className="px-4 py-3">Verification / Status</th>
                         <th className="px-4 py-3 hidden md:table-cell">SSL Status</th>
                         <th className="px-5 py-3 text-right">Actions</th>
@@ -1708,9 +1704,6 @@ export default function PlatformOrganizationWorkspacePage() {
                                 ? `Verified ${dom.verifiedAt.slice(0, 10)}`
                                 : "Awaiting DNS TXT verification"}
                             </p>
-                          </td>
-                          <td className="px-4 py-3.5 text-[var(--text-muted)] hidden sm:table-cell">
-                            {dom.branch ? `${dom.branch.name} (${dom.branch.code})` : "Organization-wide"}
                           </td>
                           <td className="px-4 py-3.5">
                             <StatusBadge status={dom.status} dot>
@@ -2079,21 +2072,6 @@ export default function PlatformOrganizationWorkspacePage() {
               placeholder="portal.greenfieldschools.edu.ng"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
             />
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Branch Mapping (Optional)</label>
-            <select
-              value={newDomainBranchId}
-              onChange={(e) => setNewDomainBranchId(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            >
-              <option value="">Organization-wide portal</option>
-              {org?.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
           </div>
           <label className="flex items-center gap-2 text-xs">
             <input

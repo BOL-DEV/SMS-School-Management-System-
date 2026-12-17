@@ -35,13 +35,13 @@ export async function resolveTenantContextByHost(
   if (customDomain) {
     return {
       hostname,
-      mode: customDomain.branchId ? "BRANCH" : "ORGANIZATION",
+      mode: "ORGANIZATION",
       organizationId: customDomain.organization.id,
       organizationSlug: customDomain.organization.slug,
       organizationName: customDomain.organization.name,
-      branchId: customDomain.branch?.id ?? null,
-      branchSlug: customDomain.branch?.slug ?? null,
-      branchName: customDomain.branch?.name ?? null,
+      branchId: null,
+      branchSlug: null,
+      branchName: null,
     };
   }
 

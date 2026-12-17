@@ -17,7 +17,6 @@ export type UpdatePlatformConfigDto = z.infer<typeof updatePlatformConfigSchema>
 const domainHostnameRegex = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 export const createOrganizationDomainSchema = z.object({
-  branchId: z.string().uuid().nullable().optional(),
   hostname: z
     .string()
     .trim()

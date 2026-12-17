@@ -228,6 +228,9 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await page.getByRole("button", { name: /^Domains \(/i }).click();
   await expect(page.getByText(`${orgSlug}.bolxolve.com`).first()).toBeVisible();
+  await page.getByRole("button", { name: "Register Custom Domain" }).click();
+  await expect(page.getByText(/Branch Mapping/i)).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("button", { name: /^Organization Activity \(/i }).click();
   await expect(page.getByText(/First Term/i).first()).toBeVisible();

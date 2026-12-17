@@ -717,16 +717,6 @@ export async function createOrganizationDomain(
     );
   }
 
-  if (input.branchId) {
-    const branch = await prisma.branch.findFirst({
-      where: { id: input.branchId, organizationId: orgId },
-      select: { id: true },
-    });
-    if (!branch) {
-      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target branch not found in organization");
-    }
-  }
-
   const existing = await prisma.organizationDomain.findUnique({
     where: { hostname: input.hostname },
     select: { id: true },
@@ -741,7 +731,7 @@ export async function createOrganizationDomain(
   const created = await prisma.organizationDomain.create({
     data: {
       organizationId: orgId,
-      branchId: input.branchId ?? null,
+      branchId: null,
       hostname: input.hostname,
       domainType: "CUSTOM_DOMAIN",
       status: "PENDING_VERIFICATION",
@@ -760,7 +750,7 @@ export async function createOrganizationDomain(
     actorAccountId: actor.id,
     actorUsername: actor.username,
     organizationId: orgId,
-    branchId: input.branchId ?? null,
+    branchId: null,
     actionType: "DOMAIN_REGISTERED",
     severity: "INFO",
     targetType: "ORGANIZATION_DOMAIN",
