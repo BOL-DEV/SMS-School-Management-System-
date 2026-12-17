@@ -532,7 +532,10 @@ export async function getOrganizationBranchControlDetail(
     prisma.academicSession.findMany({
       where: { branchId: branch.id },
       orderBy: { startDate: "desc" },
-      include: { terms: { orderBy: { sequenceNumber: "asc" } } },
+      include: {
+        terms: { orderBy: { sequenceNumber: "asc" } },
+        createdBy: { select: { username: true, fullName: true } },
+      },
     }),
     prisma.schoolClass.findMany({
       where: { branchId: branch.id },
@@ -703,6 +706,12 @@ export async function getOrganizationBranchControlDetail(
     sheetCount: r._count._all,
   }));
 
+  const loggedBranchSessionCreateIds = new Set(
+    branchAuditEvents
+      .filter((ev) => ev.actionType === "ACADEMIC_SESSION_CREATED" && ev.targetId)
+      .map((ev) => ev.targetId!),
+  );
+
   const branchActivity = [
     ...branchAuditEvents.map((ev) => ({
       id: ev.id,
@@ -722,6 +731,17 @@ export async function getOrganizationBranchControlDetail(
       actorUsername: rev.actor.username,
       occurredAt: rev.createdAt,
     })),
+    ...academicSessions
+      .filter((ses) => !loggedBranchSessionCreateIds.has(ses.id))
+      .map((ses) => ({
+        id: `ses-${ses.id}`,
+        source: "PLATFORM_AUDIT" as const,
+        action: "ACADEMIC_SESSION_CREATED",
+        summary: `Created session ${ses.name} (${ses.status})`,
+        actorName: ses.createdBy.fullName,
+        actorUsername: ses.createdBy.username,
+        occurredAt: ses.createdAt,
+      })),
   ]
     .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
     .slice(0, 40);
