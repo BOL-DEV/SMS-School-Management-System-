@@ -823,7 +823,7 @@ export default function PlatformOrganizationWorkspacePage() {
             { id: "billing", label: `Billing (${billing?.periods.length ?? 0})` },
             { id: "domains", label: `Domains (${domains.length})` },
             { id: "settings", label: "Settings" },
-            { id: "activity", label: `Branch Activity (${branchActivities.length})` },
+            { id: "activity", label: `Organization Activity (${branchActivities.length})` },
           ] as const
         ).map((tab) => (
           <button
@@ -890,8 +890,8 @@ export default function PlatformOrganizationWorkspacePage() {
                 </SectionCard>
 
                 <SectionCard
-                  title="Recent Branch Activity"
-                  description="Latest actions recorded across this organization's branches."
+                  title="Recent Organization Activity"
+                  description="Latest organization-wide and branch actions recorded for this tenant."
                   className="lg:col-span-6"
                   noPadding
                   actions={
@@ -907,7 +907,7 @@ export default function PlatformOrganizationWorkspacePage() {
                 >
                   {branchActivities.length === 0 ? (
                     <div className="p-5 text-xs text-[var(--text-muted)]">
-                      No branch activity recorded yet.
+                      No organization activity recorded yet.
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border-subtle)]">
@@ -1798,11 +1798,11 @@ export default function PlatformOrganizationWorkspacePage() {
             </SectionCard>
           )}
 
-          {/* 7. BRANCH ACTIVITY */}
+          {/* 7. ORGANIZATION ACTIVITY */}
           {activeTab === "activity" && (
             <SectionCard
-              title={`Branch Activity (${filteredActivities.length})`}
-              description="Live operational events across this organization's branches: branch setup, teacher & student provisioning, academic sessions, and result workflows."
+              title={`Organization Activity (${filteredActivities.length})`}
+              description="Live operational events across this organization: organization setup, branch changes, teacher & student provisioning, academic sessions, and result workflows."
               noPadding
               actions={
                 <div className="flex flex-wrap items-center gap-2">
@@ -1834,8 +1834,8 @@ export default function PlatformOrganizationWorkspacePage() {
               {filteredActivities.length === 0 ? (
                 <EmptyState
                   icon={<Activity className="w-5 h-5" />}
-                  title="No matching branch activity"
-                  description="Branch creation, status changes, academic sessions, and result publications appear here."
+                  title="No matching organization activity"
+                  description="Organization updates, branch creation, status changes, academic sessions, and result publications appear here."
                 />
               ) : (
                 <>

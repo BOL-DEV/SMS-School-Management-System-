@@ -305,7 +305,7 @@ export default function PlatformOrganizationsPage() {
 
       <SectionCard
         title={`Organization Directory (${filteredOrgs.length})`}
-        description="Search, filter, sort, and open any organization workspace to inspect branches, billing, domains, and branch activity."
+        description="Search, filter, sort, and open any organization workspace to inspect branches, billing, domains, and organization activity."
         noPadding
         actions={
           <div className="flex flex-wrap items-center gap-2">
