@@ -14,7 +14,42 @@ import {
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
+import { recordPlatformAudit, type AuditSeverity } from "../platform/audit.service.js";
 import { syncActiveEnrollmentsForTermTx } from "../saas/billing.service.js";
+
+async function recordAcademicAudit(
+  actor: AuthAccountDto,
+  branchId: string,
+  params: {
+    actionType: string;
+    severity?: AuditSeverity;
+    targetType: string;
+    targetId?: string | null;
+    summary: string;
+    metadata?: Record<string, unknown>;
+  },
+) {
+  let organizationId = actor.organizationId ?? null;
+  if (!organizationId) {
+    const branch = await getPrismaClient().branch.findUnique({
+      where: { id: branchId },
+      select: { organizationId: true },
+    });
+    organizationId = branch?.organizationId ?? null;
+  }
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId,
+    branchId,
+    actionType: params.actionType,
+    severity: params.severity ?? "INFO",
+    targetType: params.targetType,
+    targetId: params.targetId ?? null,
+    summary: params.summary,
+    metadata: params.metadata ?? null,
+  });
+}
 
 export function parseIsoDateUtc(dateStr: string): Date {
   return new Date(`${dateStr}T00:00:00.000Z`);
@@ -86,7 +121,7 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
     }
   }
 
-  return prisma.academicSession.create({
+  const created = await prisma.academicSession.create({
     data: {
       branchId,
       name: input.name,
@@ -97,6 +132,15 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
       createdByAccountId: actor.id,
     },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_SESSION_CREATED",
+    targetType: "AcademicSession",
+    targetId: created.id,
+    summary: `Created academic session "${created.name}" (${created.status})`,
+  });
+
+  return created;
 }
 
 export async function updateSession(
@@ -139,7 +183,7 @@ export async function updateSession(
     }
   }
 
-  return prisma.academicSession.update({
+  const updated = await prisma.academicSession.update({
     where: { id: existing.id },
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -147,6 +191,15 @@ export async function updateSession(
       ...(input.endDate !== undefined ? { endDate: nextEnd } : {}),
     },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_SESSION_UPDATED",
+    targetType: "AcademicSession",
+    targetId: updated.id,
+    summary: `Updated academic session "${updated.name}" (${updated.startDate.toISOString().slice(0, 10)} → ${updated.endDate.toISOString().slice(0, 10)})`,
+  });
+
+  return updated;
 }
 
 export async function activateSession(
@@ -158,7 +211,7 @@ export async function activateSession(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const activated = await prisma.$transaction(async (tx) => {
     const target = await tx.academicSession.findFirst({
       where: { id: sessionId, branchId },
     });
@@ -193,6 +246,15 @@ export async function activateSession(
       data: { status: "ACTIVE" },
     });
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_SESSION_ACTIVATED",
+    targetType: "AcademicSession",
+    targetId: activated.id,
+    summary: `Activated academic session "${activated.name}"`,
+  });
+
+  return activated;
 }
 
 export async function completeSession(
@@ -210,10 +272,19 @@ export async function completeSession(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
   }
 
-  return prisma.academicSession.update({
+  const completed = await prisma.academicSession.update({
     where: { id: existing.id },
     data: { status: "COMPLETED" },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_SESSION_COMPLETED",
+    targetType: "AcademicSession",
+    targetId: completed.id,
+    summary: `Marked academic session "${completed.name}" as COMPLETED`,
+  });
+
+  return completed;
 }
 
 export async function deleteSession(
@@ -313,6 +384,15 @@ export async function deleteSession(
     });
   });
 
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_SESSION_DELETED",
+    severity: "WARNING",
+    targetType: "AcademicSession",
+    targetId: existing.id,
+    summary: `Deleted academic session "${existing.name}" (${existing.terms.length} term(s))`,
+    metadata: { previousStatus: existing.status, deletedTermsCount: existing.terms.length },
+  });
+
   return {
     removed: true,
     id: existing.id,
@@ -375,7 +455,7 @@ export async function createSessionTerm(
     throw new ApiHttpError(409, ERROR_CODES.CONFLICT, reason);
   }
 
-  return prisma.academicTerm.create({
+  const createdTerm = await prisma.academicTerm.create({
     data: {
       branchId,
       academicSessionId: session.id,
@@ -387,6 +467,15 @@ export async function createSessionTerm(
       status: "DRAFT",
     },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_TERM_CREATED",
+    targetType: "AcademicTerm",
+    targetId: createdTerm.id,
+    summary: `Created term "${createdTerm.name}" (#${createdTerm.sequenceNumber})`,
+  });
+
+  return createdTerm;
 }
 
 export async function updateSessionTerm(
@@ -438,7 +527,7 @@ export async function updateSessionTerm(
     }
   }
 
-  return prisma.academicTerm.update({
+  const updatedTerm = await prisma.academicTerm.update({
     where: { id: existing.id },
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -448,6 +537,15 @@ export async function updateSessionTerm(
       ...(input.isPromotionTerm !== undefined ? { isPromotionTerm: input.isPromotionTerm } : {}),
     },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "ACADEMIC_TERM_UPDATED",
+    targetType: "AcademicTerm",
+    targetId: updatedTerm.id,
+    summary: `Updated term "${updatedTerm.name}" (${updatedTerm.startDate.toISOString().slice(0, 10)} → ${updatedTerm.endDate.toISOString().slice(0, 10)})`,
+  });
+
+  return updatedTerm;
 }
 
 export async function setTermStatus(
@@ -466,7 +564,7 @@ export async function setTermStatus(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     if (status === "ACTIVE") {
       await tx.academicTerm.updateMany({
         where: {
@@ -479,17 +577,26 @@ export async function setTermStatus(
       });
     }
 
-    const updated = await tx.academicTerm.update({
+    const row = await tx.academicTerm.update({
       where: { id: existing.id },
       data: { status },
     });
 
     if (status === "ACTIVE") {
-      await syncActiveEnrollmentsForTermTx(tx, updated.id, actor.id);
+      await syncActiveEnrollmentsForTermTx(tx, row.id, actor.id);
     }
 
-    return updated;
+    return row;
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: status === "ACTIVE" ? "ACADEMIC_TERM_ACTIVATED" : "ACADEMIC_TERM_COMPLETED",
+    targetType: "AcademicTerm",
+    targetId: updated.id,
+    summary: `${status === "ACTIVE" ? "Activated" : "Completed"} academic term "${updated.name}"`,
+  });
+
+  return updated;
 }
 
 export async function listClasses(actor: AuthAccountDto, requestedBranchId?: string) {
@@ -509,7 +616,7 @@ export async function createClass(actor: AuthAccountDto, input: CreateSchoolClas
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
 
-  return prisma.schoolClass.create({
+  const createdClass = await prisma.schoolClass.create({
     data: {
       branchId,
       name: input.name,
@@ -518,6 +625,15 @@ export async function createClass(actor: AuthAccountDto, input: CreateSchoolClas
     },
     include: { arms: true },
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SCHOOL_CLASS_CREATED",
+    targetType: "SchoolClass",
+    targetId: createdClass.id,
+    summary: `Created class "${createdClass.name}"`,
+  });
+
+  return createdClass;
 }
 
 export async function createClassArm(
@@ -640,7 +756,7 @@ export async function createSubjectUnderClasses(
     );
   }
 
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     let subject = await tx.subject.findFirst({
       where: {
         branchId,
@@ -705,6 +821,15 @@ export async function createSubjectUnderClasses(
 
     return { subject, createdOfferings, skippedCount };
   });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "CLASS_SUBJECT_ADDED",
+    targetType: "Subject",
+    targetId: outcome.subject.id,
+    summary: `Added subject "${outcome.subject.name}" to ${outcome.createdOfferings.length} class(es) in ${session.name}`,
+  });
+
+  return outcome;
 }
 
 export async function listClassSubjects(
@@ -781,6 +906,14 @@ export async function deleteClassSubjectOffering(
 
   await prisma.classSubject.delete({
     where: { id: existing.id },
+  });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "CLASS_SUBJECT_REMOVED",
+    severity: "WARNING",
+    targetType: "ClassSubject",
+    targetId: existing.id,
+    summary: `Removed subject "${existing.subject.name}" from "${existing.schoolClass.name}"`,
   });
 
   return {

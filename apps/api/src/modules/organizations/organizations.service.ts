@@ -762,7 +762,12 @@ export async function getOrganizationBranchActivity(
 
   const [auditLogs, resultEvents, sessions, reportBatches] = await Promise.all([
     prisma.platformAuditLog.findMany({
-      where: { organizationId: orgId, branchId: { in: targetBranchIds } },
+      where: filters?.branchId
+        ? { organizationId: orgId, branchId: { in: targetBranchIds } }
+        : {
+            organizationId: orgId,
+            OR: [{ branchId: { in: targetBranchIds } }, { branchId: null }],
+          },
       orderBy: { createdAt: "desc" },
       take: 100,
       include: {
@@ -818,11 +823,17 @@ export async function getOrganizationBranchActivity(
     }),
   ]);
 
+  const loggedSessionCreateIds = new Set(
+    auditLogs
+      .filter((a) => a.actionType === "ACADEMIC_SESSION_CREATED" && a.targetId)
+      .map((a) => a.targetId!),
+  );
+
   const combined = [
     ...auditLogs.map((a) => ({
       id: a.id,
       branchId: a.branch?.id ?? null,
-      branchName: a.branch?.name ?? "Branch",
+      branchName: a.branch?.name ?? (a.branchId ? "Branch" : "Organization"),
       branchSlug: a.branch?.slug ?? null,
       action: a.actionType,
       context: a.summary,
@@ -841,17 +852,19 @@ export async function getOrganizationBranchActivity(
       actorUsername: r.actor.username,
       occurredAt: r.createdAt,
     })),
-    ...sessions.map((s) => ({
-      id: `ses-${s.id}`,
-      branchId: s.branch.id,
-      branchName: s.branch.name,
-      branchSlug: s.branch.slug,
-      action: "ACADEMIC_SESSION_CREATED",
-      context: `Created session ${s.name} (${s.status})`,
-      actorName: s.createdBy.fullName,
-      actorUsername: s.createdBy.username,
-      occurredAt: s.createdAt,
-    })),
+    ...sessions
+      .filter((s) => !loggedSessionCreateIds.has(s.id))
+      .map((s) => ({
+        id: `ses-${s.id}`,
+        branchId: s.branch.id,
+        branchName: s.branch.name,
+        branchSlug: s.branch.slug,
+        action: "ACADEMIC_SESSION_CREATED",
+        context: `Created session ${s.name} (${s.status})`,
+        actorName: s.createdBy.fullName,
+        actorUsername: s.createdBy.username,
+        occurredAt: s.createdAt,
+      })),
     ...reportBatches.map((rb) => ({
       id: `rep-${rb.id}`,
       branchId: rb.branch.id,

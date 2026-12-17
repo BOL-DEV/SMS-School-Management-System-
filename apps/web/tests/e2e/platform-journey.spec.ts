@@ -356,6 +356,19 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Delete Session" }).click();
   await expect(page.getByText("2028/2029 E2E")).toHaveCount(0);
 
+  // Deleted academic session is logged in Branch Activity AND Organization Activity
+  await page.getByRole("button", { name: "Branch Activity" }).click();
+  await expect(page.getByText(/ACADEMIC_SESSION_DELETED/).first()).toBeVisible();
+  await expect(page.getByText(/2028\/2029 E2E/).first()).toBeVisible();
+
+  await page.getByRole("button", { name: new RegExp(`Back to ${orgName}`) }).click();
+  await page.getByRole("button", { name: /^Organization Activity \(/i }).click();
+  await expect(page.getByText(/ACADEMIC_SESSION_DELETED/).first()).toBeVisible();
+  await expect(page.getByText(/2028\/2029 E2E/).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^Branches \(/i }).click();
+  await page.getByRole("button", { name: "View Branch" }).first().click();
+
   // Confirm Student Portal Access Controls checkboxes are removed from Branch Settings
   await page.getByRole("button", { name: "Branch Settings" }).click();
   await expect(page.getByText("Student Portal Access Controls")).toHaveCount(0);
