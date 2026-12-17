@@ -216,6 +216,110 @@ export async function completeSession(
   });
 }
 
+export async function deleteSession(
+  actor: AuthAccountDto,
+  sessionId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.academicSession.findFirst({
+    where: { id: sessionId, branchId },
+    include: {
+      _count: {
+        select: {
+          studentEnrollments: true,
+          classSubjects: true,
+          classTeacherAssignments: true,
+          cumulativeResultSnapshots: true,
+          annualResults: true,
+          reportCardGenerationBatches: true,
+          generatedReportCards: true,
+        },
+      },
+      terms: {
+        select: {
+          id: true,
+          name: true,
+          _count: {
+            select: {
+              promotionRecords: true,
+              assessmentStructures: true,
+              resultSheets: true,
+              reportCardComments: true,
+              reportCardGenerationBatches: true,
+              generatedReportCards: true,
+              termEnrollmentCharges: true,
+              billingLedgerEntries: true,
+              billingCredits: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  if (existing.status === "ACTIVE") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot delete active session "${existing.name}". Mark it completed first if it has no academic or billing records.`,
+    );
+  }
+
+  const hasSessionDeps =
+    existing._count.studentEnrollments > 0 ||
+    existing._count.classSubjects > 0 ||
+    existing._count.classTeacherAssignments > 0 ||
+    existing._count.cumulativeResultSnapshots > 0 ||
+    existing._count.annualResults > 0 ||
+    existing._count.reportCardGenerationBatches > 0 ||
+    existing._count.generatedReportCards > 0;
+
+  const hasTermDeps = existing.terms.some(
+    (t) =>
+      t._count.promotionRecords > 0 ||
+      t._count.assessmentStructures > 0 ||
+      t._count.resultSheets > 0 ||
+      t._count.reportCardComments > 0 ||
+      t._count.reportCardGenerationBatches > 0 ||
+      t._count.generatedReportCards > 0 ||
+      t._count.termEnrollmentCharges > 0 ||
+      t._count.billingLedgerEntries > 0 ||
+      t._count.billingCredits > 0,
+  );
+
+  if (hasSessionDeps || hasTermDeps) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot delete academic session "${existing.name}" because student enrollments, subjects, teacher assignments, results, reports, or billing records already reference it.`,
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (existing.terms.length > 0) {
+      await tx.academicTerm.deleteMany({
+        where: { academicSessionId: existing.id, branchId },
+      });
+    }
+    await tx.academicSession.delete({
+      where: { id: existing.id },
+    });
+  });
+
+  return {
+    removed: true,
+    id: existing.id,
+    name: existing.name,
+  };
+}
+
 export async function listSessionTerms(
   actor: AuthAccountDto,
   sessionId: string,

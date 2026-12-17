@@ -345,6 +345,22 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Save Term" }).click();
   await expect(page.getByText(/2026-12-22/).first()).toBeVisible();
 
+  // Create a draft Academic Session and verify deleting it cleanly
+  await page.getByRole("button", { name: "Create Session" }).click();
+  await page.getByPlaceholder("e.g. 2026/2027 Session").fill("2028/2029 E2E");
+  await page.locator('form input[type="date"]').first().fill("2028-09-01");
+  await page.locator('form input[type="date"]').nth(1).fill("2029-07-31");
+  await page.locator("form").getByRole("button", { name: "Create Session" }).click();
+  await expect(page.getByText("2028/2029 E2E").first()).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).first().click();
+  await page.getByRole("button", { name: "Delete Session" }).click();
+  await expect(page.getByText("2028/2029 E2E")).toHaveCount(0);
+
+  // Confirm Student Portal Access Controls checkboxes are removed from Branch Settings
+  await page.getByRole("button", { name: "Branch Settings" }).click();
+  await expect(page.getByText("Student Portal Access Controls")).toHaveCount(0);
+  await page.getByRole("button", { name: "Branch Overview" }).click();
+
   await expect(page.getByRole("button", { name: "Result Management Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Result Management Overview" }).click();
   await expect(

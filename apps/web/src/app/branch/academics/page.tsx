@@ -82,6 +82,12 @@ export default function BranchAcademicsPage() {
   const [editTermEnd, setEditTermEnd] = useState("");
   const [editTermPromo, setEditTermPromo] = useState(false);
 
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<{
+    id: string;
+    name: string;
+    termCount: number;
+  } | null>(null);
+
   const [termSessionId, setTermSessionId] = useState("");
   const [termName, setTermName] = useState("");
   const [termSeq, setTermSeq] = useState("1");
@@ -218,6 +224,22 @@ export default function BranchAcademicsPage() {
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update term");
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!deleteSessionTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/sessions/${deleteSessionTarget.id}`, {
+        method: "DELETE",
+      });
+      setNotice(`Deleted academic session ${deleteSessionTarget.name}.`);
+      setDeleteSessionTarget(null);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to delete academic session");
     }
   };
 
@@ -541,12 +563,27 @@ export default function BranchAcademicsPage() {
                                 Complete
                               </SecondaryButton>
                             ) : (
-                              <PrimaryButton
-                                type="button"
-                                onClick={() => void handleActivateSession(s.id)}
-                              >
-                                Activate Session
-                              </PrimaryButton>
+                              <>
+                                <PrimaryButton
+                                  type="button"
+                                  onClick={() => void handleActivateSession(s.id)}
+                                >
+                                  Activate Session
+                                </PrimaryButton>
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteSessionTarget({
+                                      id: s.id,
+                                      name: s.name,
+                                      termCount: s.terms.length,
+                                    })
+                                  }
+                                  className="py-1.5 px-2.5 text-xs text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                                >
+                                  Delete
+                                </SecondaryButton>
+                              </>
                             )}
                           </div>
                         </div>
@@ -934,6 +971,32 @@ export default function BranchAcademicsPage() {
             <PrimaryButton type="submit">Save Changes</PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(deleteSessionTarget)}
+        onClose={() => setDeleteSessionTarget(null)}
+        title="Delete Academic Session"
+        subtitle={deleteSessionTarget?.name}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Remove academic session <strong>{deleteSessionTarget?.name}</strong>
+            {deleteSessionTarget && deleteSessionTarget.termCount > 0
+              ? ` and its ${deleteSessionTarget.termCount} unused term(s)`
+              : ""}
+            ? Sessions referenced by student enrollments, class subjects, teacher assignments,
+            results, report cards, or billing charges cannot be deleted.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setDeleteSessionTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="button" onClick={() => void handleDeleteSession()}>
+              Delete Session
+            </PrimaryButton>
+          </div>
+        </div>
       </ModalDialog>
     </AppShell>
   );

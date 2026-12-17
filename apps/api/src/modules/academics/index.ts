@@ -30,6 +30,7 @@ import {
   createSubject,
   createSubjectUnderClasses,
   deleteClassSubjectOffering,
+  deleteSession,
   listClasses,
   listClassSubjects,
   listSessions,
@@ -99,6 +100,25 @@ router.patch(
   },
 );
 
+router.delete(
+  "/sessions/:sessionId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/sessions/:sessionId/activate",
   requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
@@ -120,6 +140,25 @@ router.post(
   },
 );
 
+router.delete(
+  "/sessions/:sessionId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/sessions/:sessionId/complete",
   requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
@@ -133,6 +172,25 @@ router.post(
         branchId,
       );
       res.status(200).json({ session });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/sessions/:sessionId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteSession(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

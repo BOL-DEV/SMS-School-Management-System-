@@ -126,7 +126,7 @@ export async function createBranchAtomic(actor: AuthAccountDto, input: CreateBra
     const portalSettings = await tx.studentPortalSettings.create({
       data: {
         branchId: branch.id,
-        portalEnabled: false,
+        portalEnabled: true,
         showPublishedResults: true,
         showPublishedReportCards: true,
         showHistoricalRecords: true,

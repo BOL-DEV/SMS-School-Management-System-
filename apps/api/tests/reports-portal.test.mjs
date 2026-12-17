@@ -226,10 +226,15 @@ test(
         newPassword: "StudentAFinal#2026",
       });
 
-      // While StudentPortalSettings.portalEnabled === false, student portal overview must reject (403)
+      // Student Portal defaults to enabled; disabling it rejects overview (403) until re-enabled
+      assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 200);
+      assert.equal(
+        (await head.request("PUT", "/api/v1/portal/settings", { portalEnabled: false })).status,
+        200,
+      );
       assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 403);
 
-      // Enable Student Portal
+      // Re-enable Student Portal
       assert.equal(
         (await head.request("PUT", "/api/v1/portal/settings", { portalEnabled: true })).status,
         200,

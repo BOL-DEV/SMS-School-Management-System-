@@ -171,10 +171,15 @@ export default function PlatformBranchDetailPage() {
   const [editTermStart, setEditTermStart] = useState("");
   const [editTermEnd, setEditTermEnd] = useState("");
   const [editTermPromo, setEditTermPromo] = useState(false);
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<{
+    id: string;
+    name: string;
+    termCount: number;
+  } | null>(null);
 
   const [actionBusy, setActionBusy] = useState(false);
 
-  // Branch Settings + Student Portal Settings
+  // Branch Workflow Settings
   const [resultEntryMode, setResultEntryMode] = useState<"CLASS_TEACHER" | "SUBJECT_TEACHER">(
     "SUBJECT_TEACHER",
   );
@@ -185,10 +190,6 @@ export default function PlatformBranchDetailPage() {
     "AFTER_EACH_TERM_PUBLICATION" | "MANUAL_RELEASE" | "ANNUAL_ONLY"
   >("AFTER_EACH_TERM_PUBLICATION");
   const [annualResultMode, setAnnualResultMode] = useState<"REQUIRED" | "OPTIONAL">("REQUIRED");
-  const [portalEnabled, setPortalEnabled] = useState(false);
-  const [showPublishedResults, setShowPublishedResults] = useState(true);
-  const [showPublishedReportCards, setShowPublishedReportCards] = useState(true);
-  const [showHistoricalRecords, setShowHistoricalRecords] = useState(true);
 
   // Password Reset modal
   const [resetTarget, setResetTarget] = useState<{
@@ -273,12 +274,6 @@ export default function PlatformBranchDetailPage() {
       );
       setAnnualResultMode(res.branch.branchSettings.annualResultMode as "REQUIRED" | "OPTIONAL");
     }
-    if (res.branch.studentPortalSettings) {
-      setPortalEnabled(res.branch.studentPortalSettings.portalEnabled);
-      setShowPublishedResults(res.branch.studentPortalSettings.showPublishedResults);
-      setShowPublishedReportCards(res.branch.studentPortalSettings.showPublishedReportCards);
-      setShowHistoricalRecords(res.branch.studentPortalSettings.showHistoricalRecords);
-    }
   }, [organizationSlug, branchSlug]);
 
   useEffect(() => {
@@ -349,28 +344,16 @@ export default function PlatformBranchDetailPage() {
     setError(null);
     setNotice(null);
     try {
-      await Promise.all([
-        apiFetch(`/api/v1/branches/${detail.branch.id}/settings`, {
-          method: "PUT",
-          body: JSON.stringify({
-            resultEntryMode,
-            approvalMode,
-            cumulativeVisibilityMode,
-            annualResultMode,
-          }),
+      await apiFetch(`/api/v1/branches/${detail.branch.id}/settings`, {
+        method: "PUT",
+        body: JSON.stringify({
+          resultEntryMode,
+          approvalMode,
+          cumulativeVisibilityMode,
+          annualResultMode,
         }),
-        apiFetch("/api/v1/portal/settings", {
-          method: "PUT",
-          body: JSON.stringify({
-            branchId: detail.branch.id,
-            portalEnabled,
-            showPublishedResults,
-            showPublishedReportCards,
-            showHistoricalRecords,
-          }),
-        }),
-      ]);
-      setNotice("Branch academic workflow settings and student portal controls saved.");
+      });
+      setNotice("Branch academic workflow settings saved.");
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update branch settings");
@@ -987,6 +970,26 @@ export default function PlatformBranchDetailPage() {
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update term");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!detail || !deleteSessionTarget) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${encodeURIComponent(deleteSessionTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      setNotice(`Deleted academic session ${deleteSessionTarget.name}.`);
+      setDeleteSessionTarget(null);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to delete academic session");
     } finally {
       setActionBusy(false);
     }
@@ -1865,13 +1868,28 @@ export default function PlatformBranchDetailPage() {
                               Complete
                             </SecondaryButton>
                           ) : (
-                            <SecondaryButton
-                              type="button"
-                              onClick={() => void handleActivateSession(ses.id, ses.name)}
-                              className="py-1 px-2 text-[11px]"
-                            >
-                              Activate Session
-                            </SecondaryButton>
+                            <>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => void handleActivateSession(ses.id, ses.name)}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                Activate Session
+                              </SecondaryButton>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  setDeleteSessionTarget({
+                                    id: ses.id,
+                                    name: ses.name,
+                                    termCount: ses.terms.length,
+                                  })
+                                }
+                                className="py-1 px-2 text-[11px] text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                              >
+                                Delete
+                              </SecondaryButton>
+                            </>
                           )}
                           <SecondaryButton
                             type="button"
@@ -1979,8 +1997,8 @@ export default function PlatformBranchDetailPage() {
           {/* 9. BRANCH SETTINGS */}
           {activeSection === "settings" && (
             <SectionCard
-              title="Branch Workflow & Student Portal Settings"
-              description="Configure result-entry mode, approval gates, cumulative/annual rules, and self-service portal controls for this branch."
+              title="Branch Workflow Settings"
+              description="Configure result-entry mode, approval gates, and cumulative/annual rules for this branch."
               className="max-w-2xl"
             >
               <form onSubmit={handleSaveBranchSettings} className="space-y-4 text-xs">
@@ -2045,42 +2063,6 @@ export default function PlatformBranchDetailPage() {
                       <option value="OPTIONAL">OPTIONAL</option>
                     </select>
                   </div>
-                </div>
-
-                <div className="pt-2 space-y-2">
-                  <p className="font-semibold">Student Portal Access Controls</p>
-                  <label className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                    <span className="font-semibold">Student Portal Master Switch</span>
-                    <input
-                      type="checkbox"
-                      checked={portalEnabled}
-                      onChange={(e) => setPortalEnabled(e.target.checked)}
-                    />
-                  </label>
-                  <label className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-                    <span>Show Published Term &amp; Cumulative Results</span>
-                    <input
-                      type="checkbox"
-                      checked={showPublishedResults}
-                      onChange={(e) => setShowPublishedResults(e.target.checked)}
-                    />
-                  </label>
-                  <label className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-                    <span>Show Published Report Cards (Signed PDF)</span>
-                    <input
-                      type="checkbox"
-                      checked={showPublishedReportCards}
-                      onChange={(e) => setShowPublishedReportCards(e.target.checked)}
-                    />
-                  </label>
-                  <label className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-                    <span>Show Historical Academic Sessions</span>
-                    <input
-                      type="checkbox"
-                      checked={showHistoricalRecords}
-                      onChange={(e) => setShowHistoricalRecords(e.target.checked)}
-                    />
-                  </label>
                 </div>
 
                 <PrimaryButton type="submit">
@@ -3079,6 +3061,37 @@ export default function PlatformBranchDetailPage() {
             </PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Delete Academic Session Confirmation Modal */}
+      <ModalDialog
+        open={Boolean(deleteSessionTarget)}
+        onClose={() => setDeleteSessionTarget(null)}
+        title="Delete Academic Session"
+        subtitle={deleteSessionTarget?.name}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Remove academic session <strong>{deleteSessionTarget?.name}</strong>
+            {deleteSessionTarget && deleteSessionTarget.termCount > 0
+              ? ` and its ${deleteSessionTarget.termCount} unused term(s)`
+              : ""}
+            ? Sessions referenced by student enrollments, class subjects, teacher assignments,
+            results, report cards, or billing charges cannot be deleted.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setDeleteSessionTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={actionBusy}
+              onClick={() => void handleDeleteSession()}
+            >
+              {actionBusy ? "Deleting..." : "Delete Session"}
+            </PrimaryButton>
+          </div>
+        </div>
       </ModalDialog>
     </AppShell>
   );

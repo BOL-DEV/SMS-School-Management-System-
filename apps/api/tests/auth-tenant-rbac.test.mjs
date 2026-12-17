@@ -226,7 +226,7 @@ test(
       const branchAId = branchACreate.data.branch.id;
       assert.equal(branchACreate.data.branchSettings.cumulativeVisibilityMode, "AFTER_EACH_TERM_PUBLICATION");
       assert.equal(branchACreate.data.branchSettings.annualResultMode, "REQUIRED");
-      assert.equal(branchACreate.data.studentPortalSettings.portalEnabled, false);
+      assert.equal(branchACreate.data.studentPortalSettings.portalEnabled, true);
       assert.equal(branchACreate.data.systemRoles.length, 4);
 
       const branchBCreate = await platClient.request("POST", "/api/v1/branches", {
