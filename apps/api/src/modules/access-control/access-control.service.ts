@@ -78,6 +78,16 @@ export async function listScopedRoles(
 }
 
 export async function createScopedRole(actor: AuthAccountDto, input: CreateRoleDto) {
+  if (
+    actor.scopeType !== "PLATFORM" &&
+    input.name.trim().toLowerCase() === "organization owner"
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only Platform Super Administrators can create an Organization Owner role",
+    );
+  }
   const prisma = getPrismaClient();
 
   let targetOrgId: string | null = null;

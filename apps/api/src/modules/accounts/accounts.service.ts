@@ -1,11 +1,17 @@
 import { getPrismaClient } from "@bolxolve/database";
 import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
   ERROR_CODES,
+  ORGANIZATION_ADMIN_PERMISSION_DEFINITIONS,
+  PERMISSIONS,
+  PLATFORM_PERMISSION_DEFINITIONS,
   type AccountScopeDto,
   type AuthAccountDto,
   type CreateAccountDto,
+  type UpdateAccountDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
+import { applyInlineAccountRole } from "../access-control/role-defaults.js";
 import { hashPassword } from "../../security/password.js";
 import {
   assertBranchAccess,
@@ -23,15 +29,28 @@ const SAFE_ACCOUNT_SELECT = {
   scopeType: true,
   organizationId: true,
   branchId: true,
+  branch: { select: { id: true, name: true, code: true, slug: true } },
   status: true,
   lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
   accountRoles: {
     include: {
-      role: { select: { id: true, name: true, scopeType: true } },
+      role: {
+        select: {
+          id: true,
+          name: true,
+          scopeType: true,
+          isSystemRole: true,
+          rolePermissions: {
+            include: { permission: { select: { key: true } } },
+          },
+        },
+      },
     },
   },
+  teacherProfile: { select: { id: true } },
+  studentPortalAccount: { select: { id: true } },
 } as const;
 
 async function assertActorOwnsTargetAccount(actor: AuthAccountDto, targetAccountId: string) {
@@ -101,6 +120,50 @@ async function resolveVerifiedRolesForTarget(
   }
 
   return uniqueIds;
+}
+
+async function resolveValidInlinePermissionsForTarget(
+  actor: AuthAccountDto,
+  targetScope: AccountScopeDto,
+  permissionKeys: string[],
+) {
+  const allowedDefs =
+    targetScope === "PLATFORM"
+      ? PLATFORM_PERMISSION_DEFINITIONS
+      : targetScope === "ORGANIZATION"
+        ? ORGANIZATION_ADMIN_PERMISSION_DEFINITIONS
+        : BRANCH_ADMIN_PERMISSION_DEFINITIONS;
+
+  const allowedSet = new Set<string>(allowedDefs.map((d) => d.key));
+  const actorPermSet = new Set<string>(actor.permissions);
+  const uniqueKeys = [...new Set(permissionKeys)];
+
+  for (const key of uniqueKeys) {
+    if (!allowedSet.has(key)) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Permission "${key}" is not valid for ${targetScope.toLowerCase()} administrator accounts`,
+      );
+    }
+    if (actor.scopeType === targetScope && !actorPermSet.has(key)) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        `Cannot grant permission "${key}" that your own account does not hold`,
+      );
+    }
+  }
+
+  const prisma = getPrismaClient();
+  const perms = await prisma.permission.findMany({
+    where: { key: { in: uniqueKeys } },
+    select: { id: true, key: true },
+  });
+  if (perms.length === 0) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Select at least one valid permission");
+  }
+  return perms;
 }
 
 export async function listScopedAccounts(
@@ -210,11 +273,47 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
     targetBranchId = branch.id;
   }
 
-  const verifiedRoleIds = await resolveVerifiedRolesForTarget(input.roleIds, {
-    scopeType: input.scopeType,
-    organizationId: targetOrgId,
-    branchId: targetBranchId,
-  });
+  let verifiedRoleIds: string[] | null = null;
+  let inlinePerms: Array<{ id: string; key: string }> | null = null;
+
+  if (input.permissionKeys && input.permissionKeys.length > 0) {
+    inlinePerms = await resolveValidInlinePermissionsForTarget(
+      actor,
+      input.scopeType,
+      input.permissionKeys,
+    );
+  } else if (input.roleIds && input.roleIds.length > 0) {
+    verifiedRoleIds = await resolveVerifiedRolesForTarget(input.roleIds, {
+      scopeType: input.scopeType,
+      organizationId: targetOrgId,
+      branchId: targetBranchId,
+    });
+  } else {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Either roleIds or inline permissionKeys is required",
+    );
+  }
+
+  const resolvedRoleName =
+    input.roleName?.trim() ||
+    (input.scopeType === "ORGANIZATION"
+      ? "Organization Administrator"
+      : input.scopeType === "BRANCH"
+        ? "Branch Administrator"
+        : "Platform Administrator");
+
+  if (
+    actor.scopeType !== "PLATFORM" &&
+    resolvedRoleName.trim().toLowerCase() === "organization owner"
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only Platform Super Administrators can provision an Organization Owner",
+    );
+  }
 
   const passwordHash = await hashPassword(input.password);
 
@@ -225,7 +324,6 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
         username,
         fullName: input.fullName,
         email: input.email ?? null,
-        phoneNumber: input.phoneNumber ?? null,
         passwordHash,
         scopeType: input.scopeType,
         organizationId: targetOrgId,
@@ -235,13 +333,27 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
       select: { id: true },
     });
 
-    await tx.accountRole.createMany({
-      data: verifiedRoleIds.map((roleId) => ({
-        accountId: created.id,
-        roleId,
-        assignedByAccountId: actor.id,
-      })),
-    });
+    if (inlinePerms) {
+      await applyInlineAccountRole(tx, {
+        actorAccountId: actor.id,
+        targetAccountId: created.id,
+        username,
+        scopeType: input.scopeType,
+        organizationId: targetOrgId,
+        branchId: targetBranchId,
+        desiredRoleName: resolvedRoleName,
+        permissionIds: inlinePerms.map((p) => p.id),
+        currentPrimaryRole: null,
+      });
+    } else if (verifiedRoleIds) {
+      await tx.accountRole.createMany({
+        data: verifiedRoleIds.map((roleId) => ({
+          accountId: created.id,
+          roleId,
+          assignedByAccountId: actor.id,
+        })),
+      });
+    }
 
     return tx.userAccount.findUniqueOrThrow({
       where: { id: created.id },
@@ -252,16 +364,132 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
   await recordPlatformAudit({
     actorAccountId: actor.id,
     actorUsername: actor.username,
-    organizationId: targetOrgId,
+    organizationId: targetOrgId ?? createdAccount.organizationId ?? null,
     branchId: targetBranchId,
     actionType: "ACCOUNT_CREATED",
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: createdAccount.id,
-    summary: `Provisioned ${input.scopeType.toLowerCase()} account @${createdAccount.username} (${createdAccount.fullName})`,
+    summary: `Provisioned ${input.scopeType.toLowerCase()} account @${createdAccount.username} (${createdAccount.fullName}) as ${resolvedRoleName}`,
   });
 
   return createdAccount;
+}
+
+export async function updateScopedAccount(
+  actor: AuthAccountDto,
+  accountId: string,
+  input: UpdateAccountDto,
+) {
+  const target = await assertActorOwnsTargetAccount(actor, accountId);
+  const prisma = getPrismaClient();
+
+  const targetFull = await prisma.userAccount.findUniqueOrThrow({
+    where: { id: target.id },
+    include: {
+      branch: { select: { id: true, organizationId: true } },
+      teacherProfile: { select: { id: true } },
+      studentPortalAccount: { select: { id: true } },
+      accountRoles: {
+        include: {
+          role: {
+            include: {
+              _count: { select: { accountRoles: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const isTeacherOrStudent = Boolean(targetFull.teacherProfile || targetFull.studentPortalAccount);
+  if (isTeacherOrStudent && (input.permissionKeys !== undefined || input.roleName !== undefined)) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Teachers and student portal accounts use fixed assignment-based permissions",
+    );
+  }
+
+  let inlinePerms: Array<{ id: string; key: string }> | null = null;
+  if (input.permissionKeys !== undefined) {
+    inlinePerms = await resolveValidInlinePermissionsForTarget(
+      actor,
+      targetFull.scopeType,
+      input.permissionKeys,
+    );
+    if (
+      targetFull.id === actor.id &&
+      !inlinePerms.some((p) => p.key === PERMISSIONS.ACCOUNTS_UPDATE || p.key === PERMISSIONS.ROLES_MANAGE)
+    ) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "You cannot remove account management permissions from your own active account",
+      );
+    }
+  }
+
+  const currentPrimaryRole = targetFull.accountRoles[0]?.role ?? null;
+  const resolvedRoleName =
+    input.roleName?.trim() ||
+    currentPrimaryRole?.name ||
+    (targetFull.scopeType === "ORGANIZATION" ? "Organization Administrator" : "Branch Administrator");
+
+  if (
+    actor.scopeType !== "PLATFORM" &&
+    input.roleName !== undefined &&
+    input.roleName.trim().toLowerCase() === "organization owner"
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only Platform Super Administrators can assign the Organization Owner role",
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.userAccount.update({
+      where: { id: targetFull.id },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+      },
+    });
+
+    if (input.permissionKeys !== undefined || input.roleName !== undefined) {
+      await applyInlineAccountRole(tx, {
+        actorAccountId: actor.id,
+        targetAccountId: targetFull.id,
+        username: targetFull.username,
+        scopeType: targetFull.scopeType,
+        organizationId: targetFull.organizationId,
+        branchId: targetFull.branchId,
+        desiredRoleName: resolvedRoleName,
+        permissionIds: inlinePerms ? inlinePerms.map((p) => p.id) : null,
+        currentPrimaryRole,
+      });
+    }
+
+    return tx.userAccount.findUniqueOrThrow({
+      where: { id: targetFull.id },
+      select: SAFE_ACCOUNT_SELECT,
+    });
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: targetFull.organizationId ?? targetFull.branch?.organizationId ?? null,
+    branchId: targetFull.branchId ?? null,
+    actionType: "ACCOUNT_UPDATED",
+    severity: "INFO",
+    targetType: "USER_ACCOUNT",
+    targetId: updated.id,
+    summary: `Updated ${targetFull.scopeType.toLowerCase()} account @${updated.username} (${resolvedRoleName})`,
+  });
+
+  return updated;
 }
 
 export async function updateScopedAccountStatus(
@@ -379,4 +607,6 @@ export async function replaceAccountRoles(
       select: SAFE_ACCOUNT_SELECT,
     });
   });
+
+  return createdAccount;
 }

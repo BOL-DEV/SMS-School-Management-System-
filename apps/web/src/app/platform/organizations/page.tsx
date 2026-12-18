@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
+import type { AuthAccountDto, UploadImageAssetDto } from "@bolxolve/contracts";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,10 +12,14 @@ import {
   PauseCircle,
   Plus,
   Search,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { readImageFileForUpload } from "@/lib/image-upload";
 import {
   EmptyState,
+  InlineLoadingState,
   ModalDialog,
   PageHeader,
   PrimaryButton,
@@ -68,12 +72,17 @@ export default function PlatformOrganizationsPage() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
   // Stage 1: Organization Details
+  const logoFileRef = useRef<HTMLInputElement | null>(null);
   const [orgName, setOrgName] = useState("");
   const [orgSlug, setOrgSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [orgAddress, setOrgAddress] = useState("");
+  const [orgLogoDraft, setOrgLogoDraft] = useState<{
+    previewUrl: string;
+    payload: UploadImageAssetDto;
+  } | null>(null);
   // Stage 2: Organization Owner
   const [ownerFullName, setOwnerFullName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
@@ -142,6 +151,7 @@ export default function PlatformOrganizationsPage() {
     setContactEmail("");
     setContactPhone("");
     setOrgAddress("");
+    setOrgLogoDraft(null);
     setOwnerFullName("");
     setOwnerEmail("");
     setOwnerPhone("");
@@ -206,6 +216,13 @@ export default function PlatformOrganizationsPage() {
           },
         }),
       });
+
+      if (orgLogoDraft) {
+        await apiFetch(`/api/v1/organizations/${res.organization.id}/logo`, {
+          method: "POST",
+          body: JSON.stringify(orgLogoDraft.payload),
+        });
+      }
 
       setCreatedResult({
         id: res.organization.id,
@@ -350,7 +367,7 @@ export default function PlatformOrganizationsPage() {
         }
       >
         {loading ? (
-          <div className="p-6 text-xs text-[var(--text-muted)]">Loading organizations...</div>
+          <InlineLoadingState label="Loading organizations..." />
         ) : filteredOrgs.length === 0 ? (
           <EmptyState
             icon={<Building2 className="w-5 h-5" />}
@@ -383,17 +400,33 @@ export default function PlatformOrganizationsPage() {
                   return (
                     <tr key={org.id} className="hover:bg-[var(--bg-surface-container)]/40">
                       <td className="px-5 py-3.5">
-                        <Link
-                          href={`/platform/organizations/${org.slug}`}
-                          className="font-semibold hover:underline"
-                        >
-                          {org.name}
-                        </Link>
-                        <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--text-muted)]">
-                          <span className="font-mono-tabular">{org.slug}</span>
-                          {billing?.hasPrivateAgreement && (
-                            <StatusBadge tone="info">Private Rate</StatusBadge>
-                          )}
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] flex items-center justify-center overflow-hidden shrink-0">
+                            {org.logoUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={org.logoUrl}
+                                alt={`${org.name} logo`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
+                            )}
+                          </div>
+                          <div>
+                            <Link
+                              href={`/platform/organizations/${org.slug}`}
+                              className="font-semibold hover:underline"
+                            >
+                              {org.name}
+                            </Link>
+                            <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--text-muted)]">
+                              <span className="font-mono-tabular">{org.slug}</span>
+                              {billing?.hasPrivateAgreement && (
+                                <StatusBadge tone="info">Private Rate</StatusBadge>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
@@ -557,6 +590,66 @@ export default function PlatformOrganizationsPage() {
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
+              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
+                    {orgLogoDraft ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={orgLogoDraft.previewUrl}
+                        alt="School logo preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
+                    )}
+                  </div>
+                  <div className="text-xs">
+                    <p className="font-semibold">School Logo (Optional)</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">PNG, JPEG, or WebP (max 1.5 MB)</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={logoFileRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      void readImageFileForUpload(file)
+                        .then((payload) =>
+                          setOrgLogoDraft({
+                            previewUrl: `data:${payload.mimeType};base64,${payload.base64Data}`,
+                            payload,
+                          }),
+                        )
+                        .catch((err) =>
+                          setError(err instanceof Error ? err.message : "Invalid logo file"),
+                        );
+                    }}
+                    className="hidden"
+                  />
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => logoFileRef.current?.click()}
+                    className="py-1 px-2.5 text-[11px]"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>{orgLogoDraft ? "Change" : "Upload Logo"}</span>
+                  </SecondaryButton>
+                  {orgLogoDraft && (
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setOrgLogoDraft(null)}
+                      className="py-1 px-2 text-[11px]"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </SecondaryButton>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -578,6 +671,7 @@ export default function PlatformOrganizationsPage() {
                   <label className="block text-xs font-semibold">Owner Email (Optional)</label>
                   <input
                     type="email"
+                    autoComplete="off"
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
                     placeholder="owner@school.edu.ng"
@@ -603,6 +697,7 @@ export default function PlatformOrganizationsPage() {
                   type="password"
                   required
                   minLength={8}
+                  autoComplete="new-password"
                   value={ownerTempPassword}
                   onChange={(e) => setOwnerTempPassword(e.target.value)}
                   placeholder="Password (min 8 chars)"
@@ -684,12 +779,32 @@ export default function PlatformOrganizationsPage() {
             )}
 
             {wizardStep < 4 ? (
-              <PrimaryButton key="wizard-continue" type="button" onClick={handleNextStep}>
+              <PrimaryButton
+                key="wizard-continue"
+                type="button"
+                onClick={handleNextStep}
+                disabled={
+                  (wizardStep === 1 &&
+                    (orgName.trim().length < 2 || orgSlug.trim().length < 2)) ||
+                  (wizardStep === 2 &&
+                    (ownerFullName.trim().length < 2 || ownerTempPassword.length < 8))
+                }
+              >
                 <span>Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </PrimaryButton>
             ) : (
-              <PrimaryButton key="wizard-submit" type="submit" disabled={submitting}>
+              <PrimaryButton
+                key="wizard-submit"
+                type="submit"
+                disabled={
+                  submitting ||
+                  orgName.trim().length < 2 ||
+                  orgSlug.trim().length < 2 ||
+                  ownerFullName.trim().length < 2 ||
+                  ownerTempPassword.length < 8
+                }
+              >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{submitting ? "Creating..." : "Confirm & Create Organization"}</span>
               </PrimaryButton>

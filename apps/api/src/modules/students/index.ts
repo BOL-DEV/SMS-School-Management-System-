@@ -5,6 +5,7 @@ import {
   promoteStudentsSchema,
   registerStudentSchema,
   transferPlacementSchema,
+  updateStudentSchema,
   withdrawEnrollmentSchema,
 } from "@bolxolve/contracts";
 import { promoteStudentsManual } from "./promotion.service.js";
@@ -21,6 +22,7 @@ import {
   listStudents,
   registerStudent,
   transferStudentPlacement,
+  updateStudentProfile,
   withdrawStudentEnrollment,
 } from "./students.service.js";
 
@@ -72,6 +74,27 @@ router.get("/:studentId", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (r
     next(error);
   }
 });
+
+router.patch(
+  "/:studentId",
+  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateStudentSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const student = await updateStudentProfile(
+        authReq.auth!.account,
+        String(req.params.studentId),
+        input,
+        branchId,
+      );
+      res.status(200).json({ student });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/:studentId/enrollments",

@@ -32,13 +32,18 @@ export function toAuthAccountDto(record: {
   fullName: string;
   email: string | null;
   phoneNumber: string | null;
+  avatarUrl: string | null;
   scopeType: AccountScopeDto;
   organizationId: string | null;
   branchId: string | null;
   status: "PENDING_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "LOCKED";
   lastLoginAt: Date | null;
-  organization: { slug: string; name: string } | null;
-  branch: { slug: string; name: string; organization: { id: string; slug: string; name: string } } | null;
+  organization: { slug: string; name: string; logoUrl?: string | null } | null;
+  branch: {
+    slug: string;
+    name: string;
+    organization: { id: string; slug: string; name: string; logoUrl?: string | null };
+  } | null;
   accountRoles: Array<{
     role: {
       name: string;
@@ -60,10 +65,12 @@ export function toAuthAccountDto(record: {
     fullName: record.fullName,
     email: record.email,
     phoneNumber: record.phoneNumber,
+    avatarUrl: record.avatarUrl,
     scopeType: record.scopeType,
     organizationId: record.organizationId ?? record.branch?.organization.id ?? null,
     organizationSlug: record.organization?.slug ?? record.branch?.organization.slug ?? null,
     organizationName: record.organization?.name ?? record.branch?.organization.name ?? null,
+    organizationLogoUrl: record.organization?.logoUrl ?? record.branch?.organization.logoUrl ?? null,
     branchId: record.branchId,
     branchSlug: record.branch?.slug ?? null,
     branchName: record.branch?.name ?? null,
@@ -94,13 +101,13 @@ export async function authenticateSession(
       include: {
         account: {
           include: {
-            organization: { select: { slug: true, name: true, status: true } },
+            organization: { select: { slug: true, name: true, status: true, logoUrl: true } },
             branch: {
               select: {
                 slug: true,
                 name: true,
                 status: true,
-                organization: { select: { id: true, slug: true, name: true, status: true } },
+                organization: { select: { id: true, slug: true, name: true, status: true, logoUrl: true } },
               },
             },
             accountRoles: {

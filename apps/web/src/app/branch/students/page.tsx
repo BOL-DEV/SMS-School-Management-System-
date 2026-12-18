@@ -7,6 +7,7 @@ import { CheckCircle2, GraduationCap, PauseCircle, Plus, Search, UserPlus } from
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -249,7 +250,7 @@ export default function BranchStudentsPage() {
         }
       >
         {loading ? (
-          <div className="p-6 text-sm text-[var(--text-muted)]">Loading students...</div>
+          <InlineLoadingState label="Loading students..." />
         ) : filteredStudents.length === 0 ? (
           <div className="p-6">
             <EmptyState
@@ -446,7 +447,12 @@ export default function BranchStudentsPage() {
             <SecondaryButton type="button" onClick={() => setAdmitModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Admit Student</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={!admNo.trim() || !firstName.trim() || !lastName.trim()}
+            >
+              Admit Student
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

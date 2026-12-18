@@ -1,16 +1,19 @@
 import { getPrismaClient } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  type AssignBranchHeadDto,
   type AuthAccountDto,
   type CreateBranchDto,
   type UpdateBranchDto,
   type UpdateBranchSettingsDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
+import { hashPassword } from "../../security/password.js";
 import {
   assertBranchAccess,
   resolveCreateOrganizationId,
 } from "../../security/tenant-guard.js";
+import { allocateUniqueUsername } from "../../security/username.js";
 import {
   assignPermissionsToRole,
   BRANCH_HEAD_DEFAULT_PERMISSIONS,
@@ -156,11 +159,37 @@ export async function createBranchAtomic(actor: AuthAccountDto, input: CreateBra
       createdRoles.push(role);
     }
 
+    let createdHead: { id: string; username: string; fullName: string } | null = null;
+    const branchHeadRole = createdRoles.find((r) => r.name === "Branch Head");
+    if (input.initialHead && branchHeadRole) {
+      const username = await allocateUniqueUsername(tx, input.initialHead.fullName);
+      const passwordHash = await hashPassword(input.initialHead.password);
+      createdHead = await tx.userAccount.create({
+        data: {
+          username,
+          fullName: input.initialHead.fullName,
+          email: input.initialHead.email ?? null,
+          passwordHash,
+          scopeType: "BRANCH",
+          branchId: branch.id,
+          status: "ACTIVE",
+        },
+        select: { id: true, username: true, fullName: true },
+      });
+      await tx.accountRole.create({
+        data: {
+          accountId: createdHead.id,
+          roleId: branchHeadRole.id,
+        },
+      });
+    }
+
     return {
       branch,
       branchSettings: settings,
       studentPortalSettings: portalSettings,
       systemRoles: createdRoles,
+      initialHead: createdHead,
     };
   });
 
@@ -269,4 +298,92 @@ export async function updateScopedBranchSettings(
         : {}),
     },
   });
+}
+
+export async function assignBranchHead(
+  actor: AuthAccountDto,
+  branchId: string,
+  input: AssignBranchHeadDto,
+) {
+  const branch = await getScopedBranchById(actor, branchId);
+  const prisma = getPrismaClient();
+
+  const result = await prisma.$transaction(async (tx) => {
+    let headRole = await tx.role.findFirst({
+      where: { branchId: branch.id, scopeType: "BRANCH", name: "Branch Head" },
+      select: { id: true },
+    });
+    if (!headRole) {
+      headRole = await tx.role.create({
+        data: {
+          name: "Branch Head",
+          scopeType: "BRANCH",
+          branchId: branch.id,
+          isSystemRole: true,
+        },
+        select: { id: true },
+      });
+      await assignPermissionsToRole(tx, headRole.id, BRANCH_HEAD_DEFAULT_PERMISSIONS);
+    }
+
+    await tx.accountRole.deleteMany({
+      where: { roleId: headRole.id },
+    });
+
+    let assignedAccount: { id: string; username: string; fullName: string } | null = null;
+    if (input.accountId) {
+      const target = await tx.userAccount.findUnique({
+        where: { id: input.accountId },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          scopeType: true,
+          branchId: true,
+          teacherProfile: { select: { id: true } },
+          studentPortalAccount: { select: { id: true } },
+        },
+      });
+      if (
+        !target ||
+        target.scopeType !== "BRANCH" ||
+        target.branchId !== branch.id ||
+        target.teacherProfile ||
+        target.studentPortalAccount
+      ) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Selected account must be a branch administrator account belonging to this branch (teachers and students cannot be assigned as Branch Head)",
+        );
+      }
+
+      await tx.accountRole.create({
+        data: { accountId: target.id, roleId: headRole.id },
+      });
+      assignedAccount = {
+        id: target.id,
+        username: target.username,
+        fullName: target.fullName,
+      };
+    }
+
+    return assignedAccount;
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: branch.organizationId,
+    branchId: branch.id,
+    actionType: "BRANCH_HEAD_UPDATED",
+    severity: "INFO",
+    targetType: "BRANCH",
+    targetId: branch.id,
+    summary: result
+      ? `Assigned ${result.fullName} (@${result.username}) as Branch Head for ${branch.name}`
+      : `Cleared Branch Head assignment for ${branch.name}`,
+  });
+
+  return { branchHead: result };
 }

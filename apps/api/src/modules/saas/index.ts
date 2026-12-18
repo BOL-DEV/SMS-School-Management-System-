@@ -71,7 +71,7 @@ router.get("/payment-providers", (_req, res) => {
 // Platform Super Admin Pricing & Credits
 router.get(
   "/platform/pricing",
-  requirePermission(PERMISSIONS.PLATFORM_PLANS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_VIEW, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -85,7 +85,7 @@ router.get(
 
 router.post(
   "/platform/pricing/standard",
-  requirePermission(PERMISSIONS.PLATFORM_PLANS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -110,7 +110,7 @@ router.post(
 
 router.post(
   "/platform/pricing/agreements",
-  requirePermission(PERMISSIONS.PLATFORM_PLANS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -136,7 +136,7 @@ router.post(
 
 router.post(
   "/platform/pricing/agreements/:agreementId/end",
-  requirePermission(PERMISSIONS.PLATFORM_PLANS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -155,7 +155,7 @@ router.post(
 
 router.get(
   "/platform/organizations-billing",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_VIEW, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -169,7 +169,7 @@ router.get(
 
 router.get(
   "/platform/revenue-details",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_VIEW, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -198,7 +198,7 @@ router.get(
 
 router.get(
   "/platform/organizations/:organizationId/billing",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_VIEW, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -215,7 +215,7 @@ router.get(
 
 router.post(
   "/platform/credits",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -241,7 +241,7 @@ router.post(
 
 router.post(
   "/platform/payments/:paymentId/confirm",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -270,7 +270,7 @@ router.post(
 
 router.post(
   "/platform/payments/:paymentId/fail",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -289,7 +289,7 @@ router.post(
 
 router.patch(
   "/platform/periods/:periodId/access",
-  requirePermission(PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -309,7 +309,11 @@ router.patch(
 // Organization Billing & Invoices
 router.get(
   "/billing-profile",
-  requirePermission(PERMISSIONS.BILLING_PROFILE_VIEW, PERMISSIONS.PLATFORM_SUBSCRIPTIONS_VIEW),
+  requirePermission(
+    PERMISSIONS.BILLING_PROFILE_VIEW,
+    PERMISSIONS.PLATFORM_BILLING_VIEW,
+    PERMISSIONS.PLATFORM_BILLING_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -325,7 +329,7 @@ router.get(
 
 router.put(
   "/billing-profile",
-  requirePermission(PERMISSIONS.BILLING_PROFILE_UPDATE, PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.BILLING_PROFILE_UPDATE, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -356,7 +360,11 @@ router.get(
 
 router.post(
   "/org/billing/periods/:periodId/invoices",
-  requirePermission(PERMISSIONS.INVOICES_VIEW, PERMISSIONS.SUBSCRIPTION_MANAGE, PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(
+    PERMISSIONS.INVOICES_VIEW,
+    PERMISSIONS.SUBSCRIPTION_MANAGE,
+    PERMISSIONS.PLATFORM_BILLING_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -379,7 +387,12 @@ router.post(
 
 router.get(
   "/org/billing/documents/:documentId",
-  requirePermission(PERMISSIONS.INVOICES_VIEW, PERMISSIONS.SUBSCRIPTION_VIEW, PERMISSIONS.PLATFORM_SUBSCRIPTIONS_VIEW),
+  requirePermission(
+    PERMISSIONS.INVOICES_VIEW,
+    PERMISSIONS.SUBSCRIPTION_VIEW,
+    PERMISSIONS.PLATFORM_BILLING_VIEW,
+    PERMISSIONS.PLATFORM_BILLING_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -396,7 +409,7 @@ router.get(
 
 router.post(
   "/org/billing/periods/:periodId/payments/initiate",
-  requirePermission(PERMISSIONS.SUBSCRIPTION_MANAGE, PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE),
+  requirePermission(PERMISSIONS.SUBSCRIPTION_MANAGE, PERMISSIONS.PLATFORM_BILLING_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

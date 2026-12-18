@@ -26,16 +26,22 @@ export const registerStudentSchema = z.object({
 });
 export type RegisterStudentDto = z.infer<typeof registerStudentSchema>;
 
-export const updateStudentSchema = z.object({
-  firstName: z.string().trim().min(1).max(100).optional(),
-  lastName: z.string().trim().min(1).max(100).optional(),
-  middleName: z.string().trim().max(100).nullable().optional(),
-  preferredName: z.string().trim().max(100).nullable().optional(),
-  phoneNumber: z.string().trim().max(40).nullable().optional(),
-  email: z.string().trim().email().max(254).nullable().optional(),
-  previousAdmissionReference: z.string().trim().max(80).nullable().optional(),
-  status: z.enum(["ACTIVE", "INACTIVE", "WITHDRAWN", "TRANSFERRED", "GRADUATED"]).optional(),
-});
+export const updateStudentSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(100).optional(),
+    lastName: z.string().trim().min(1).max(100).optional(),
+    middleName: z.string().trim().max(100).nullable().optional(),
+    preferredName: z.string().trim().max(100).nullable().optional(),
+    gender: z.string().trim().max(30).nullable().optional(),
+    phoneNumber: z.string().trim().max(40).nullable().optional(),
+    email: z.string().trim().email().max(254).nullable().optional(),
+    previousAdmissionReference: z.string().trim().max(80).nullable().optional(),
+    status: z.enum(["ACTIVE", "INACTIVE", "WITHDRAWN", "TRANSFERRED", "GRADUATED"]).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one student field to update",
+  });
+export type UpdateStudentDto = z.infer<typeof updateStudentSchema>;
 
 export const enrollStudentSchema = z.object({
   academicSessionId: z.string().uuid(),

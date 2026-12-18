@@ -6,6 +6,7 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import { Save, Settings } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  InlineLoadingState,
   ModalDialog,
   PageHeader,
   PrimaryButton,
@@ -79,7 +80,20 @@ export default function PlatformConfigurationPage() {
         if (active) setLoading(false);
       });
 
-    return () => {
+    const isConfigDirty = Boolean(
+    config &&
+      (platformName !== config.platformName ||
+        supportEmail.trim() !== (config.supportEmail ?? "") ||
+        platformBaseDomain !== config.platformBaseDomain ||
+        defaultOrgStatus !== config.defaultOrganizationStatus ||
+        defaultResultEntryMode !== config.defaultResultEntryMode ||
+        requireBranchApprovalDefault !== config.requireBranchApprovalDefault ||
+        allowCustomDomains !== config.allowCustomDomains ||
+        notificationEmailEnabled !== config.notificationEmailEnabled ||
+        maintenanceMode !== config.maintenanceMode),
+  );
+
+  return () => {
       active = false;
     };
   }, [loadConfig, router]);
@@ -124,6 +138,19 @@ export default function PlatformConfigurationPage() {
     void executeSaveConfig();
   };
 
+  const isConfigDirty = Boolean(
+    config &&
+      (platformName !== config.platformName ||
+        supportEmail.trim() !== (config.supportEmail ?? "") ||
+        platformBaseDomain !== config.platformBaseDomain ||
+        defaultOrgStatus !== config.defaultOrganizationStatus ||
+        defaultResultEntryMode !== config.defaultResultEntryMode ||
+        requireBranchApprovalDefault !== config.requireBranchApprovalDefault ||
+        allowCustomDomains !== config.allowCustomDomains ||
+        notificationEmailEnabled !== config.notificationEmailEnabled ||
+        maintenanceMode !== config.maintenanceMode),
+  );
+
   return (
     <AppShell activeNav="platform-config" account={account}>
       <PageHeader
@@ -139,9 +166,7 @@ export default function PlatformConfigurationPage() {
       />
 
       {loading ? (
-        <div className="p-6 text-xs text-[var(--text-muted)]">
-          Loading platform configuration...
-        </div>
+        <InlineLoadingState label="Loading platform configuration..." />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -286,7 +311,7 @@ export default function PlatformConfigurationPage() {
                 ? `Last updated by @${config.updatedBy.username} on ${config.updatedAt.slice(0, 10)}`
                 : "Default baseline configuration active"}
             </span>
-            <PrimaryButton type="submit" disabled={saving}>
+            <PrimaryButton type="submit" disabled={!isConfigDirty || saving}>
               <Save className="w-3.5 h-3.5" />
               <span>{saving ? "Saving..." : "Save Platform Configuration"}</span>
             </PrimaryButton>

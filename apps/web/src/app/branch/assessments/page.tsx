@@ -6,6 +6,7 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import { Award, CheckCircle2, ClipboardCheck, Layers, Sliders } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -49,12 +50,12 @@ export default function BranchAssessmentsPage() {
   const [structures, setStructures] = useState<StructureRow[]>([]);
   const [classSubjects, setClassSubjects] = useState<ClassSubjectOption[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [scaleName, setScaleName] = useState("Standard 5-Grade Scale");
+  const [scaleName, setScaleName] = useState("");
   const [csId, setCsId] = useState("");
   const [termId, setTermId] = useState("");
   const [scaleId, setScaleId] = useState("");
-  const [caMax, setCaMax] = useState("30");
-  const [examMax, setExamMax] = useState("70");
+  const [caMax, setCaMax] = useState("");
+  const [examMax, setExamMax] = useState("");
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
@@ -156,7 +157,7 @@ export default function BranchAssessmentsPage() {
   const allTerms = sessions.flatMap((s) => s.terms);
   const activeScales = scales.filter((s) => s.status === "ACTIVE").length;
   const activeStructures = structures.filter((s) => s.status === "ACTIVE").length;
-  const totalCheck = Number(caMax) + Number(examMax);
+  const totalCheck = (caMax ? Number(caMax) : 0) + (examMax ? Number(examMax) : 0);
 
   return (
     <AppShell activeNav="assessments" account={account}>
@@ -189,7 +190,7 @@ export default function BranchAssessmentsPage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading assessments...</p>
+        <InlineLoadingState label="Loading assessments..." />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <SectionCard
@@ -204,10 +205,13 @@ export default function BranchAssessmentsPage() {
                   required
                   value={scaleName}
                   onChange={(e) => setScaleName(e.target.value)}
+                  placeholder="e.g. Standard 5-Grade Scale"
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
-              <PrimaryButton type="submit">Create Standard 5-Grade Scale</PrimaryButton>
+              <PrimaryButton type="submit" disabled={!scaleName.trim()}>
+                Create Standard 5-Grade Scale
+              </PrimaryButton>
 
               <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
                 {scales.map((s) => (
@@ -293,6 +297,7 @@ export default function BranchAssessmentsPage() {
                     required
                     value={caMax}
                     onChange={(e) => setCaMax(e.target.value)}
+                    placeholder="30"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
                   />
                 </div>
@@ -303,6 +308,7 @@ export default function BranchAssessmentsPage() {
                     required
                     value={examMax}
                     onChange={(e) => setExamMax(e.target.value)}
+                    placeholder="70"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
                   />
                 </div>
@@ -313,7 +319,11 @@ export default function BranchAssessmentsPage() {
                   {totalCheck} / 100
                 </StatusBadge>
               </div>
-              <PrimaryButton type="submit" className="w-full">
+              <PrimaryButton
+                type="submit"
+                disabled={!csId || !termId || !scaleId || totalCheck !== 100}
+                className="w-full"
+              >
                 Create &amp; Activate Structure
               </PrimaryButton>
             </form>

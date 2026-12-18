@@ -7,6 +7,7 @@ import { CheckCircle2, Download, FileText, Globe, ShieldCheck, UserPlus } from "
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -64,7 +65,7 @@ export default function BranchReportsPage() {
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [portalEnabled, setPortalEnabled] = useState(false);
 
-  const [tmplName, setTmplName] = useState("Standard Term & Annual Report");
+  const [tmplName, setTmplName] = useState("");
   const [scope, setScope] = useState<"TERM" | "ANNUAL">("TERM");
   const [sessionId, setSessionId] = useState("");
   const [termId, setTermId] = useState("");
@@ -266,20 +267,21 @@ export default function BranchReportsPage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading reports &amp; portal setup...</p>
+        <InlineLoadingState label="Loading reports & portal setup..." />
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <SectionCard title="1. Report Card Template">
-              <form onSubmit={handleCreateTemplate} className="space-y-3">
+              <form onSubmit={handleCreateTemplate} autoComplete="off" className="space-y-3">
                 <input
                   type="text"
                   required
                   value={tmplName}
                   onChange={(e) => setTmplName(e.target.value)}
+                  placeholder="e.g. Standard Term & Annual Report"
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
-                <SecondaryButton type="submit" className="w-full">
+                <SecondaryButton type="submit" disabled={!tmplName.trim()} className="w-full">
                   Create &amp; Activate Template
                 </SecondaryButton>
                 <div className="pt-2 space-y-1 text-xs text-[var(--text-muted)]">
@@ -352,7 +354,13 @@ export default function BranchReportsPage() {
                     </option>
                   ))}
                 </select>
-                <PrimaryButton type="submit" className="w-full">
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    (scope === "TERM" ? !termId : !sessionId) || !classId || !templateVerId
+                  }
+                  className="w-full"
+                >
                   Generate &amp; Publish PDFs
                 </PrimaryButton>
               </form>
@@ -379,12 +387,17 @@ export default function BranchReportsPage() {
                   type="password"
                   required
                   minLength={8}
+                  autoComplete="new-password"
                   value={portalTempPass}
                   onChange={(e) => setPortalTempPass(e.target.value)}
                   placeholder="Password (min 8 chars)"
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
-                <SecondaryButton type="submit" className="w-full">
+                <SecondaryButton
+                  type="submit"
+                  disabled={!portalStudentId || portalTempPass.length < 8}
+                  className="w-full"
+                >
                   Issue Student Portal Account
                 </SecondaryButton>
               </form>

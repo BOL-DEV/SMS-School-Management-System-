@@ -116,7 +116,11 @@ export default function LoginPage() {
               />
             </div>
 
-            <PrimaryButton type="submit" disabled={submitting} className="w-full py-2.5 text-sm">
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !username.trim() || !password}
+              className="w-full py-2.5 text-sm"
+            >
               <LogIn className="w-4 h-4" />
               <span>{submitting ? "Signing in..." : "Sign In"}</span>
             </PrimaryButton>

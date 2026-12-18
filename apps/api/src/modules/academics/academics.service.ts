@@ -11,6 +11,7 @@ import {
   type CreateSubjectDto,
   type UpdateAcademicSessionDto,
   type UpdateAcademicTermDto,
+  type UpdateSchoolClassDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
@@ -634,6 +635,43 @@ export async function createClass(actor: AuthAccountDto, input: CreateSchoolClas
   });
 
   return createdClass;
+}
+
+export async function updateClass(
+  actor: AuthAccountDto,
+  classId: string,
+  input: UpdateSchoolClassDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.schoolClass.findFirst({
+    where: { id: classId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class not found in branch");
+  }
+
+  const updatedClass = await prisma.schoolClass.update({
+    where: { id: existing.id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.code !== undefined ? { code: input.code } : {}),
+      ...(input.displayOrder !== undefined ? { displayOrder: input.displayOrder } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    },
+    include: { arms: true },
+  });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SCHOOL_CLASS_UPDATED",
+    targetType: "SchoolClass",
+    targetId: updatedClass.id,
+    summary: `Updated class "${updatedClass.name}" (${updatedClass.code})`,
+  });
+
+  return updatedClass;
 }
 
 export async function createClassArm(

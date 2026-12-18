@@ -57,11 +57,17 @@ export const createSchoolClassSchema = z.object({
 });
 export type CreateSchoolClassDto = z.infer<typeof createSchoolClassSchema>;
 
-export const updateSchoolClassSchema = z.object({
-  name: z.string().trim().min(1).max(80).optional(),
-  displayOrder: z.number().int().min(0).max(500).nullable().optional(),
-  status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
-});
+export const updateSchoolClassSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    code: z.string().trim().toUpperCase().min(1).max(40).optional(),
+    displayOrder: z.number().int().min(0).max(500).nullable().optional(),
+    status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one class field to update",
+  });
+export type UpdateSchoolClassDto = z.infer<typeof updateSchoolClassSchema>;
 
 export const createClassArmSchema = z.object({
   name: z.string().trim().min(1).max(60),

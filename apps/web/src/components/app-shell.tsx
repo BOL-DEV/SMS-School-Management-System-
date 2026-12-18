@@ -19,6 +19,7 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
+  LayoutDashboard,
   LogOut,
   Menu,
   Moon,
@@ -43,6 +44,11 @@ export type AppShellNavId =
   | "platform-audit"
   | "platform-admins"
   | "org"
+  | "org-branches"
+  | "org-staff"
+  | "org-academics"
+  | "org-billing"
+  | "org-settings"
   | "branch"
   | "academics"
   | "students"
@@ -55,6 +61,7 @@ export type AppShellNavId =
   | "reports"
   | "student"
   | "login"
+  | "profile"
   | "change-password";
 
 interface GlobalSearchResultItem {
@@ -141,8 +148,15 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     };
   }, [account]);
 
+  const hasPerm = (...keys: string[]) =>
+    Boolean(account && keys.some((k) => account.permissions.includes(k)));
+
+  const canUsePlatformSearch =
+    account?.scopeType === "PLATFORM" &&
+    hasPerm("platform.overview.view", "platform.organizations.view", "platform.organizations.manage");
+
   useEffect(() => {
-    if (account?.scopeType !== "PLATFORM") return;
+    if (!canUsePlatformSearch) return;
     const q = globalSearchQuery.trim();
     if (q.length < 2) {
       setGlobalSearchResults([]);
@@ -219,17 +233,30 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
   const canManageBranch = Boolean(
     account &&
       (account.permissions.includes("academics.manage") ||
-        account.permissions.includes("students.manage") ||
-        account.permissions.includes("teachers.manage") ||
+        account.permissions.includes("subjects.manage") ||
+        account.permissions.includes("branch_settings.manage") ||
+        account.permissions.includes("grading_scale.manage") ||
+        account.permissions.includes("assessment.configure") ||
+        account.permissions.includes("students.view") ||
+        account.permissions.includes("students.create") ||
+        account.permissions.includes("students.update") ||
+        account.permissions.includes("students.enroll") ||
+        account.permissions.includes("teachers.view") ||
+        account.permissions.includes("teachers.create") ||
+        account.permissions.includes("teachers.assign") ||
+        account.permissions.includes("results.approve") ||
         account.permissions.includes("results.publish") ||
-        account.permissions.includes("reports.manage")),
+        account.permissions.includes("reports.generate") ||
+        account.permissions.includes("reports.publish") ||
+        account.permissions.includes("portal.manage") ||
+        account.permissions.includes("accounts.create")),
   );
 
   const canTeach = Boolean(
     account &&
       (account.permissions.includes("results.enter") ||
         account.permissions.includes("results.review") ||
-        account.permissions.includes("promotions.manage")),
+        account.permissions.includes("students.promote")),
   );
 
   const rawNavEntries: NavEntry[] = [
@@ -239,7 +266,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Overview",
       icon: Activity,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM" && hasPerm("platform.overview.view"),
     },
     {
       id: "platform-orgs",
@@ -247,7 +274,9 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Organizations",
       icon: Building2,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show:
+        account?.scopeType === "PLATFORM" &&
+        hasPerm("platform.organizations.view", "platform.organizations.manage"),
     },
     {
       id: "platform-billing",
@@ -255,7 +284,9 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Billing & Revenue",
       icon: CreditCard,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show:
+        account?.scopeType === "PLATFORM" &&
+        hasPerm("platform.billing.view", "platform.billing.manage"),
     },
     {
       id: "platform-config",
@@ -263,7 +294,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Platform Configuration",
       icon: Settings,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM" && hasPerm("platform.config.manage"),
     },
     {
       id: "platform-audit",
@@ -271,7 +302,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Security & Audit",
       icon: ShieldAlert,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM" && hasPerm("platform.audit.view"),
     },
     {
       id: "platform-admins",
@@ -279,15 +310,65 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Platform Administrators",
       icon: Shield,
       group: "Platform Control",
-      show: account?.scopeType === "PLATFORM",
+      show: account?.scopeType === "PLATFORM" && hasPerm("platform.admins.manage"),
     },
     {
       id: "org",
       href: "/org",
-      label: "Organization Console",
-      icon: Building2,
+      label: "Overview",
+      icon: LayoutDashboard,
       group: "Organization",
       show: account?.scopeType === "ORGANIZATION",
+    },
+    {
+      id: "org-branches",
+      href: "/org/branches",
+      label: "Branches",
+      icon: Building2,
+      group: "Organization",
+      show:
+        account?.scopeType === "ORGANIZATION" &&
+        hasPerm("branches.view", "branches.create", "branches.update", "organization.view"),
+    },
+    {
+      id: "org-staff",
+      href: "/org/staff",
+      label: "Organization Staff",
+      icon: Users,
+      group: "Organization",
+      show:
+        account?.scopeType === "ORGANIZATION" &&
+        hasPerm("accounts.view", "accounts.create", "accounts.update", "roles.manage"),
+    },
+    {
+      id: "org-academics",
+      href: "/org/academics",
+      label: "Academic Overview",
+      icon: GraduationCap,
+      group: "Organization",
+      show:
+        account?.scopeType === "ORGANIZATION" &&
+        hasPerm("organization.view", "branches.view"),
+    },
+    {
+      id: "org-billing",
+      href: "/org/billing",
+      label: "Billing",
+      icon: CreditCard,
+      group: "Organization",
+      show:
+        account?.scopeType === "ORGANIZATION" &&
+        hasPerm("subscription.view", "invoices.view", "billing_profile.view"),
+    },
+    {
+      id: "org-settings",
+      href: "/org/settings",
+      label: "Organization Settings",
+      icon: Settings,
+      group: "Organization",
+      show:
+        account?.scopeType === "ORGANIZATION" &&
+        hasPerm("organization.view", "organization.update", "domains.view", "domains.manage"),
     },
     {
       id: "branch",
@@ -311,7 +392,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Students",
       icon: GraduationCap,
       group: "School",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm("students.view", "students.create", "students.update", "students.enroll"),
     },
     {
       id: "teachers",
@@ -319,7 +404,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Teachers & Assignments",
       icon: Users,
       group: "School",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm("teachers.view", "teachers.create", "teachers.assign"),
     },
     {
       id: "academics",
@@ -327,7 +416,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Classes & Academics",
       icon: BookOpen,
       group: "School",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm("academics.manage", "subjects.manage"),
     },
     {
       id: "assessments",
@@ -335,7 +428,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Scales & Assessments",
       icon: ClipboardCheck,
       group: "Academics",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm("grading_scale.manage", "assessment.configure", "branch_settings.manage"),
     },
     {
       id: "results",
@@ -343,7 +440,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Results Console",
       icon: Calculator,
       group: "Academics",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        (hasPerm("results.view", "results.approve", "results.publish") || canTeach),
     },
     {
       id: "annual",
@@ -351,7 +451,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Cumulative & Annual",
       icon: Award,
       group: "Academics",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        (hasPerm("results.view", "results.annual.finalize") || canTeach),
     },
     {
       id: "promotions",
@@ -359,7 +462,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Promotions",
       icon: TrendingUp,
       group: "Academics",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && (canManageBranch || canTeach),
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        hasPerm("students.promote"),
     },
     {
       id: "reports",
@@ -367,7 +473,17 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "Reports & Portal",
       icon: FileText,
       group: "Academics",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        hasPerm(
+          "reports.view",
+          "reports.manage-templates",
+          "reports.activate-templates",
+          "reports.generate",
+          "reports.publish",
+          "portal.manage",
+        ),
     },
     {
       id: "student",
@@ -379,10 +495,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         account?.scopeType === "BRANCH" && Boolean(account.permissions.includes("portal.self_access")),
     },
     {
-      id: "change-password",
-      href: "/change-password",
-      label: "Password Security",
-      icon: KeyRound,
+      id: "profile",
+      href: "/profile",
+      label: "Profile & Security",
+      icon: UserCheck,
       group: "System",
       show: Boolean(account),
     },
@@ -536,15 +652,23 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* 248px / 64px Persistent Stitch Sidebar */}
       <aside
-        className={`hidden md:flex flex-col justify-between shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[width] duration-150 ${collapsed ? "w-[64px]" : "w-[248px]"
+        className={`hidden md:flex md:sticky md:top-0 md:self-start md:min-h-screen flex-col justify-between shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[width] duration-150 ${collapsed ? "w-[64px]" : "w-[248px]"
           }`}
       >
-        <div className="flex flex-col min-h-0 flex-1">
+        <div className="flex flex-col flex-1">
           {/* Brand Header */}
           <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+              <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
+                {account?.organizationLogoUrl && account.scopeType !== "PLATFORM" ? (
+                  <img
+                    src={account.organizationLogoUrl}
+                    alt={account.organizationName ?? "School Logo"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                )}
               </div>
               {!collapsed && (
                 <div className="flex flex-col truncate">
@@ -574,7 +698,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
 
           {/* Grouped Role-Specific Navigation */}
           <nav
-            className="flex-1 p-3 space-y-4 overflow-y-auto"
+            className="flex-1 p-3 space-y-3"
             aria-label="Workspace Navigation"
             aria-busy={!account}
           >
@@ -585,7 +709,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                 const entries = navEntries.filter((n) => n.group === group);
                 if (entries.length === 0) return null;
                 return (
-                  <div key={group} className="flex flex-col gap-1">
+                  <div key={group} className="flex flex-col gap-0.5">
                     {!collapsed && (
                       <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         {group}
@@ -599,7 +723,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                           key={item.id}
                           href={item.href}
                           title={collapsed ? item.label : undefined}
-                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-md)] text-[13px] font-medium transition-colors ${isActive
+                          className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-[var(--radius-md)] text-[13px] font-medium transition-colors ${isActive
                             ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold"
                             : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-container)] hover:text-[var(--text-primary)]"
                             }`}
@@ -620,8 +744,17 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         {account ? (
           <div className="p-3 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
             <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-xs font-bold shrink-0">
-                {getInitials(account.fullName)}
+              <span className="w-8 h-8 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden">
+                {account.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={account.avatarUrl}
+                    alt={account.fullName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  getInitials(account.fullName)
+                )}
               </span>
               {!collapsed && (
                 <div className="min-w-0 flex-1">
@@ -660,7 +793,15 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           <aside className="relative z-10 w-[260px] bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] flex flex-col">
             <div className="h-[56px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                {account?.organizationLogoUrl && account.scopeType !== "PLATFORM" ? (
+                  <img
+                    src={account.organizationLogoUrl}
+                    alt={account.organizationName ?? "School Logo"}
+                    className="w-6 h-6 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]"
+                  />
+                ) : (
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                )}
                 <span className="text-sm font-bold">BOLXOLVE</span>
               </div>
               <button
@@ -769,7 +910,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
             </div>
           </div>
 
-          {account?.scopeType === "PLATFORM" && (
+          {canUsePlatformSearch && (
             <div className="relative flex-1 max-w-md hidden sm:block">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -883,8 +1024,17 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                   }}
                   className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium"
                 >
-                  <span className="w-5 h-5 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-[10px] font-bold">
-                    {getInitials(account.fullName)}
+                  <span className="w-5 h-5 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-[10px] font-bold overflow-hidden">
+                    {account.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={account.avatarUrl}
+                        alt={account.fullName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      getInitials(account.fullName)
+                    )}
                   </span>
                   <span className="hidden lg:inline truncate max-w-[140px]">
                     {account.roles[0] ?? account.scopeType}
@@ -900,12 +1050,12 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                       </p>
                     </div>
                     <Link
-                      href="/change-password"
+                      href="/profile"
                       onClick={() => setProfileMenuOpen(false)}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-[var(--radius-md)] hover:bg-[var(--bg-surface-container)]"
                     >
-                      <KeyRound className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      <span>Password Security</span>
+                      <UserCheck className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                      <span>Profile &amp; Security</span>
                     </Link>
                     <button
                       type="button"

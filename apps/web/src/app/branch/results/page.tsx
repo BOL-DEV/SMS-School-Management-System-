@@ -15,6 +15,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -233,7 +234,7 @@ export default function ResultsConsolePage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading result sheets...</p>
+        <InlineLoadingState label="Loading result sheets..." />
       ) : sheets.length === 0 ? (
         <EmptyState
           icon={<Calculator className="w-5 h-5" />}
@@ -474,7 +475,9 @@ export default function ResultsConsolePage() {
             <SecondaryButton type="button" onClick={() => setInitModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Initialize Sheet</PrimaryButton>
+            <PrimaryButton type="submit" disabled={!selectedStructureId}>
+              Initialize Sheet
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -516,7 +519,9 @@ export default function ResultsConsolePage() {
             <SecondaryButton type="button" onClick={() => setReopenModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Confirm Reopen</PrimaryButton>
+            <PrimaryButton type="submit" disabled={reopenReason.trim().length < 5}>
+              Confirm Reopen
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

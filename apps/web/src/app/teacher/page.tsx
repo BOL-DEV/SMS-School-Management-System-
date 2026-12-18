@@ -18,6 +18,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -404,7 +405,7 @@ export default function UnifiedTeacherPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading teacher workspace...</p>
+        <InlineLoadingState label="Loading teacher workspace..." />
       ) : workspace ? (
         <>
           {activeTab === "overview" && (
@@ -822,7 +823,9 @@ export default function UnifiedTeacherPage() {
                     placeholder="Optional note for Class Teacher"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   />
-                  <PrimaryButton type="submit">Submit Teaching Request</PrimaryButton>
+                  <PrimaryButton type="submit" disabled={!reqClassSubjectId}>
+                    Submit Teaching Request
+                  </PrimaryButton>
                 </form>
               </SectionCard>
             </div>

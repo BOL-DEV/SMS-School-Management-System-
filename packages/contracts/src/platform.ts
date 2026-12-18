@@ -46,16 +46,19 @@ export const createPlatformAdminSchema = z.object({
   fullName: z.string().trim().min(2).max(180),
   username: z.string().trim().toLowerCase().min(3).max(80).optional(),
   email: z.string().trim().email().max(254).optional(),
-  phoneNumber: z.string().trim().max(40).optional(),
   password: z.string().min(8).max(200),
+  roleName: z.string().trim().min(2).max(100).optional(),
+  permissionKeys: z.array(z.string().trim().min(3)).min(1).optional(),
   roleId: z.string().uuid().optional(),
 });
 export type CreatePlatformAdminDto = z.infer<typeof createPlatformAdminSchema>;
 
-export const createPlatformRoleSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  permissionKeys: z.array(z.string().trim().min(3)).min(1),
+export const updatePlatformAdminSchema = z.object({
+  fullName: z.string().trim().min(2).max(180).optional(),
+  email: z.string().trim().email().max(254).nullable().optional(),
+  roleName: z.string().trim().min(2).max(100).optional(),
+  permissionKeys: z.array(z.string().trim().min(3)).min(1).optional(),
 });
-export type CreatePlatformRoleDto = z.infer<typeof createPlatformRoleSchema>;
+export type UpdatePlatformAdminDto = z.infer<typeof updatePlatformAdminSchema>;
 
 export { organizationStatusSchema };

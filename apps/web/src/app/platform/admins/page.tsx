@@ -2,11 +2,19 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
-import { KeyRound, Plus, Shield } from "lucide-react";
+import {
+  PLATFORM_PERMISSION_DEFINITIONS,
+  type AuthAccountDto,
+} from "@bolxolve/contracts";
+import { KeyRound, Pencil, Plus, Shield } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  PLATFORM_PERMISSION_PRESETS,
+  PermissionSelector,
+} from "@/components/ui/permission-selector";
+import {
   EmptyState,
+  InlineLoadingState,
   ModalDialog,
   PageHeader,
   PrimaryButton,
@@ -18,16 +26,12 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
-import type { PlatformAdminDto, PlatformRoleDto } from "@/lib/platform-types";
+import type { PlatformAdminDto } from "@/lib/platform-types";
 
 export default function PlatformAdministratorsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [admins, setAdmins] = useState<PlatformAdminDto[]>([]);
-  const [roles, setRoles] = useState<PlatformRoleDto[]>([]);
-  const [platformPermissions, setPlatformPermissions] = useState<
-    Array<{ id: string; key: string; description: string }>
-  >([]);
 
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
@@ -35,19 +39,38 @@ export default function PlatformAdministratorsPage() {
   // Create Platform Admin Modal
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [temporaryPassword, setTemporaryPassword] = useState("");
-  const [selectedRoleId, setSelectedRoleId] = useState("");
-
-  // Create Platform Role Modal
-  const [createRoleOpen, setCreateRoleOpen] = useState(false);
   const [roleName, setRoleName] = useState("");
-  const [selectedPermKeys, setSelectedPermKeys] = useState<string[]>([
-    "platform.organizations.view",
-    "platform.audit.view",
-  ]);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [selectedPermKeys, setSelectedPermKeys] = useState<string[]>([]);
+
+  // Edit Platform Admin Modal
+  const [editTarget, setEditTarget] = useState<PlatformAdminDto | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editRoleName, setEditRoleName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editPermKeys, setEditPermKeys] = useState<string[]>([]);
+
+  const isEditAdminDirty = (() => {
+    if (!editTarget) return false;
+    const initialRoleName = editTarget.accountRoles[0]?.role.name ?? "Platform Administrator";
+    const initialKeys = Array.from(
+      new Set(
+        editTarget.accountRoles.flatMap((ar) =>
+          ar.role.rolePermissions.map((rp) => rp.permission.key),
+        ),
+      ),
+    )
+      .sort()
+      .join(",");
+    const currentKeys = [...editPermKeys].sort().join(",");
+    return (
+      editFullName.trim() !== editTarget.fullName.trim() ||
+      editRoleName.trim() !== initialRoleName.trim() ||
+      editEmail.trim() !== (editTarget.email ?? "").trim() ||
+      currentKeys !== initialKeys
+    );
+  })();
 
   // Reset Password Modal
   const [resetTarget, setResetTarget] = useState<PlatformAdminDto | null>(null);
@@ -59,16 +82,9 @@ export default function PlatformAdministratorsPage() {
   const loadAdmins = useCallback(async () => {
     const res = await apiFetch<{
       admins: PlatformAdminDto[];
-      roles: PlatformRoleDto[];
-      platformPermissions: Array<{ id: string; key: string; description: string }>;
     }>("/api/v1/platform/admins");
     setAdmins(res.admins);
-    setRoles(res.roles);
-    setPlatformPermissions(res.platformPermissions);
-    if (!selectedRoleId && res.roles[0]) {
-      setSelectedRoleId(res.roles[0].id);
-    }
-  }, [selectedRoleId]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,24 +115,27 @@ export default function PlatformAdministratorsPage() {
     return () => {
       active = false;
     };
-  }, [loadAdmins, router]);
+  }, [loadAdmins, router, setError]);
 
   const handleCreateAdmin = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (selectedPermKeys.length === 0) {
+      setError("Select at least one permission for the platform administrator.");
+      return;
+    }
     try {
       const res = await apiFetch<{ admin: { username: string; fullName: string } }>(
         "/api/v1/platform/admins",
         {
           method: "POST",
           body: JSON.stringify({
-            fullName,
-            ...(username.trim() ? { username: username.trim().toLowerCase() } : {}),
+            fullName: fullName.trim(),
+            roleName: roleName.trim() || "Platform Administrator",
             ...(email.trim() ? { email: email.trim() } : {}),
-            ...(phoneNumber.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
-            password: temporaryPassword,
-            ...(selectedRoleId ? { roleId: selectedRoleId } : {}),
+            password,
+            permissionKeys: selectedPermKeys,
           }),
         },
       );
@@ -125,34 +144,56 @@ export default function PlatformAdministratorsPage() {
       );
       setCreateAdminOpen(false);
       setFullName("");
-      setUsername("");
+      setRoleName("");
       setEmail("");
-      setPhoneNumber("");
-      setTemporaryPassword("");
+      setPassword("");
+      setSelectedPermKeys([]);
       await loadAdmins();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create platform admin");
     }
   };
 
-  const handleCreateRole = async (e: FormEvent) => {
+  const openEditAdmin = (adm: PlatformAdminDto) => {
+    const primaryRole = adm.accountRoles[0]?.role;
+    const currentKeys = Array.from(
+      new Set(
+        adm.accountRoles.flatMap((ar) =>
+          ar.role.rolePermissions.map((rp) => rp.permission.key),
+        ),
+      ),
+    );
+    setEditTarget(adm);
+    setEditFullName(adm.fullName);
+    setEditRoleName(primaryRole?.name ?? "Platform Administrator");
+    setEditEmail(adm.email ?? "");
+    setEditPermKeys(currentKeys);
+  };
+
+  const handleUpdateAdmin = async (e: FormEvent) => {
     e.preventDefault();
+    if (!editTarget) return;
     setError(null);
     setNotice(null);
+    if (editPermKeys.length === 0) {
+      setError("Select at least one permission.");
+      return;
+    }
     try {
-      await apiFetch("/api/v1/platform/roles", {
-        method: "POST",
+      await apiFetch(`/api/v1/platform/admins/${editTarget.id}`, {
+        method: "PATCH",
         body: JSON.stringify({
-          name: roleName,
-          permissionKeys: selectedPermKeys,
+          fullName: editFullName.trim(),
+          roleName: editRoleName.trim() || "Platform Administrator",
+          email: editEmail.trim() || null,
+          permissionKeys: editPermKeys,
         }),
       });
-      setNotice(`Created least-privilege platform role "${roleName}".`);
-      setCreateRoleOpen(false);
-      setRoleName("");
+      setNotice(`Updated platform administrator @${editTarget.username}.`);
+      setEditTarget(null);
       await loadAdmins();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create platform role");
+      setError(err instanceof ApiClientError ? err.message : "Failed to update platform admin");
     }
   };
 
@@ -193,63 +234,63 @@ export default function PlatformAdministratorsPage() {
     }
   };
 
-  const togglePermKey = (key: string) => {
-    setSelectedPermKeys((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
-  };
-
   const adminsPagination = usePagination(admins, 10);
 
   return (
     <AppShell activeNav="platform-admins" account={account}>
       <PageHeader
         title="Platform Administrators"
-        subtitle="Manage internal BOLXOLVE platform administration accounts and least-privilege platform roles. School organization and branch users are managed inside their respective workspaces."
+        subtitle="Manage BOLXOLVE platform administration accounts and configure per-user permissions directly."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <SecondaryButton type="button" onClick={() => setCreateRoleOpen(true)}>
-              <Shield className="w-3.5 h-3.5" />
-              <span>New Platform Role</span>
-            </SecondaryButton>
-            <PrimaryButton type="button" onClick={() => setCreateAdminOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Platform Admin</span>
-            </PrimaryButton>
-          </div>
+          <PrimaryButton
+            type="button"
+            onClick={() => {
+              setFullName("");
+              setRoleName("Platform Administrator");
+              setEmail("");
+              setPassword("");
+              setSelectedPermKeys([]);
+              setCreateAdminOpen(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Platform Admin</span>
+          </PrimaryButton>
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <SectionCard
-          title={`BOLXOLVE Platform Admins (${admins.length})`}
-          description="Internal platform staff with audited permission levels."
-          className="lg:col-span-8"
-          noPadding
-        >
-          {loading ? (
-            <div className="p-6 text-xs text-[var(--text-muted)]">
-              Loading platform administrators...
-            </div>
-          ) : admins.length === 0 ? (
-            <EmptyState
-              icon={<Shield className="w-5 h-5" />}
-              title="No platform administrators found"
-              description="Provision a BOLXOLVE administrator above."
-            />
-          ) : (
-            <>
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-5 py-3">Administrator</th>
-                    <th className="px-4 py-3">Platform Role</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-5 py-3 text-right">Controls</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {adminsPagination.paginatedItems.map((adm) => (
+      <SectionCard
+        title={`BOLXOLVE Platform Admins (${admins.length})`}
+        description="Configure role label and permissions directly when provisioning or editing each administrator."
+        noPadding
+      >
+        {loading ? (
+          <InlineLoadingState label="Loading platform administrators..." />
+        ) : admins.length === 0 ? (
+          <EmptyState
+            icon={<Shield className="w-5 h-5" />}
+            title="No platform administrators found"
+            description="Provision a BOLXOLVE administrator above."
+          />
+        ) : (
+          <>
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-5 py-3">Administrator</th>
+                  <th className="px-4 py-3">Platform Role &amp; Access</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {adminsPagination.paginatedItems.map((adm) => {
+                  const permCount = new Set(
+                    adm.accountRoles.flatMap((ar) =>
+                      ar.role.rolePermissions.map((rp) => rp.permission.key),
+                    ),
+                  ).size;
+                  return (
                     <tr key={adm.id}>
                       <td className="px-5 py-3">
                         <p className="font-semibold text-sm">{adm.fullName}</p>
@@ -259,7 +300,12 @@ export default function PlatformAdministratorsPage() {
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        {adm.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                        <p className="font-semibold">
+                          {adm.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {permCount} permission(s) granted
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={adm.status} dot>
@@ -267,7 +313,15 @@ export default function PlatformAdministratorsPage() {
                         </StatusBadge>
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <div className="inline-flex gap-1.5">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => openEditAdmin(adm)}
+                            className="py-1 px-2 text-[11px]"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </SecondaryButton>
                           {adm.id !== account?.id && (
                             <SecondaryButton
                               type="button"
@@ -288,183 +342,170 @@ export default function PlatformAdministratorsPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <TablePagination
-                page={adminsPagination.page}
-                pageSize={adminsPagination.pageSize}
-                totalItems={adminsPagination.totalItems}
-                totalPages={adminsPagination.totalPages}
-                startItem={adminsPagination.startItem}
-                endItem={adminsPagination.endItem}
-                onPageChange={adminsPagination.setPage}
-                onPageSizeChange={adminsPagination.setPageSize}
-              />
-            </>
-          )}
-        </SectionCard>
-
-        <SectionCard
-          title={`Platform Roles (${roles.length})`}
-          description="Least-privilege permission sets scoped exclusively to platform administration."
-          className="lg:col-span-4"
-        >
-          <div className="space-y-3 text-xs">
-            {roles.map((r) => (
-              <div
-                key={r.id}
-                className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-sm">{r.name}</span>
-                  <StatusBadge>{r._count.accountRoles} member(s)</StatusBadge>
-                </div>
-                <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                  {r.rolePermissions.length} permission(s):{" "}
-                  {r.rolePermissions
-                    .slice(0, 4)
-                    .map((rp) => rp.permission.key.replace("platform.", ""))
-                    .join(", ")}
-                  {r.rolePermissions.length > 4
-                    ? ` +${r.rolePermissions.length - 4} more`
-                    : ""}
-                </p>
-              </div>
-            ))}
-          </div>
-        </SectionCard>
-      </div>
+                  );
+                })}
+              </tbody>
+            </table>
+            <TablePagination
+              page={adminsPagination.page}
+              pageSize={adminsPagination.pageSize}
+              totalItems={adminsPagination.totalItems}
+              totalPages={adminsPagination.totalPages}
+              startItem={adminsPagination.startItem}
+              endItem={adminsPagination.endItem}
+              onPageChange={adminsPagination.setPage}
+              onPageSizeChange={adminsPagination.setPageSize}
+            />
+          </>
+        )}
+      </SectionCard>
 
       {/* Add Platform Admin Modal */}
       <ModalDialog
         open={createAdminOpen}
         onClose={() => setCreateAdminOpen(false)}
         title="Add Platform Administrator"
-        subtitle="Creates a BOLXOLVE platform-scoped account with mandatory first-login password setup."
+        subtitle="Creates an active BOLXOLVE platform account with its assigned permissions."
+        maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleCreateAdmin} className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Full Name</label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Tunde Bakare"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={handleCreateAdmin} autoComplete="off" className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Username (Optional)</label>
+              <label className="text-xs font-semibold">Full Name</label>
               <input
                 type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                placeholder="Auto-generated if blank"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                autoComplete="off"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="e.g. Tunde Bakare"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Platform Role</label>
-              <select
-                value={selectedRoleId}
-                onChange={(e) => setSelectedRoleId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Email (Optional)</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Phone (Optional)</label>
               <input
                 type="text"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
+                autoComplete="off"
+                required
+                value={roleName}
+                onChange={(e) => setRoleName(e.target.value)}
+                placeholder="e.g. Billing Operations Officer"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Password (min 8 chars)</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={temporaryPassword}
-              onChange={(e) => setTemporaryPassword(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Email</label>
+              <input
+                type="email"
+                autoComplete="off"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@bolxolve.com"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Password (min 8 chars)</label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 8 characters"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
           </div>
+
+          <PermissionSelector
+            definitions={PLATFORM_PERMISSION_DEFINITIONS}
+            selectedKeys={selectedPermKeys}
+            onChange={setSelectedPermKeys}
+            presets={PLATFORM_PERMISSION_PRESETS}
+          />
+
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setCreateAdminOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Create Platform Admin</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !fullName.trim() ||
+                !roleName.trim() ||
+                password.length < 8 ||
+                selectedPermKeys.length === 0
+              }
+            >
+              Create Platform Admin
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
 
-      {/* Create Least-Privilege Platform Role Modal */}
+      {/* Edit Platform Admin Modal */}
       <ModalDialog
-        open={createRoleOpen}
-        onClose={() => setCreateRoleOpen(false)}
-        title="Create Platform Role"
-        subtitle="Select specific platform.* permissions for least-privilege administration."
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title="Edit Platform Administrator"
+        subtitle={editTarget ? `@${editTarget.username}` : undefined}
+        maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleCreateRole} className="space-y-3 text-xs">
+        <form onSubmit={handleUpdateAdmin} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Full Name</label>
+              <input
+                type="text"
+                required
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Platform Role</label>
+              <input
+                type="text"
+                required
+                value={editRoleName}
+                onChange={(e) => setEditRoleName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+
           <div className="space-y-1">
-            <label className="font-semibold block">Role Name</label>
+            <label className="text-xs font-semibold">Email</label>
             <input
-              type="text"
-              required
-              value={roleName}
-              onChange={(e) => setRoleName(e.target.value)}
-              placeholder="e.g. Billing Operations Reviewer"
+              type="email"
+              value={editEmail}
+              onChange={(e) => setEditEmail(e.target.value)}
+              placeholder="admin@bolxolve.com"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
-          <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-            <label className="font-semibold block">Permissions</label>
-            {platformPermissions.map((p) => (
-              <label
-                key={p.id}
-                className="flex items-start gap-2 p-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedPermKeys.includes(p.key)}
-                  onChange={() => togglePermKey(p.key)}
-                  className="mt-0.5"
-                />
-                <div>
-                  <p className="font-mono-tabular font-semibold">{p.key}</p>
-                  <p className="text-[11px] text-[var(--text-muted)]">{p.description}</p>
-                </div>
-              </label>
-            ))}
-          </div>
+
+          <PermissionSelector
+            definitions={PLATFORM_PERMISSION_DEFINITIONS}
+            selectedKeys={editPermKeys}
+            onChange={setEditPermKeys}
+            presets={PLATFORM_PERMISSION_PRESETS}
+          />
+
           <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setCreateRoleOpen(false)}>
+            <SecondaryButton type="button" onClick={() => setEditTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Create Role</PrimaryButton>
+            <PrimaryButton type="submit" disabled={!isEditAdminDirty}>
+              Save Changes
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -511,11 +552,12 @@ export default function PlatformAdministratorsPage() {
         title="Recover Platform Administrator Account"
         subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
       >
-        <form onSubmit={handleResetPassword} className="space-y-4">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={resetTempPwd}
@@ -527,7 +569,9 @@ export default function PlatformAdministratorsPage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Reset Password</PrimaryButton>
+            <PrimaryButton type="submit" disabled={resetTempPwd.length < 8}>
+              Reset Password
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

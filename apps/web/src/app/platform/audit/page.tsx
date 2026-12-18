@@ -8,6 +8,7 @@ import { Search, ShieldAlert } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   PageHeader,
   SectionCard,
   StatusBadge,
@@ -190,7 +191,7 @@ export default function PlatformSecurityAuditPage() {
 
       <SectionCard title={`Security & Audit Records (${totalItems})`} noPadding>
         {loading ? (
-          <div className="p-6 text-xs text-[var(--text-muted)]">Loading audit records...</div>
+          <InlineLoadingState label="Loading audit records..." />
         ) : events.length === 0 ? (
           <EmptyState
             icon={<ShieldAlert className="w-5 h-5" />}

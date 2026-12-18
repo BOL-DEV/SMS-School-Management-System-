@@ -4,6 +4,7 @@ import {
   createAccountSchema,
   PERMISSIONS,
   resetAccountPasswordSchema,
+  updateAccountSchema,
   updateAccountStatusSchema,
 } from "@bolxolve/contracts";
 import {
@@ -18,6 +19,7 @@ import {
   listScopedAccounts,
   replaceAccountRoles,
   resetScopedAccountPassword,
+  updateScopedAccount,
   updateScopedAccountStatus,
 } from "./accounts.service.js";
 
@@ -49,15 +51,39 @@ router.post(
   "/",
   requirePermission(PERMISSIONS.ACCOUNTS_CREATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const input = createAccountSchema.parse(req.body);
-    const account = await createScopedAccount(authReq.auth!.account, input);
-    res.status(201).json({ account });
-  } catch (error) {
-    next(error);
-  }
-});
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = createAccountSchema.parse(req.body);
+      const account = await createScopedAccount(authReq.auth!.account, input);
+      res.status(201).json({ account });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.patch(
+  "/:accountId",
+  requirePermission(
+    PERMISSIONS.ACCOUNTS_UPDATE,
+    PERMISSIONS.ROLES_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateAccountSchema.parse(req.body);
+      const account = await updateScopedAccount(
+        authReq.auth!.account,
+        String(req.params.accountId),
+        input,
+      );
+      res.status(200).json({ account });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.patch(
   "/:accountId/status",

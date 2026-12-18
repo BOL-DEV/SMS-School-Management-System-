@@ -7,6 +7,7 @@ import { BookOpen, Calendar, Layers, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -67,20 +68,32 @@ export default function BranchAcademicsPage() {
 
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionName, setSessionName] = useState("");
-  const [sessionStart, setSessionStart] = useState("2026-09-01");
-  const [sessionEnd, setSessionEnd] = useState("2027-07-31");
+  const [sessionStart, setSessionStart] = useState("");
+  const [sessionEnd, setSessionEnd] = useState("");
 
   const [editSessionId, setEditSessionId] = useState<string | null>(null);
   const [editSessionName, setEditSessionName] = useState("");
   const [editSessionStart, setEditSessionStart] = useState("");
   const [editSessionEnd, setEditSessionEnd] = useState("");
+  const [editSessionInitial, setEditSessionInitial] = useState<{
+    name: string;
+    startDate: string;
+    endDate: string;
+  } | null>(null);
 
   const [editTermId, setEditTermId] = useState<string | null>(null);
   const [editTermName, setEditTermName] = useState("");
-  const [editTermSeq, setEditTermSeq] = useState("1");
+  const [editTermSeq, setEditTermSeq] = useState("");
   const [editTermStart, setEditTermStart] = useState("");
   const [editTermEnd, setEditTermEnd] = useState("");
   const [editTermPromo, setEditTermPromo] = useState(false);
+  const [editTermInitial, setEditTermInitial] = useState<{
+    name: string;
+    seq: string;
+    startDate: string;
+    endDate: string;
+    promo: boolean;
+  } | null>(null);
 
   const [deleteSessionTarget, setDeleteSessionTarget] = useState<{
     id: string;
@@ -90,9 +103,9 @@ export default function BranchAcademicsPage() {
 
   const [termSessionId, setTermSessionId] = useState("");
   const [termName, setTermName] = useState("");
-  const [termSeq, setTermSeq] = useState("1");
-  const [termStart, setTermStart] = useState("2026-09-01");
-  const [termEnd, setTermEnd] = useState("2026-12-18");
+  const [termSeq, setTermSeq] = useState("");
+  const [termStart, setTermStart] = useState("");
+  const [termEnd, setTermEnd] = useState("");
   const [termPromo, setTermPromo] = useState(false);
 
   const [className, setClassName] = useState("");
@@ -434,7 +447,7 @@ export default function BranchAcademicsPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading academic structure...</p>
+        <InlineLoadingState label="Loading academic structure..." />
       ) : (
         <>
           {tab === "sessions" && (
@@ -500,7 +513,17 @@ export default function BranchAcademicsPage() {
                     />
                     Promotion Term (Final Session Term)
                   </label>
-                  <PrimaryButton type="submit" className="w-full">
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      !termSessionId ||
+                      !termName.trim() ||
+                      !termSeq ||
+                      !termStart ||
+                      !termEnd
+                    }
+                    className="w-full"
+                  >
                     Add Term to Session
                   </PrimaryButton>
                 </form>
@@ -545,10 +568,17 @@ export default function BranchAcademicsPage() {
                             <SecondaryButton
                               type="button"
                               onClick={() => {
+                                const start = s.startDate.slice(0, 10);
+                                const end = s.endDate.slice(0, 10);
                                 setEditSessionId(s.id);
                                 setEditSessionName(s.name);
-                                setEditSessionStart(s.startDate.slice(0, 10));
-                                setEditSessionEnd(s.endDate.slice(0, 10));
+                                setEditSessionStart(start);
+                                setEditSessionEnd(end);
+                                setEditSessionInitial({
+                                  name: s.name.trim(),
+                                  startDate: start,
+                                  endDate: end,
+                                });
                               }}
                               className="py-1.5 px-2.5 text-xs"
                             >
@@ -611,12 +641,22 @@ export default function BranchAcademicsPage() {
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        const seq = String(t.sequenceNumber);
+                                        const start = t.startDate.slice(0, 10);
+                                        const end = t.endDate.slice(0, 10);
                                         setEditTermId(t.id);
                                         setEditTermName(t.name);
-                                        setEditTermSeq(String(t.sequenceNumber));
-                                        setEditTermStart(t.startDate.slice(0, 10));
-                                        setEditTermEnd(t.endDate.slice(0, 10));
+                                        setEditTermSeq(seq);
+                                        setEditTermStart(start);
+                                        setEditTermEnd(end);
                                         setEditTermPromo(t.isPromotionTerm);
+                                        setEditTermInitial({
+                                          name: t.name.trim(),
+                                          seq,
+                                          startDate: start,
+                                          endDate: end,
+                                          promo: t.isPromotionTerm,
+                                        });
                                       }}
                                       className="text-[11px] font-semibold underline hover:opacity-80"
                                     >
@@ -668,7 +708,11 @@ export default function BranchAcademicsPage() {
                         className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
                       />
                     </div>
-                    <PrimaryButton type="submit" className="w-full">
+                    <PrimaryButton
+                      type="submit"
+                      disabled={!className.trim() || !classCode.trim()}
+                      className="w-full"
+                    >
                       Add Class
                     </PrimaryButton>
                   </form>
@@ -725,7 +769,11 @@ export default function BranchAcademicsPage() {
                     </div>
                     <PrimaryButton
                       type="submit"
-                      disabled={selectedSubjectClassIds.length === 0 || !subjectSessionId}
+                      disabled={
+                        !subjectName.trim() ||
+                        selectedSubjectClassIds.length === 0 ||
+                        !subjectSessionId
+                      }
                       className="w-full"
                     >
                       Add Subject to Selected Classes
@@ -850,7 +898,12 @@ export default function BranchAcademicsPage() {
             <SecondaryButton type="button" onClick={() => setSessionModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Save Session</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={!sessionName.trim() || !sessionStart || !sessionEnd}
+            >
+              Save Session
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -898,7 +951,17 @@ export default function BranchAcademicsPage() {
             <SecondaryButton type="button" onClick={() => setEditSessionId(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Save Changes</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !editSessionInitial ||
+                (editSessionName.trim() === editSessionInitial.name &&
+                  editSessionStart === editSessionInitial.startDate &&
+                  editSessionEnd === editSessionInitial.endDate)
+              }
+            >
+              Save Changes
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -968,7 +1031,19 @@ export default function BranchAcademicsPage() {
             <SecondaryButton type="button" onClick={() => setEditTermId(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Save Changes</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !editTermInitial ||
+                (editTermName.trim() === editTermInitial.name &&
+                  editTermSeq === editTermInitial.seq &&
+                  editTermStart === editTermInitial.startDate &&
+                  editTermEnd === editTermInitial.endDate &&
+                  editTermPromo === editTermInitial.promo)
+              }
+            >
+              Save Changes
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

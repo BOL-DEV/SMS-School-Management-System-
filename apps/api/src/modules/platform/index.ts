@@ -1,10 +1,10 @@
 import { Router } from "express";
 import {
   createPlatformAdminSchema,
-  createPlatformRoleSchema,
   PERMISSIONS,
   resetAccountPasswordSchema,
   updateAccountStatusSchema,
+  updatePlatformAdminSchema,
   updatePlatformConfigSchema,
 } from "@bolxolve/contracts";
 import {
@@ -18,12 +18,12 @@ import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js"
 import { listPlatformAuditLogs } from "./audit.service.js";
 import {
   createPlatformAdmin,
-  createPlatformRole,
   getPlatformConfig,
   getPlatformOverview,
   globalPlatformSearch,
   listPlatformAdmins,
   resetPlatformAdminPassword,
+  updatePlatformAdmin,
   updatePlatformAdminStatus,
   updatePlatformConfig,
 } from "./platform.service.js";
@@ -34,7 +34,7 @@ router.use(authenticateSession, requireCsrf, requireScope("PLATFORM"));
 
 router.get(
   "/overview",
-  requirePermission(PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_OVERVIEW_VIEW),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -48,7 +48,11 @@ router.get(
 
 router.get(
   "/search",
-  requirePermission(PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW),
+  requirePermission(
+    PERMISSIONS.PLATFORM_OVERVIEW_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -63,7 +67,7 @@ router.get(
 
 router.get(
   "/config",
-  requirePermission(PERMISSIONS.PLATFORM_CONFIG_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_CONFIG_MANAGE),
   async (_req, res, next) => {
     try {
       const config = await getPlatformConfig();
@@ -76,7 +80,7 @@ router.get(
 
 router.put(
   "/config",
-  requirePermission(PERMISSIONS.PLATFORM_CONFIG_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_CONFIG_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -91,7 +95,7 @@ router.put(
 
 router.get(
   "/audit",
-  requirePermission(PERMISSIONS.PLATFORM_AUDIT_VIEW, PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_AUDIT_VIEW),
   async (req, res, next) => {
     try {
       const page = typeof req.query.page === "string" ? Number(req.query.page) : undefined;
@@ -119,7 +123,7 @@ router.get(
 
 router.get(
   "/admins",
-  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW),
+  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -133,7 +137,7 @@ router.get(
 
 router.post(
   "/admins",
-  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -146,15 +150,20 @@ router.post(
   },
 );
 
-router.post(
-  "/roles",
-  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+router.patch(
+  "/admins/:adminId",
+  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
-      const input = createPlatformRoleSchema.parse(req.body);
-      const role = await createPlatformRole(authReq.auth!.account, input, req.ip);
-      res.status(201).json({ role });
+      const input = updatePlatformAdminSchema.parse(req.body);
+      const admin = await updatePlatformAdmin(
+        authReq.auth!.account,
+        String(req.params.adminId),
+        input,
+        req.ip,
+      );
+      res.status(200).json({ admin });
     } catch (error) {
       next(error);
     }
@@ -163,7 +172,7 @@ router.post(
 
 router.patch(
   "/admins/:adminId/status",
-  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -187,7 +196,7 @@ router.patch(
 
 router.post(
   "/admins/:adminId/reset-password",
-  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(PERMISSIONS.PLATFORM_ADMINS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

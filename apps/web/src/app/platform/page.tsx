@@ -16,6 +16,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -154,7 +155,7 @@ export default function PlatformOverviewPage() {
         }
       >
         {loading ? (
-          <div className="p-6 text-xs text-[var(--text-muted)]">Loading platform overview...</div>
+          <InlineLoadingState label="Loading platform overview..." />
         ) : recentOrgsPagination.totalItems === 0 ? (
           <EmptyState
             icon={<Building2 className="w-5 h-5" />}

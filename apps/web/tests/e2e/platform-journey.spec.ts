@@ -99,27 +99,37 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await signOutViaUi(page);
 
-  // 3. Organization Owner signs straight into /org (ACTIVE immediately), optional /change-password still works -> /org Branch Provisioning
+  // 3. Organization Owner signs straight into /org (ACTIVE immediately), Profile & Security workspace updates details + password -> /org Branch Provisioning
   const ownerNewPass = "OwnerStrong#2026";
   await signInViaUi(page, ownerUsername, ownerTempPass);
   await expect(page).toHaveURL(/\/org/);
 
-  await page.getByRole("link", { name: "Password Security" }).first().click();
-  await expect(page).toHaveURL(/\/change-password/);
+  await page.getByRole("link", { name: "Profile & Security" }).first().click();
+  await expect(page).toHaveURL(/\/profile/);
+  await expect(page.getByRole("navigation", { name: "Workspace Navigation" })).toBeVisible();
+  await page.locator("#profilePhone").fill("+234 800 555 0199");
+  await page.getByRole("button", { name: "Save Profile Details" }).click();
+  await expect(page.getByText(/Profile details updated/i).first()).toBeVisible();
+
   await page.locator("#currentPassword").fill(ownerTempPass);
   await page.locator("#newPassword").fill(ownerNewPass);
   await page.locator("#confirmPassword").fill(ownerNewPass);
-  await page.getByRole("button", { name: "Save Password & Continue" }).click();
-  await expect(page).toHaveURL(/\/org/);
+  await page.getByRole("button", { name: "Update Password" }).click();
+  await expect(page.getByText(/Password updated/i).first()).toBeVisible();
+  await page.getByRole("link", { name: "Overview" }).first().click();
+  await expect(page).toHaveURL(/\/org$/);
 
   await page.getByRole("button", { name: "Create Branch" }).first().click();
-  await page.getByPlaceholder("Lekki Campus", { exact: true }).fill("Ikeja Campus");
-  await page.getByPlaceholder("LEKKI", { exact: true }).fill("IKEJA");
-  await page.getByPlaceholder("lekki-campus", { exact: true }).fill("ikeja-campus");
-  await page.getByRole("button", { name: "Provision Branch" }).click();
+  await expect(page).toHaveURL(/\/org\/branches\/create$/);
+  await page.getByPlaceholder("e.g. Victoria Island Campus", { exact: true }).fill("Ikeja Campus");
+  await page.getByPlaceholder("e.g. VIC", { exact: true }).fill("IKEJA");
+  await page.getByPlaceholder("e.g. victoria-island-campus", { exact: true }).fill("ikeja-campus");
+  await page.getByRole("button", { name: "Create Branch" }).click();
+  await expect(page).toHaveURL(/\/org\/branches\/ikeja-campus$/);
   await expect(page.getByText("Ikeja Campus").first()).toBeVisible();
 
-  await page.getByRole("button", { name: /^Branches \(/i }).click();
+  await page.getByRole("link", { name: "Branches" }).first().click();
+  await expect(page).toHaveURL(/\/org\/branches$/);
   await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
   await expect(page.getByLabel("Rows per page").first()).toBeVisible();
 
@@ -173,15 +183,39 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await signOutViaUi(page);
 
-  // 8. Org Owner Consolidated Billing UI -> Issue Invoice -> Initiate Manual Bank Transfer
+  // 8. Org Owner dedicated routes (Academic Overview, Staff, Settings, Billing -> Issue Invoice -> Initiate Payment)
   await signInViaUi(page, ownerUsername, ownerNewPass);
-  await expect(page).toHaveURL(/\/org/);
-  await page.getByRole("button", { name: /Billing & Statements/i }).first().click();
+  await expect(page).toHaveURL(/\/org$/);
+  await expect(page.getByText("Ikeja Campus").first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Academic Overview" }).first().click();
+  await expect(page).toHaveURL(/\/org\/academics$/);
+  await expect(page.getByText("Ikeja Campus").first()).toBeVisible();
+
+  await page.goto("/org/branches/ikeja-campus");
+  await expect(page).toHaveURL(/\/org\/branches\/ikeja-campus$/);
+  await page.getByRole("button", { name: /^Teachers \(/i }).click();
+  await expect(page.getByRole("button", { name: "Create Teacher" })).toBeVisible();
+  await page.getByRole("button", { name: /^Students \(/i }).click();
+  await expect(page.getByRole("button", { name: "Register Student" })).toBeVisible();
+  await page.getByRole("button", { name: /^Classes & Subjects \(/i }).click();
+  await expect(page.getByRole("button", { name: "Create Class" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Organization Staff" }).first().click();
+  await expect(page).toHaveURL(/\/org\/staff$/);
+  await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Organization Settings" }).first().click();
+  await expect(page).toHaveURL(/\/org\/settings$/);
+  await expect(page.getByText("School Logo").first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Billing" }).first().click();
+  await expect(page).toHaveURL(/\/org\/billing$/);
   await expect(page.getByText(/Ikeja Campus/).first()).toBeVisible();
   await expect(page.getByText(/₦500\.00/).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Issue Invoice Snapshot" }).click();
-  await expect(page.getByText(/Issued INVOICE/i).first()).toBeVisible();
+  await expect(page.getByText(/Issued.*INVOICE/i).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Initiate Payment" }).click();
   await page.getByPlaceholder("Enter payment amount").fill("500");
@@ -235,6 +269,13 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: /^Organization Activity \(/i }).click();
   await expect(page.getByText(/First Term/i).first()).toBeVisible();
 
+  // Verify Organization Settings includes School Logo + Contact Details
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByText("School Logo")).toBeVisible();
+  await page.getByPlaceholder("e.g. Lagos", { exact: true }).fill("Abuja");
+  await page.getByRole("button", { name: "Save Organization Settings" }).click();
+  await expect(page.getByText(/Organization settings updated/i).first()).toBeVisible();
+
   await page.getByRole("button", { name: /^Branches \(/i }).click();
   await page.getByRole("button", { name: "View Branch" }).first().click();
   await expect(page).toHaveURL(/\/platform\/organizations\/zenith-[^/]+\/branches\/ikeja-campus/);
@@ -248,17 +289,31 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator("form").getByRole("button", { name: "Create Class" }).click();
   await expect(page.getByText("SS 1").first()).toBeVisible();
 
-  // Create Branch Administrator via Branch Detail UI (admin roles only)
+  // Create Branch Administrator via Branch Detail UI with inline role & permissions, then edit permissions
   await page.getByRole("button", { name: /^Branch Administrators \(/i }).click();
   await page.getByRole("button", { name: "Create Administrator" }).click();
-  const roleOptionsText = await page.locator("form select").innerText();
-  expect(roleOptionsText).not.toMatch(/Teacher|Student/i);
-  await page.getByPlaceholder("Principal Full Name").fill(`E2E Branch Admin ${admin.suffix}`);
-  await page
-    .getByPlaceholder("Password (min 8 chars)")
-    .fill("BranchAdmin#2026");
+  await page.getByPlaceholder("Administrator Full Name").fill(`E2E Branch Admin ${admin.suffix}`);
+  await page.getByPlaceholder("e.g. Branch Head, Exam Officer").fill("Exam Operations Officer");
+  await page.getByRole("button", { name: "Exam Officer" }).click();
+  await page.getByRole("button", { name: "Admissions Registrar" }).click();
+  await expect(page.getByRole("button", { name: "Exam Officer" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Admissions Registrar" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByPlaceholder("Password (min 8 chars)").fill("BranchAdmin#2026");
   await page.locator("form").getByRole("button", { name: "Create Administrator" }).click();
   await expect(page.getByText(`E2E Branch Admin ${admin.suffix}`).first()).toBeVisible();
+  await expect(page.getByText("Exam Operations Officer").first()).toBeVisible();
+
+  const branchAdminRow = page.locator("tr", { hasText: `E2E Branch Admin ${admin.suffix}` });
+  await branchAdminRow.getByRole("button", { name: "Edit" }).click();
+  await page.locator("form input[type='text']").nth(1).fill("Senior Exam Officer");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByText("Senior Exam Officer").first()).toBeVisible();
 
   // Verify header Add Subject does not pre-select JSS 1 and clicking outside closes modal
   await page.getByRole("button", { name: /^Classes \(/i }).click();
@@ -399,6 +454,25 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("link", { name: "Platform Administrators" }).first().click();
   await expect(page).toHaveURL(/\/platform\/admins/);
   await expect(page.getByText(admin.username).first()).toBeVisible();
+  await expect(page.getByText("New Platform Role")).toHaveCount(0);
+  await expect(page.getByText(/Platform Roles \(/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Add Platform Admin" }).click();
+  await page.getByPlaceholder("e.g. Tunde Bakare").fill(`E2E Limited Admin ${admin.suffix}`);
+  await page.getByPlaceholder("e.g. Billing Operations Officer").fill("Audit & Org Viewer");
+  await page.getByPlaceholder("Min 8 characters").fill("PlatLimited#2026");
+  await page.getByRole("button", { name: "Organization Manager" }).click();
+  await page.getByRole("button", { name: "Billing Operations" }).click();
+  await expect(page.getByRole("button", { name: "Organization Manager" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Billing Operations" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText("Permissions (5 of 9 selected)")).toBeVisible();
+  await page.locator("form").getByRole("button", { name: "Create Platform Admin" }).click();
+  await expect(page.getByText(`E2E Limited Admin ${admin.suffix}`).first()).toBeVisible();
 
   const globalSearch = page.getByLabel("Global platform search");
   await globalSearch.fill("Zainab");

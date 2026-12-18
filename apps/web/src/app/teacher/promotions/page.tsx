@@ -6,6 +6,7 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import { GraduationCap, ShieldAlert, TrendingUp } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -149,7 +150,7 @@ export default function TeacherPromotionsPage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading promotion data...</p>
+        <InlineLoadingState label="Loading promotion data..." />
       ) : (
         <SectionCard
           title="Execute Individual Student Promotion"
@@ -223,7 +224,14 @@ export default function TeacherPromotionsPage() {
                 </select>
               </div>
             </div>
-            <PrimaryButton type="submit">Confirm Promotion</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !promoTermId || !selectedStudentId || !targetSessionId || !targetClassId
+              }
+            >
+              Confirm Promotion
+            </PrimaryButton>
           </form>
         </SectionCard>
       )}

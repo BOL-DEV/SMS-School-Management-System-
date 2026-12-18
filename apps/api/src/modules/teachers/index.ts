@@ -122,7 +122,7 @@ router.post(
 
 router.post(
   "/teaching-assignments/:assignmentId/end",
-  requirePermission(PERMISSIONS.TEACHERS_ASSIGN),
+  requirePermission(PERMISSIONS.TEACHERS_ASSIGN, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

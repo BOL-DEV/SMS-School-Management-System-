@@ -5,9 +5,12 @@ import {
   type ChangePasswordRequestDto,
   type LoginRequestDto,
   type LoginResponseDto,
+  type UpdateOwnProfileDto,
+  type UploadImageAssetDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { toAuthAccountDto } from "../../middleware/auth.js";
+import { storeMediaImage } from "../_shared/media-storage.js";
 import { SESSION_TTL_MS } from "../../security/cookies.js";
 import {
   generateOpaqueToken,
@@ -30,13 +33,13 @@ export interface IssuedSessionResult {
 }
 
 const AUTH_ACCOUNT_INCLUDE = {
-  organization: { select: { slug: true, name: true, status: true } },
+  organization: { select: { slug: true, name: true, status: true, logoUrl: true } },
   branch: {
     select: {
       slug: true,
       name: true,
       status: true,
-      organization: { select: { id: true, slug: true, name: true, status: true } },
+      organization: { select: { id: true, slug: true, name: true, status: true, logoUrl: true } },
     },
   },
   accountRoles: {
@@ -244,6 +247,49 @@ export async function changeOwnPassword(
     csrfToken,
     expiresAt,
   };
+}
+
+export async function updateOwnProfile(
+  actor: AuthAccountDto,
+  input: UpdateOwnProfileDto,
+  ipAddress?: string,
+): Promise<AuthAccountDto> {
+  const prisma = getPrismaClient();
+  const updated = await prisma.userAccount.update({
+    where: { id: actor.id },
+    data: {
+      ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
+      ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+    },
+    include: AUTH_ACCOUNT_INCLUDE,
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: actor.organizationId ?? null,
+    branchId: actor.branchId ?? null,
+    actionType: "AUTH_PROFILE_UPDATED",
+    severity: "INFO",
+    targetType: "USER_ACCOUNT",
+    targetId: actor.id,
+    summary: `Updated profile details for @${actor.username}`,
+    ipAddress,
+  });
+
+  return toAuthAccountDto(updated);
+}
+
+export async function uploadOwnProfileAvatar(
+  actor: AuthAccountDto,
+  input: UploadImageAssetDto,
+  ipAddress?: string,
+): Promise<{ account: AuthAccountDto; avatarUrl: string }> {
+  const avatarUrl = await storeMediaImage("avatars", actor.id, input);
+  const account = await updateOwnProfile(actor, { avatarUrl }, ipAddress);
+  return { account, avatarUrl };
 }
 
 export async function revokeSingleSession(sessionId: string): Promise<void> {

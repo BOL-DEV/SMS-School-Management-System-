@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
+import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
+  type AuthAccountDto,
+} from "@bolxolve/contracts";
 import {
   Activity,
   ArrowLeft,
@@ -12,6 +15,7 @@ import {
   ClipboardCheck,
   GraduationCap,
   KeyRound,
+  Pencil,
   Plus,
   Save,
   School,
@@ -22,9 +26,14 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import {
+  BRANCH_PERMISSION_PRESETS,
+  PermissionSelector,
+} from "@/components/ui/permission-selector";
 import { useFeedback } from "@/components/ui/toast";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -38,7 +47,6 @@ import {
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import type {
   OrganizationBranchControlDetail,
-  OrganizationControlRole,
 } from "@/lib/platform-types";
 
 type BranchSection =
@@ -61,7 +69,6 @@ export default function PlatformBranchDetailPage() {
 
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [detail, setDetail] = useState<OrganizationBranchControlDetail | null>(null);
-  const [branchRoles, setBranchRoles] = useState<OrganizationControlRole[]>([]);
   const [activeSection, setActiveSection] = useState<BranchSection>("overview");
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
@@ -77,10 +84,20 @@ export default function PlatformBranchDetailPage() {
   // Create Branch Administrator modal
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminRoleName, setNewAdminRoleName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
-  const [newAdminPhone, setNewAdminPhone] = useState("");
-  const [newAdminRoleId, setNewAdminRoleId] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
+  const [newAdminPermKeys, setNewAdminPermKeys] = useState<string[]>([]);
+
+  // Edit Branch Administrator modal
+  const [editAdminTarget, setEditAdminTarget] = useState<{
+    id: string;
+    username: string;
+  } | null>(null);
+  const [editAdminFullName, setEditAdminFullName] = useState("");
+  const [editAdminRoleName, setEditAdminRoleName] = useState("");
+  const [editAdminEmail, setEditAdminEmail] = useState("");
+  const [editAdminPermKeys, setEditAdminPermKeys] = useState<string[]>([]);
 
   // Create Teacher modal
   const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
@@ -158,6 +175,9 @@ export default function PlatformBranchDetailPage() {
   const [editSessionTarget, setEditSessionTarget] = useState<{
     id: string;
     name: string;
+    initialName: string;
+    initialStart: string;
+    initialEnd: string;
   } | null>(null);
   const [editSessionName, setEditSessionName] = useState("");
   const [editSessionStart, setEditSessionStart] = useState("");
@@ -165,6 +185,11 @@ export default function PlatformBranchDetailPage() {
   const [editTermTarget, setEditTermTarget] = useState<{
     id: string;
     name: string;
+    initialName: string;
+    initialSeq: string;
+    initialStart: string;
+    initialEnd: string;
+    initialPromo: boolean;
   } | null>(null);
   const [editTermName, setEditTermName] = useState("");
   const [editTermSeq, setEditTermSeq] = useState("1");
@@ -178,6 +203,12 @@ export default function PlatformBranchDetailPage() {
   } | null>(null);
 
   const [actionBusy, setActionBusy] = useState(false);
+  const [editAdminInitial, setEditAdminInitial] = useState<{
+    fullName: string;
+    roleName: string;
+    email: string;
+    permKeysKey: string;
+  } | null>(null);
 
   // Branch Workflow Settings
   const [resultEntryMode, setResultEntryMode] = useState<"CLASS_TEACHER" | "SUBJECT_TEACHER">(
@@ -223,17 +254,6 @@ export default function PlatformBranchDetailPage() {
     const res = await apiFetch<OrganizationBranchControlDetail>(
       `/api/v1/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchSlug)}/detail`,
     );
-    const rolesRes = await apiFetch<{ roles: OrganizationControlRole[] }>(
-      `/api/v1/access-control/roles?branchId=${encodeURIComponent(res.branch.id)}`,
-    );
-    const adminRoles = rolesRes.roles.filter(
-      (r) => r.scopeType === "BRANCH" && !/teacher|student/i.test(r.name),
-    );
-    setBranchRoles(adminRoles);
-    if (adminRoles.length > 0) {
-      const preferred = adminRoles.find((r) => r.name === "Branch Head") ?? adminRoles[0];
-      setNewAdminRoleId((prev) => prev || preferred.id);
-    }
 
     setDetail(res);
     setBranchName(res.branch.name);
@@ -401,7 +421,11 @@ export default function PlatformBranchDetailPage() {
 
   const handleCreateAdmin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!detail || !newAdminRoleId) return;
+    if (!detail) return;
+    if (newAdminPermKeys.length === 0) {
+      setError("Select at least one permission for the branch administrator.");
+      return;
+    }
     setActionBusy(true);
     setError(null);
     setNotice(null);
@@ -411,26 +435,82 @@ export default function PlatformBranchDetailPage() {
         {
           method: "POST",
           body: JSON.stringify({
-            fullName: newAdminName,
+            fullName: newAdminName.trim(),
+            roleName: newAdminRoleName.trim() || "Branch Administrator",
             ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
-            ...(newAdminPhone.trim() ? { phoneNumber: newAdminPhone.trim() } : {}),
             password: newAdminPassword,
             scopeType: "BRANCH",
             branchId: detail.branch.id,
-            roleIds: [newAdminRoleId],
+            permissionKeys: newAdminPermKeys,
           }),
         },
       );
       setNotice(`Created branch administrator @${res.account.username} (${res.account.fullName}).`);
       setCreateAdminOpen(false);
       setNewAdminName("");
+      setNewAdminRoleName("");
       setNewAdminEmail("");
-      setNewAdminPhone("");
       setNewAdminPassword("");
+      setNewAdminPermKeys([]);
       await loadDetail();
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to create branch administrator",
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const openEditBranchAdmin = (acc: OrganizationBranchControlDetail["branchAccounts"][number]) => {
+    const primaryRole = acc.accountRoles[0]?.role;
+    const keys = Array.from(
+      new Set(
+        acc.accountRoles.flatMap((ar) =>
+          (ar.role.rolePermissions ?? []).map((rp) => rp.permission.key),
+        ),
+      ),
+    );
+    const nextRoleName = primaryRole?.name ?? "Branch Administrator";
+    setEditAdminTarget({ id: acc.id, username: acc.username });
+    setEditAdminFullName(acc.fullName);
+    setEditAdminRoleName(nextRoleName);
+    setEditAdminEmail(acc.email ?? "");
+    setEditAdminPermKeys(keys);
+    setEditAdminInitial({
+      fullName: acc.fullName.trim(),
+      roleName: nextRoleName.trim(),
+      email: (acc.email ?? "").trim(),
+      permKeysKey: [...keys].sort().join(","),
+    });
+  };
+
+  const handleUpdateBranchAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editAdminTarget) return;
+    if (editAdminPermKeys.length === 0) {
+      setError("Select at least one permission.");
+      return;
+    }
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/accounts/${editAdminTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editAdminFullName.trim(),
+          roleName: editAdminRoleName.trim() || "Branch Administrator",
+          email: editAdminEmail.trim() || null,
+          permissionKeys: editAdminPermKeys,
+        }),
+      });
+      setNotice(`Updated branch administrator @${editAdminTarget.username}.`);
+      setEditAdminTarget(null);
+      await loadDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to update branch administrator",
       );
     } finally {
       setActionBusy(false);
@@ -1083,7 +1163,7 @@ export default function PlatformBranchDetailPage() {
       </div>
 
       {loading ? (
-        <div className="p-6 text-xs text-[var(--text-muted)]">Loading branch detail...</div>
+        <InlineLoadingState label="Loading branch detail..." />
       ) : !detail ? (
         <EmptyState
           icon={<School className="w-5 h-5" />}
@@ -1261,7 +1341,16 @@ export default function PlatformBranchDetailPage() {
                     <option value="SUSPENDED">SUSPENDED — Lock branch access &amp; revoke sessions</option>
                   </select>
                 </div>
-                <PrimaryButton type="submit">
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    branchName.trim() === detail.branch.name.trim() &&
+                    branchCode.trim().toUpperCase() === detail.branch.code.trim().toUpperCase() &&
+                    branchAddress.trim() === (detail.branch.address ?? "").trim() &&
+                    branchPhone.trim() === (detail.branch.phoneNumber ?? "").trim() &&
+                    branchStatus === (detail.branch.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE")
+                  }
+                >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Branch Profile</span>
                 </PrimaryButton>
@@ -1313,7 +1402,14 @@ export default function PlatformBranchDetailPage() {
                             </p>
                           </td>
                           <td className="px-4 py-3 hidden sm:table-cell">
-                            {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                            <p className="font-semibold">
+                              {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                            </p>
+                            {acc.accountRoles[0]?.role.rolePermissions && (
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                {acc.accountRoles[0].role.rolePermissions.length} permission(s)
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <StatusBadge status={acc.status} dot>
@@ -1321,7 +1417,15 @@ export default function PlatformBranchDetailPage() {
                             </StatusBadge>
                           </td>
                           <td className="px-5 py-3 text-right">
-                            <div className="inline-flex gap-1.5">
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => openEditBranchAdmin(acc)}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </SecondaryButton>
                               <SecondaryButton
                                 type="button"
                                 onClick={() =>
@@ -1850,10 +1954,18 @@ export default function PlatformBranchDetailPage() {
                           <SecondaryButton
                             type="button"
                             onClick={() => {
-                              setEditSessionTarget({ id: ses.id, name: ses.name });
+                              const start = ses.startDate.slice(0, 10);
+                              const end = ses.endDate.slice(0, 10);
+                              setEditSessionTarget({
+                                id: ses.id,
+                                name: ses.name,
+                                initialName: ses.name.trim(),
+                                initialStart: start,
+                                initialEnd: end,
+                              });
                               setEditSessionName(ses.name);
-                              setEditSessionStart(ses.startDate.slice(0, 10));
-                              setEditSessionEnd(ses.endDate.slice(0, 10));
+                              setEditSessionStart(start);
+                              setEditSessionEnd(end);
                             }}
                             className="py-1 px-2 text-[11px]"
                           >
@@ -1923,12 +2035,24 @@ export default function PlatformBranchDetailPage() {
                               <SecondaryButton
                                 type="button"
                                 onClick={() => {
-                                  setEditTermTarget({ id: t.id, name: t.name });
+                                  const seq = String(t.sequenceNumber);
+                                  const start = t.startDate.slice(0, 10);
+                                  const end = t.endDate.slice(0, 10);
+                                  const promo = Boolean(t.isPromotionTerm);
+                                  setEditTermTarget({
+                                    id: t.id,
+                                    name: t.name,
+                                    initialName: t.name.trim(),
+                                    initialSeq: seq,
+                                    initialStart: start,
+                                    initialEnd: end,
+                                    initialPromo: promo,
+                                  });
                                   setEditTermName(t.name);
-                                  setEditTermSeq(String(t.sequenceNumber));
-                                  setEditTermStart(t.startDate.slice(0, 10));
-                                  setEditTermEnd(t.endDate.slice(0, 10));
-                                  setEditTermPromo(Boolean(t.isPromotionTerm));
+                                  setEditTermSeq(seq);
+                                  setEditTermStart(start);
+                                  setEditTermEnd(end);
+                                  setEditTermPromo(promo);
                                 }}
                                 className="py-0.5 px-1.5 text-[10px]"
                               >
@@ -2065,7 +2189,17 @@ export default function PlatformBranchDetailPage() {
                   </div>
                 </div>
 
-                <PrimaryButton type="submit">
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    !detail.branch.branchSettings ||
+                    (resultEntryMode === detail.branch.branchSettings.resultEntryMode &&
+                      approvalMode === detail.branch.branchSettings.approvalMode &&
+                      cumulativeVisibilityMode ===
+                        detail.branch.branchSettings.cumulativeVisibilityMode &&
+                      annualResultMode === detail.branch.branchSettings.annualResultMode)
+                  }
+                >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Branch Settings</span>
                 </PrimaryButton>
@@ -2170,11 +2304,12 @@ export default function PlatformBranchDetailPage() {
         title="Reset Account Password"
         subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
       >
-        <form onSubmit={handleResetPassword} className="space-y-4">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={resetTempPassword}
@@ -2187,7 +2322,9 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Reset Password</PrimaryButton>
+            <PrimaryButton type="submit" disabled={resetTempPassword.length < 8}>
+              Reset Password
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2198,24 +2335,38 @@ export default function PlatformBranchDetailPage() {
         onClose={() => setCreateAdminOpen(false)}
         title="Create Branch Administrator"
         subtitle={detail ? `Scoped to ${detail.branch.name}` : undefined}
+        maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleCreateAdmin} autoComplete="off" className="space-y-3.5 text-xs">
-          <div className="space-y-1">
-            <label className="font-semibold block">Full Name</label>
-            <input
-              type="text"
-              name="branch_admin_full_name"
-              autoComplete="off"
-              required
-              value={newAdminName}
-              onChange={(e) => setNewAdminName(e.target.value)}
-              placeholder="Principal Full Name"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
+        <form onSubmit={handleCreateAdmin} autoComplete="off" className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Full Name</label>
+              <input
+                type="text"
+                name="branch_admin_full_name"
+                autoComplete="off"
+                required
+                value={newAdminName}
+                onChange={(e) => setNewAdminName(e.target.value)}
+                placeholder="Administrator Full Name"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Branch Role</label>
+              <input
+                type="text"
+                required
+                value={newAdminRoleName}
+                onChange={(e) => setNewAdminRoleName(e.target.value)}
+                placeholder="e.g. Branch Head, Exam Officer"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-semibold block">Email (Optional)</label>
+              <label className="font-semibold block">Email</label>
               <input
                 type="email"
                 name="branch_admin_email"
@@ -2227,53 +2378,109 @@ export default function PlatformBranchDetailPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="font-semibold block">Phone (Optional)</label>
+              <label className="font-semibold block">Password (min 8 chars)</label>
               <input
-                type="tel"
-                name="branch_admin_phone"
-                autoComplete="off"
-                value={newAdminPhone}
-                onChange={(e) => setNewAdminPhone(e.target.value)}
-                placeholder="+234 800 000 0000"
+                type="password"
+                name="branch_admin_temp_password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={newAdminPassword}
+                onChange={(e) => setNewAdminPassword(e.target.value)}
+                placeholder="Password (min 8 chars)"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <PermissionSelector
+            definitions={BRANCH_ADMIN_PERMISSION_DEFINITIONS}
+            selectedKeys={newAdminPermKeys}
+            onChange={setNewAdminPermKeys}
+            presets={BRANCH_PERMISSION_PRESETS}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateAdminOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy ||
+                !newAdminName.trim() ||
+                !newAdminRoleName.trim() ||
+                newAdminPassword.length < 8 ||
+                newAdminPermKeys.length === 0
+              }
+            >
+              {actionBusy ? "Creating..." : "Create Administrator"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Branch Administrator Modal */}
+      <ModalDialog
+        open={Boolean(editAdminTarget)}
+        onClose={() => setEditAdminTarget(null)}
+        title="Edit Branch Administrator"
+        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleUpdateBranchAdmin} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Full Name</label>
+              <input
+                type="text"
+                required
+                value={editAdminFullName}
+                onChange={(e) => setEditAdminFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Branch Role</label>
+              <input
+                type="text"
+                required
+                value={editAdminRoleName}
+                onChange={(e) => setEditAdminRoleName(e.target.value)}
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
           </div>
           <div className="space-y-1">
-            <label className="font-semibold block">Branch Role</label>
-            <select
-              required
-              value={newAdminRoleId}
-              onChange={(e) => setNewAdminRoleId(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            >
-              {branchRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="font-semibold block">Password (min 8 chars)</label>
+            <label className="font-semibold block">Email</label>
             <input
-              type="password"
-              name="branch_admin_temp_password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={newAdminPassword}
-              onChange={(e) => setNewAdminPassword(e.target.value)}
-              placeholder="Password (min 8 chars)"
+              type="email"
+              value={editAdminEmail}
+              onChange={(e) => setEditAdminEmail(e.target.value)}
+              placeholder="head@school.edu.ng"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
+          <PermissionSelector
+            definitions={BRANCH_ADMIN_PERMISSION_DEFINITIONS}
+            selectedKeys={editAdminPermKeys}
+            onChange={setEditAdminPermKeys}
+            presets={BRANCH_PERMISSION_PRESETS}
+          />
           <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setCreateAdminOpen(false)}>
+            <SecondaryButton type="button" onClick={() => setEditAdminTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy || !newAdminRoleId}>
-              {actionBusy ? "Creating..." : "Create Administrator"}
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy ||
+                !editAdminInitial ||
+                (editAdminFullName.trim() === editAdminInitial.fullName &&
+                  editAdminRoleName.trim() === editAdminInitial.roleName &&
+                  editAdminEmail.trim() === editAdminInitial.email &&
+                  [...editAdminPermKeys].sort().join(",") === editAdminInitial.permKeysKey)
+              }
+            >
+              {actionBusy ? "Saving..." : "Save Changes"}
             </PrimaryButton>
           </div>
         </form>
@@ -2330,7 +2537,10 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setCreateTeacherOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={actionBusy || !newTeacherName.trim() || newTeacherPassword.length < 8}
+            >
               {actionBusy ? "Creating..." : "Create Teacher"}
             </PrimaryButton>
           </div>
@@ -2464,6 +2674,7 @@ export default function PlatformBranchDetailPage() {
                 type="password"
                 required
                 minLength={8}
+                autoComplete="new-password"
                 value={newStudentPortalPwd}
                 onChange={(e) => setNewStudentPortalPwd(e.target.value)}
                 placeholder="Student Portal Password (min 8 chars)"
@@ -2476,7 +2687,18 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setCreateStudentOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy ||
+                !newStudentAdmNo.trim() ||
+                !newStudentFirst.trim() ||
+                !newStudentLast.trim() ||
+                (newStudentEnrollNow &&
+                  (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
+                (newStudentPortalNow && newStudentPortalPwd.length < 8)
+              }
+            >
               {actionBusy ? "Registering..." : "Register Student"}
             </PrimaryButton>
           </div>
@@ -2497,11 +2719,12 @@ export default function PlatformBranchDetailPage() {
             : undefined
         }
       >
-        <form onSubmit={handleProvisionPortal} className="space-y-4">
+        <form onSubmit={handleProvisionPortal} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <input
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={provisionPortalPwd}
@@ -2514,7 +2737,7 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setProvisionPortalStudent(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton type="submit" disabled={actionBusy || provisionPortalPwd.length < 8}>
               {actionBusy ? "Provisioning..." : "Create Portal Account"}
             </PrimaryButton>
           </div>
@@ -2547,7 +2770,7 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setCreateClassOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton type="submit" disabled={actionBusy || !newClassName.trim()}>
               {actionBusy ? "Creating..." : "Create Class"}
             </PrimaryButton>
           </div>
@@ -2617,7 +2840,12 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setCreateSessionOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy || !newSessionName.trim() || !newSessionStart || !newSessionEnd
+              }
+            >
               {actionBusy ? "Creating..." : "Create Session"}
             </PrimaryButton>
           </div>
@@ -2691,7 +2919,12 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setAddTermSession(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy || !newTermName.trim() || !newTermSeq || !newTermStart || !newTermEnd
+              }
+            >
               {actionBusy ? "Adding..." : "Add Term"}
             </PrimaryButton>
           </div>
@@ -2931,7 +3164,12 @@ export default function PlatformBranchDetailPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={actionBusy || selectedSubjectClassIds.length === 0 || !subjectSessionId}
+              disabled={
+                actionBusy ||
+                !newSubjectName.trim() ||
+                selectedSubjectClassIds.length === 0 ||
+                !subjectSessionId
+              }
             >
               {actionBusy ? "Adding..." : "Add Subject"}
             </PrimaryButton>
@@ -2983,7 +3221,16 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setEditSessionTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy ||
+                !editSessionTarget ||
+                (editSessionName.trim() === editSessionTarget.initialName &&
+                  editSessionStart === editSessionTarget.initialStart &&
+                  editSessionEnd === editSessionTarget.initialEnd)
+              }
+            >
               {actionBusy ? "Saving..." : "Save Session"}
             </PrimaryButton>
           </div>
@@ -3056,7 +3303,18 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setEditTermTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy ||
+                !editTermTarget ||
+                (editTermName.trim() === editTermTarget.initialName &&
+                  editTermSeq === editTermTarget.initialSeq &&
+                  editTermStart === editTermTarget.initialStart &&
+                  editTermEnd === editTermTarget.initialEnd &&
+                  editTermPromo === editTermTarget.initialPromo)
+              }
+            >
               {actionBusy ? "Saving..." : "Save Term"}
             </PrimaryButton>
           </div>

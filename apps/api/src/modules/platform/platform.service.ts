@@ -3,15 +3,17 @@ import { getPrismaClient } from "@bolxolve/database";
 import {
   ERROR_CODES,
   PERMISSIONS,
+  PLATFORM_PERMISSION_DEFINITIONS,
   type AuthAccountDto,
   type CreateOrganizationDomainDto,
   type CreatePlatformAdminDto,
-  type CreatePlatformRoleDto,
   type UpdateOrganizationDomainDto,
+  type UpdatePlatformAdminDto,
   type UpdatePlatformConfigDto,
   type VerifyOrganizationDomainDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
+import { applyInlineAccountRole } from "../access-control/role-defaults.js";
 import { generateOpaqueToken, hashPassword, sha256Hex } from "../../security/password.js";
 import { allocateUniqueUsername } from "../../security/username.js";
 import { recordPlatformAudit } from "./audit.service.js";
@@ -403,7 +405,7 @@ export async function listPlatformAdmins(actor: AuthAccountDto) {
   const [admins, roles] = await Promise.all([
     prisma.userAccount.findMany({
       where: { scopeType: "PLATFORM" },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       select: {
         id: true,
         username: true,
@@ -449,6 +451,31 @@ export async function listPlatformAdmins(actor: AuthAccountDto) {
   return { admins, roles, platformPermissions };
 }
 
+async function resolveValidPlatformPermissions(
+  prisma: ReturnType<typeof getPrismaClient>,
+  permissionKeys: string[],
+) {
+  const allowedKeys = new Set<string>(PLATFORM_PERMISSION_DEFINITIONS.map((p) => p.key));
+  const uniqueKeys = [...new Set(permissionKeys)];
+  for (const key of uniqueKeys) {
+    if (!allowedKeys.has(key)) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Platform administrators may only receive valid platform.* permissions (invalid: ${key})`,
+      );
+    }
+  }
+  const perms = await prisma.permission.findMany({
+    where: { key: { in: uniqueKeys } },
+    select: { id: true, key: true },
+  });
+  if (perms.length === 0) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Select at least one valid permission");
+  }
+  return perms;
+}
+
 export async function createPlatformAdmin(
   actor: AuthAccountDto,
   input: CreatePlatformAdminDto,
@@ -457,18 +484,27 @@ export async function createPlatformAdmin(
   assertPlatformScope(actor);
   const prisma = getPrismaClient();
 
-  const role = input.roleId
-    ? await prisma.role.findFirst({
-        where: { id: input.roleId, scopeType: "PLATFORM" },
-      })
-    : await prisma.role.findFirst({
-        where: { scopeType: "PLATFORM", name: "Platform Super Admin" },
-      });
+  let existingRole: { id: string; name: string } | null = null;
+  let permsToAssign: Array<{ id: string; key: string }> | null = null;
 
-  if (!role) {
-    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target platform role not found");
+  if (input.permissionKeys && input.permissionKeys.length > 0) {
+    permsToAssign = await resolveValidPlatformPermissions(prisma, input.permissionKeys);
+  } else {
+    existingRole = input.roleId
+      ? await prisma.role.findFirst({
+          where: { id: input.roleId, scopeType: "PLATFORM" },
+          select: { id: true, name: true },
+        })
+      : await prisma.role.findFirst({
+          where: { scopeType: "PLATFORM", name: "Platform Super Admin" },
+          select: { id: true, name: true },
+        });
+    if (!existingRole) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target platform role not found");
+    }
   }
 
+  const resolvedRoleName = input.roleName?.trim() || existingRole?.name || "Platform Administrator";
   const passwordHash = await hashPassword(input.password);
 
   const created = await prisma.$transaction(async (tx) => {
@@ -478,7 +514,6 @@ export async function createPlatformAdmin(
         username,
         fullName: input.fullName,
         email: input.email ?? null,
-        phoneNumber: input.phoneNumber ?? null,
         passwordHash,
         scopeType: "PLATFORM",
         status: "ACTIVE",
@@ -488,18 +523,32 @@ export async function createPlatformAdmin(
         username: true,
         fullName: true,
         email: true,
-        phoneNumber: true,
         status: true,
         createdAt: true,
       },
     });
-    await tx.accountRole.create({
-      data: {
-        accountId: acc.id,
-        roleId: role.id,
-        assignedByAccountId: actor.id,
-      },
-    });
+
+    if (permsToAssign) {
+      await applyInlineAccountRole(tx, {
+        actorAccountId: actor.id,
+        targetAccountId: acc.id,
+        username: acc.username,
+        scopeType: "PLATFORM",
+        organizationId: null,
+        branchId: null,
+        desiredRoleName: resolvedRoleName,
+        permissionIds: permsToAssign.map((p) => p.id),
+        currentPrimaryRole: null,
+      });
+    } else {
+      await tx.accountRole.create({
+        data: {
+          accountId: acc.id,
+          roleId: existingRole!.id,
+          assignedByAccountId: actor.id,
+        },
+      });
+    }
     return acc;
   });
 
@@ -510,70 +559,129 @@ export async function createPlatformAdmin(
     severity: "WARNING",
     targetType: "PLATFORM_ADMIN",
     targetId: created.id,
-    summary: `Created platform administrator @${created.username} (${role.name})`,
-    metadata: { roleId: role.id, roleName: role.name },
+    summary: `Created platform administrator @${created.username} (${resolvedRoleName})`,
+    metadata: {
+      roleName: resolvedRoleName,
+      ...(permsToAssign ? { permissionKeys: permsToAssign.map((p) => p.key) } : {}),
+    },
     ipAddress,
   });
 
   return created;
 }
 
-export async function createPlatformRole(
+export async function updatePlatformAdmin(
   actor: AuthAccountDto,
-  input: CreatePlatformRoleDto,
+  adminAccountId: string,
+  input: UpdatePlatformAdminDto,
   ipAddress?: string,
 ) {
   assertPlatformScope(actor);
   const prisma = getPrismaClient();
 
-  const validKeys = new Set(
-    Object.values(PERMISSIONS).filter((k) => k.startsWith("platform.")),
-  );
-  for (const key of input.permissionKeys) {
-    if (!validKeys.has(key as (typeof PERMISSIONS)[keyof typeof PERMISSIONS])) {
+  const target = await prisma.userAccount.findFirst({
+    where: { id: adminAccountId, scopeType: "PLATFORM" },
+    include: {
+      accountRoles: {
+        include: {
+          role: {
+            include: {
+              _count: { select: { accountRoles: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!target) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Platform administrator not found");
+  }
+
+  let permsToAssign: Array<{ id: string; key: string }> | null = null;
+  if (input.permissionKeys !== undefined) {
+    permsToAssign = await resolveValidPlatformPermissions(prisma, input.permissionKeys);
+    if (
+      target.id === actor.id &&
+      !permsToAssign.some((p) => p.key === PERMISSIONS.PLATFORM_ADMINS_MANAGE)
+    ) {
       throw new ApiHttpError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        `Platform roles may only receive platform.* permissions (invalid: ${key})`,
+        409,
+        ERROR_CODES.CONFLICT,
+        "You cannot remove platform.admins.manage from your own active account",
       );
     }
   }
 
-  const perms = await prisma.permission.findMany({
-    where: { key: { in: input.permissionKeys } },
-    select: { id: true, key: true },
-  });
-  if (perms.length === 0) {
-    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "No valid permissions selected");
-  }
+  const currentPrimaryRole = target.accountRoles[0]?.role ?? null;
+  const resolvedRoleName =
+    input.roleName?.trim() || currentPrimaryRole?.name || "Platform Administrator";
 
-  const role = await prisma.$transaction(async (tx) => {
-    const created = await tx.role.create({
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.userAccount.update({
+      where: { id: target.id },
       data: {
-        name: input.name,
-        scopeType: "PLATFORM",
-        isSystemRole: false,
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
       },
     });
-    await tx.rolePermission.createMany({
-      data: perms.map((p) => ({ roleId: created.id, permissionId: p.id })),
+
+    if (input.permissionKeys !== undefined || input.roleName !== undefined) {
+      await applyInlineAccountRole(tx, {
+        actorAccountId: actor.id,
+        targetAccountId: target.id,
+        username: target.username,
+        scopeType: "PLATFORM",
+        organizationId: null,
+        branchId: null,
+        desiredRoleName: resolvedRoleName,
+        permissionIds: permsToAssign ? permsToAssign.map((p) => p.id) : null,
+        currentPrimaryRole,
+      });
+    }
+
+    return tx.userAccount.findUniqueOrThrow({
+      where: { id: target.id },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        email: true,
+        status: true,
+        createdAt: true,
+        accountRoles: {
+          include: {
+            role: {
+              select: {
+                id: true,
+                name: true,
+                isSystemRole: true,
+                rolePermissions: {
+                  include: { permission: { select: { key: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
     });
-    return created;
   });
 
   await recordPlatformAudit({
     actorAccountId: actor.id,
     actorUsername: actor.username,
-    actionType: "PLATFORM_ROLE_CREATED",
+    actionType: "PLATFORM_ADMIN_UPDATED",
     severity: "WARNING",
-    targetType: "ROLE",
-    targetId: role.id,
-    summary: `Created platform role "${role.name}" with ${perms.length} permission(s)`,
-    metadata: { permissionKeys: perms.map((p) => p.key) },
+    targetType: "PLATFORM_ADMIN",
+    targetId: target.id,
+    summary: `Updated platform administrator @${target.username} (${resolvedRoleName})`,
+    metadata: {
+      roleName: resolvedRoleName,
+      ...(permsToAssign ? { permissionKeys: permsToAssign.map((p) => p.key) } : {}),
+    },
     ipAddress,
   });
 
-  return role;
+  return updated;
 }
 
 export async function updatePlatformAdminStatus(

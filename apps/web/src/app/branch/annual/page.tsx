@@ -6,6 +6,7 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import { Award, CheckCircle2, FileWarning, Layers } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -153,7 +154,7 @@ export default function BranchAnnualPage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading cumulative &amp; annual controls...</p>
+        <InlineLoadingState label="Loading cumulative & annual controls..." />
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -174,7 +175,9 @@ export default function BranchAnnualPage() {
                     </option>
                   ))}
                 </select>
-                <PrimaryButton type="submit">Finalize Session Annual Results</PrimaryButton>
+                <PrimaryButton type="submit" disabled={!sessionId}>
+                  Finalize Session Annual Results
+                </PrimaryButton>
               </form>
             </SectionCard>
 
@@ -213,7 +216,12 @@ export default function BranchAnnualPage() {
                     className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   />
                 </div>
-                <SecondaryButton type="submit">Resolve Exception with Audit Log</SecondaryButton>
+                <SecondaryButton
+                  type="submit"
+                  disabled={!ssrId.trim() || reason.trim().length < 5}
+                >
+                  Resolve Exception with Audit Log
+                </SecondaryButton>
               </form>
             </SectionCard>
           </div>

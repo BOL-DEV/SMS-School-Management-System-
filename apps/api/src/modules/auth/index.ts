@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { changePasswordRequestSchema, loginRequestSchema } from "@bolxolve/contracts";
+import {
+  changePasswordRequestSchema,
+  loginRequestSchema,
+  updateOwnProfileSchema,
+  uploadImageAssetSchema,
+} from "@bolxolve/contracts";
 import {
   authenticateSession,
   requireCsrf,
@@ -13,6 +18,8 @@ import {
   loginWithPassword,
   revokeAllAccountSessions,
   revokeSingleSession,
+  updateOwnProfile,
+  uploadOwnProfileAvatar,
 } from "./auth.service.js";
 
 const router = Router();
@@ -32,6 +39,28 @@ router.post("/login", async (req, res, next) => {
 router.get("/me", authenticateSession, (req, res) => {
   const authReq = req as AuthenticatedRequest;
   res.status(200).json({ account: authReq.auth!.account });
+});
+
+router.patch("/profile", authenticateSession, requireCsrf, async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = updateOwnProfileSchema.parse(req.body);
+    const account = await updateOwnProfile(authReq.auth!.account, input, req.ip);
+    res.status(200).json({ account });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/profile/avatar", authenticateSession, requireCsrf, async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = uploadImageAssetSchema.parse(req.body);
+    const result = await uploadOwnProfileAvatar(authReq.auth!.account, input, req.ip);
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post(

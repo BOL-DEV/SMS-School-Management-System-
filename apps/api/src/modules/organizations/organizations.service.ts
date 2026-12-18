@@ -5,11 +5,13 @@ import {
   type CreateOrganizationDto,
   type TenantHostContextDto,
   type UpdateOrganizationDto,
+  type UploadImageAssetDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { hashPassword } from "../../security/password.js";
 import { assertOrganizationAccess } from "../../security/tenant-guard.js";
 import { allocateUniqueUsername } from "../../security/username.js";
+import { storeMediaImage } from "../_shared/media-storage.js";
 import {
   assignPermissionsToRole,
   ORGANIZATION_OWNER_DEFAULT_PERMISSIONS,
@@ -219,7 +221,16 @@ export async function getOrganizationById(actor: AuthAccountDto, idOrSlug: strin
           createdAt: true,
           accountRoles: {
             include: {
-              role: { select: { id: true, name: true, scopeType: true } },
+              role: {
+                select: {
+                  id: true,
+                  name: true,
+                  scopeType: true,
+                  rolePermissions: {
+                    include: { permission: { select: { key: true } } },
+                  },
+                },
+              },
             },
           },
         },
@@ -243,81 +254,87 @@ export async function createOrganization(input: CreateOrganizationDto, actor?: A
   });
   const initialStatus = input.status ?? platformConfig?.defaultOrganizationStatus ?? "ACTIVE";
 
-  const result = await prisma.$transaction(async (tx) => {
-    const existingSlug = await tx.schoolOrganization.findFirst({
-      where: { slug: input.slug },
-      select: { id: true },
-    });
-    if (existingSlug) {
-      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Organization slug already exists");
-    }
+  const ownerPasswordHash = input.ownerAccount
+    ? await hashPassword(input.ownerAccount.password)
+    : null;
 
-    const org = await tx.schoolOrganization.create({
-      data: {
-        name: input.name,
-        slug: input.slug,
-        country: input.country,
-        timezone: input.timezone,
-        status: initialStatus,
-      },
-    });
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const existingSlug = await tx.schoolOrganization.findFirst({
+        where: { slug: input.slug },
+        select: { id: true },
+      });
+      if (existingSlug) {
+        throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Organization slug already exists");
+      }
 
-    if (input.billingContactEmail || input.billingContactPhone || input.billingAddress) {
-      await tx.organizationBillingProfile.create({
+      const org = await tx.schoolOrganization.create({
         data: {
-          organizationId: org.id,
-          billingName: org.name,
-          billingEmail: input.billingContactEmail ?? null,
-          billingPhone: input.billingContactPhone ?? null,
-          streetAddress: input.billingAddress ?? null,
-          countryCode: "NG",
+          name: input.name,
+          slug: input.slug,
+          country: input.country,
+          timezone: input.timezone,
+          status: initialStatus,
         },
       });
-    }
 
-    const ownerRole = await tx.role.create({
-      data: {
-        name: "Organization Owner",
-        scopeType: "ORGANIZATION",
-        organizationId: org.id,
-        isSystemRole: true,
-      },
-    });
-    await assignPermissionsToRole(tx, ownerRole.id, ORGANIZATION_OWNER_DEFAULT_PERMISSIONS);
+      if (input.billingContactEmail || input.billingContactPhone || input.billingAddress) {
+        await tx.organizationBillingProfile.create({
+          data: {
+            organizationId: org.id,
+            billingName: org.name,
+            billingEmail: input.billingContactEmail ?? null,
+            billingPhone: input.billingContactPhone ?? null,
+            streetAddress: input.billingAddress ?? null,
+            countryCode: "NG",
+          },
+        });
+      }
 
-    let ownerAccount: { id: string; username: string; fullName: string } | null = null;
-    if (input.ownerAccount) {
-      const username = await allocateUniqueUsername(
-        tx,
-        input.ownerAccount.fullName,
-        input.ownerAccount.username,
-      );
-      const passwordHash = await hashPassword(input.ownerAccount.password);
-      const created = await tx.userAccount.create({
+      const ownerRole = await tx.role.create({
         data: {
-          username,
-          fullName: input.ownerAccount.fullName,
-          email: input.ownerAccount.email ?? null,
-          phoneNumber: input.ownerAccount.phoneNumber ?? null,
-          passwordHash,
+          name: "Organization Owner",
           scopeType: "ORGANIZATION",
           organizationId: org.id,
-          status: "ACTIVE",
-        },
-        select: { id: true, username: true, fullName: true },
-      });
-
-      await tx.accountRole.create({
-        data: {
-          accountId: created.id,
-          roleId: ownerRole.id,
+          isSystemRole: true,
         },
       });
-      ownerAccount = created;
-    }
+      await assignPermissionsToRole(tx, ownerRole.id, ORGANIZATION_OWNER_DEFAULT_PERMISSIONS);
 
-    return { organization: org, ownerRoleId: ownerRole.id, ownerAccount };
-  });
+      let ownerAccount: { id: string; username: string; fullName: string } | null = null;
+      if (input.ownerAccount && ownerPasswordHash) {
+        const username = await allocateUniqueUsername(
+          tx,
+          input.ownerAccount.fullName,
+          input.ownerAccount.username,
+        );
+        const created = await tx.userAccount.create({
+          data: {
+            username,
+            fullName: input.ownerAccount.fullName,
+            email: input.ownerAccount.email ?? null,
+            phoneNumber: input.ownerAccount.phoneNumber ?? null,
+            passwordHash: ownerPasswordHash,
+            scopeType: "ORGANIZATION",
+            organizationId: org.id,
+            status: "ACTIVE",
+          },
+          select: { id: true, username: true, fullName: true },
+        });
+
+        await tx.accountRole.create({
+          data: {
+            accountId: created.id,
+            roleId: ownerRole.id,
+          },
+        });
+        ownerAccount = created;
+      }
+
+      return { organization: org, ownerRoleId: ownerRole.id, ownerAccount };
+    },
+    { maxWait: 10_000, timeout: 20_000 },
+  );
 
   await recordPlatformAudit({
     actorAccountId: actor?.id ?? null,
@@ -365,6 +382,12 @@ export async function updateOrganization(
   }
 
   const shouldRevoke = input.status === "SUSPENDED" || input.status === "ARCHIVED";
+  const hasContactUpdates =
+    input.contactEmail !== undefined ||
+    input.contactPhone !== undefined ||
+    input.streetAddress !== undefined ||
+    input.city !== undefined ||
+    input.stateOrRegion !== undefined;
 
   const updated = await prisma.$transaction(async (tx) => {
     if (shouldRevoke) {
@@ -382,7 +405,7 @@ export async function updateOrganization(
       });
     }
 
-    return tx.schoolOrganization.update({
+    const updatedOrg = await tx.schoolOrganization.update({
       where: { id: orgId },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
@@ -392,6 +415,36 @@ export async function updateOrganization(
         ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
       },
+      include: { billingProfile: true },
+    });
+
+    if (hasContactUpdates) {
+      await tx.organizationBillingProfile.upsert({
+        where: { organizationId: orgId },
+        update: {
+          ...(input.name !== undefined ? { billingName: input.name } : {}),
+          ...(input.contactEmail !== undefined ? { billingEmail: input.contactEmail } : {}),
+          ...(input.contactPhone !== undefined ? { billingPhone: input.contactPhone } : {}),
+          ...(input.streetAddress !== undefined ? { streetAddress: input.streetAddress } : {}),
+          ...(input.city !== undefined ? { city: input.city } : {}),
+          ...(input.stateOrRegion !== undefined ? { stateOrRegion: input.stateOrRegion } : {}),
+        },
+        create: {
+          organizationId: orgId,
+          billingName: input.name ?? existing.name,
+          billingEmail: input.contactEmail ?? null,
+          billingPhone: input.contactPhone ?? null,
+          streetAddress: input.streetAddress ?? null,
+          city: input.city ?? null,
+          stateOrRegion: input.stateOrRegion ?? null,
+          countryCode: "NG",
+        },
+      });
+    }
+
+    return tx.schoolOrganization.findUniqueOrThrow({
+      where: { id: orgId },
+      include: { billingProfile: true },
     });
   });
 
@@ -415,6 +468,18 @@ export async function updateOrganization(
   });
 
   return updated;
+}
+
+export async function uploadOrganizationLogo(
+  actor: AuthAccountDto,
+  idOrSlug: string,
+  input: UploadImageAssetDto,
+) {
+  const orgId = await resolveOrganizationId(actor, idOrSlug);
+  assertOrganizationAccess(actor, orgId);
+  const logoUrl = await storeMediaImage("logos", orgId, input);
+  const organization = await updateOrganization(actor, orgId, { logoUrl });
+  return { organization, logoUrl };
 }
 
 export async function getOrganizationControlDirectory(
@@ -449,7 +514,16 @@ export async function getOrganizationControlDirectory(
         branch: { select: { id: true, name: true, code: true, slug: true } },
         accountRoles: {
           include: {
-            role: { select: { id: true, name: true, scopeType: true } },
+            role: {
+              select: {
+                id: true,
+                name: true,
+                scopeType: true,
+                rolePermissions: {
+                  include: { permission: { select: { key: true } } },
+                },
+              },
+            },
           },
         },
         teacherProfile: {
@@ -643,7 +717,16 @@ export async function getOrganizationBranchControlDetail(
         lastLoginAt: true,
         accountRoles: {
           include: {
-            role: { select: { id: true, name: true, scopeType: true } },
+            role: {
+              select: {
+                id: true,
+                name: true,
+                scopeType: true,
+                rolePermissions: {
+                  include: { permission: { select: { key: true } } },
+                },
+              },
+            },
           },
         },
         teacherProfile: { select: { id: true } },
@@ -922,5 +1005,286 @@ export async function getOrganizationBranchActivity(
       total: filtered.length,
       totalPages: Math.max(1, Math.ceil(filtered.length / safePageSize)),
     },
+  };
+}
+
+export async function getOrganizationOwnerOverview(actor: AuthAccountDto, idOrSlug: string) {
+  const orgId = await resolveOrganizationId(actor, idOrSlug);
+  assertOrganizationAccess(actor, orgId);
+  const prisma = getPrismaClient();
+
+  const [org, orgAdminAccountsCount, branches, resultCounts, activityFeed] = await Promise.all([
+    prisma.schoolOrganization.findUnique({
+      where: { id: orgId },
+      include: { billingProfile: true },
+    }),
+    prisma.userAccount.count({
+      where: { scopeType: "ORGANIZATION", organizationId: orgId },
+    }),
+    prisma.branch.findMany({
+      where: { organizationId: orgId },
+      orderBy: { createdAt: "asc" },
+      include: {
+        branchSettings: true,
+        _count: {
+          select: {
+            students: true,
+            teacherProfiles: true,
+            schoolClasses: true,
+          },
+        },
+        academicSessions: {
+          orderBy: { startDate: "desc" },
+          include: {
+            terms: {
+              orderBy: { sequenceNumber: "desc" },
+            },
+          },
+        },
+        userAccounts: {
+          where: {
+            scopeType: "BRANCH",
+            studentPortalAccount: null,
+          },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            email: true,
+            phoneNumber: true,
+            status: true,
+            accountRoles: {
+              include: {
+                role: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.resultSheet.groupBy({
+      by: ["branchId", "academicTermId", "status"],
+      where: { branch: { organizationId: orgId } },
+      _count: { _all: true },
+    }),
+    getOrganizationBranchActivity(actor, orgId, { page: 1, pageSize: 8 }),
+  ]);
+
+  if (!org) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
+  }
+
+  let totalStudents = 0;
+  let totalBranchStaff = 0;
+  let activeBranches = 0;
+  let suspendedBranches = 0;
+  let branchesNeedingAttention = 0;
+  let activeSessionsCount = 0;
+  let publishedResultBranchesCount = 0;
+
+  const branchSummaries = branches.map((b) => {
+    totalStudents += b._count.students;
+    totalBranchStaff += b.userAccounts.length;
+    if (b.status === "ACTIVE") activeBranches += 1;
+    if (b.status === "SUSPENDED" || b.status === "ARCHIVED") suspendedBranches += 1;
+
+    const branchHeadAccount =
+      b.userAccounts.find(
+        (u) =>
+          u.status === "ACTIVE" &&
+          u.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
+      ) ??
+      b.userAccounts.find((u) => u.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head")) ??
+      null;
+
+    const currentSession =
+      b.academicSessions.find((s) => s.status === "ACTIVE") ?? b.academicSessions[0] ?? null;
+    const currentTerm = currentSession
+      ? currentSession.terms.find((t) => t.status === "ACTIVE") ?? currentSession.terms[0] ?? null
+      : null;
+
+    if (currentSession?.status === "ACTIVE") {
+      activeSessionsCount += 1;
+    }
+
+    const termSheets = currentTerm
+      ? resultCounts.filter((r) => r.branchId === b.id && r.academicTermId === currentTerm.id)
+      : [];
+
+    let totalSheets = 0;
+    let publishedSheets = 0;
+    let approvedSheets = 0;
+    let submittedSheets = 0;
+    let draftSheets = 0;
+
+    for (const row of termSheets) {
+      totalSheets += row._count._all;
+      if (row.status === "PUBLISHED") {
+        publishedSheets += row._count._all;
+      } else if (row.status === "APPROVED") {
+        approvedSheets += row._count._all;
+      } else if (
+        row.status === "SUBMITTED" ||
+        row.status === "UNDER_CLASS_TEACHER_REVIEW" ||
+        row.status === "UNDER_BRANCH_REVIEW"
+      ) {
+        submittedSheets += row._count._all;
+      } else {
+        draftSheets += row._count._all;
+      }
+    }
+
+    const progressPercent =
+      totalSheets > 0 ? Math.round((publishedSheets / totalSheets) * 100) : 0;
+
+    let academicStatusLabel:
+      | "Published"
+      | "Awaiting Review"
+      | "In Progress"
+      | "Not Started"
+      | "No Active Term" = "Not Started";
+    if (!currentTerm) {
+      academicStatusLabel = "No Active Term";
+    } else if (totalSheets > 0 && publishedSheets === totalSheets) {
+      academicStatusLabel = "Published";
+      publishedResultBranchesCount += 1;
+    } else if (submittedSheets > 0 || approvedSheets > 0) {
+      academicStatusLabel = "Awaiting Review";
+    } else if (totalSheets > 0) {
+      academicStatusLabel = "In Progress";
+    }
+
+    const attentionReasons: string[] = [];
+    if (b.status !== "ACTIVE") {
+      attentionReasons.push(`Branch status is ${b.status}`);
+    }
+    if (!b.branchSettings) {
+      attentionReasons.push("Branch result policy not configured");
+    }
+    if (!currentTerm) {
+      attentionReasons.push("No active academic term configured");
+    }
+    if (submittedSheets > 0 || approvedSheets > 0) {
+      attentionReasons.push(
+        `${submittedSheets + approvedSheets} result sheet(s) awaiting review or publication`,
+      );
+    }
+
+    const needsAttention = attentionReasons.length > 0;
+    if (needsAttention) branchesNeedingAttention += 1;
+
+    return {
+      id: b.id,
+      name: b.name,
+      code: b.code,
+      slug: b.slug,
+      address: b.address,
+      phoneNumber: b.phoneNumber,
+      status: b.status,
+      createdAt: b.createdAt,
+      branchSettings: b.branchSettings,
+      studentCount: b._count.students,
+      teacherCount: b._count.teacherProfiles,
+      staffCount: b.userAccounts.length,
+      classCount: b._count.schoolClasses,
+      branchHead: branchHeadAccount
+        ? {
+            id: branchHeadAccount.id,
+            fullName: branchHeadAccount.fullName,
+            username: branchHeadAccount.username,
+            email: branchHeadAccount.email,
+            phoneNumber: branchHeadAccount.phoneNumber,
+          }
+        : null,
+      currentSession: currentSession
+        ? { id: currentSession.id, name: currentSession.name, status: currentSession.status }
+        : null,
+      currentTerm: currentTerm
+        ? {
+            id: currentTerm.id,
+            name: currentTerm.name,
+            sequenceNumber: currentTerm.sequenceNumber,
+            status: currentTerm.status,
+          }
+        : null,
+      resultProgress: {
+        totalSheets,
+        publishedSheets,
+        approvedSheets,
+        submittedSheets,
+        draftSheets,
+        progressPercent,
+        statusLabel: academicStatusLabel,
+      },
+      needsAttention,
+      attentionReasons,
+    };
+  });
+
+  const attentionItems = branchSummaries.flatMap((b) => {
+    const items: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      badge: string;
+      tone: "warning" | "info" | "error";
+      href: string;
+      actionLabel: string;
+    }> = [];
+
+    if (b.resultProgress.submittedSheets + b.resultProgress.approvedSheets > 0) {
+      const pendingCount = b.resultProgress.submittedSheets + b.resultProgress.approvedSheets;
+      items.push({
+        id: `results-${b.id}`,
+        title: `Results awaiting approval or publication — ${b.name}`,
+        subtitle: `${pendingCount} result sheet(s) in ${b.currentSession?.name ?? "current session"} · ${b.currentTerm?.name ?? "current term"}`,
+        badge: "Approval required",
+        tone: "warning",
+        href: `/org/branches/${b.slug}`,
+        actionLabel: "Open Branch",
+      });
+    } else if (!b.currentTerm && b.status === "ACTIVE") {
+      items.push({
+        id: `term-${b.id}`,
+        title: `No active academic term — ${b.name}`,
+        subtitle: "Branch needs an active academic session and term for enrollment and result entry.",
+        badge: "Setup needed",
+        tone: "info",
+        href: `/org/branches/${b.slug}`,
+        actionLabel: "Open Branch",
+      });
+    }
+
+    if (b.status !== "ACTIVE") {
+      items.push({
+        id: `status-${b.id}`,
+        title: `Branch ${b.status.toLowerCase()} — ${b.name}`,
+        subtitle: `Branch access is currently ${b.status.toLowerCase()} (${b.code}).`,
+        badge: b.status,
+        tone: "error",
+        href: `/org/branches/${b.slug}`,
+        actionLabel: "Inspect Branch",
+      });
+    }
+
+    return items;
+  });
+
+  return {
+    organization: org,
+    metrics: {
+      totalStudents,
+      totalBranches: branches.length,
+      activeBranches,
+      suspendedBranches,
+      totalStaff: orgAdminAccountsCount + totalBranchStaff,
+      branchesNeedingAttention,
+      activeSessionsCount,
+      publishedResultBranchesCount,
+    },
+    branches: branchSummaries,
+    attentionItems,
+    recentActivity: activityFeed.activities,
   };
 }

@@ -7,6 +7,7 @@ import { Award, BookOpen, Download, FileText, GraduationCap, Layers } from "luci
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -187,7 +188,7 @@ export default function StudentPortalPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading your published academic records...</p>
+        <InlineLoadingState label="Loading your published academic records..." />
       ) : !overview ? (
         <EmptyState
           icon={<GraduationCap className="w-5 h-5" />}

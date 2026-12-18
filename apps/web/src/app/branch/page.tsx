@@ -3,20 +3,31 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
+import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
+  type AuthAccountDto,
+} from "@bolxolve/contracts";
 import {
   AlertTriangle,
   BookOpen,
   ClipboardCheck,
   GraduationCap,
+  Pencil,
+  Plus,
   Settings2,
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  BRANCH_PERMISSION_PRESETS,
+  PermissionSelector,
+  filterPresetsByAllowedKeys,
+} from "@/components/ui/permission-selector";
+import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PageLoadingState,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -46,10 +57,29 @@ interface ResultSheetSummary {
   classSubject: { subject: { name: string }; schoolClass: { name: string } };
 }
 
+interface BranchAdminAccountItem {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string | null;
+  scopeType: "BRANCH";
+  status: string;
+  teacherProfile?: { id: string } | null;
+  studentPortalAccount?: { id: string } | null;
+  accountRoles: Array<{
+    role: {
+      id: string;
+      name: string;
+      rolePermissions?: Array<{ permission: { key: string } }>;
+    };
+  }>;
+}
+
 export default function BranchConsolePage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [settings, setSettings] = useState<BranchSettingsDto | null>(null);
+  const [initialSettings, setInitialSettings] = useState<BranchSettingsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
@@ -59,9 +89,23 @@ export default function BranchConsolePage() {
   const [classCount, setClassCount] = useState(0);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sheets, setSheets] = useState<ResultSheetSummary[]>([]);
+  const [branchAccounts, setBranchAccounts] = useState<BranchAdminAccountItem[]>([]);
+
+  const [createAdminOpen, setCreateAdminOpen] = useState(false);
+  const [adminFullName, setAdminFullName] = useState("");
+  const [adminRoleName, setAdminRoleName] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminPermKeys, setAdminPermKeys] = useState<string[]>([]);
+
+  const [editAdminTarget, setEditAdminTarget] = useState<BranchAdminAccountItem | null>(null);
+  const [editAdminFullName, setEditAdminFullName] = useState("");
+  const [editAdminRoleName, setEditAdminRoleName] = useState("");
+  const [editAdminEmail, setEditAdminEmail] = useState("");
+  const [editAdminPermKeys, setEditAdminPermKeys] = useState<string[]>([]);
 
   const loadSettingsAndStats = useCallback(async (branchId: string) => {
-    const [settingsRes, studentsRes, teachersRes, classesRes, sessionsRes, sheetsRes] =
+    const [settingsRes, studentsRes, teachersRes, classesRes, sessionsRes, sheetsRes, accountsRes] =
       await Promise.allSettled([
         apiFetch<{ settings: BranchSettingsDto }>(`/api/v1/branches/${branchId}/settings`),
         apiFetch<{ students: Array<{ id: string }> }>("/api/v1/students"),
@@ -69,14 +113,19 @@ export default function BranchConsolePage() {
         apiFetch<{ classes: Array<{ id: string }> }>("/api/v1/academics/classes"),
         apiFetch<{ sessions: SessionSummary[] }>("/api/v1/academics/sessions"),
         apiFetch<{ sheets: ResultSheetSummary[] }>("/api/v1/results/sheets"),
+        apiFetch<{ accounts: BranchAdminAccountItem[] }>(`/api/v1/accounts?branchId=${branchId}`),
       ]);
 
-    if (settingsRes.status === "fulfilled") setSettings(settingsRes.value.settings);
+    if (settingsRes.status === "fulfilled") {
+      setSettings(settingsRes.value.settings);
+      setInitialSettings(settingsRes.value.settings);
+    }
     if (studentsRes.status === "fulfilled") setStudentCount(studentsRes.value.students.length);
     if (teachersRes.status === "fulfilled") setTeacherCount(teachersRes.value.teachers.length);
     if (classesRes.status === "fulfilled") setClassCount(classesRes.value.classes.length);
     if (sessionsRes.status === "fulfilled") setSessions(sessionsRes.value.sessions);
     if (sheetsRes.status === "fulfilled") setSheets(sheetsRes.value.sheets);
+    if (accountsRes.status === "fulfilled") setBranchAccounts(accountsRes.value.accounts);
   }, []);
 
   useEffect(() => {
@@ -113,6 +162,7 @@ export default function BranchConsolePage() {
         },
       );
       setSettings(res.settings);
+      setInitialSettings(res.settings);
       setNotice("Branch result & cumulative settings saved.");
       setPolicyModalOpen(false);
     } catch (err) {
@@ -120,13 +170,132 @@ export default function BranchConsolePage() {
     }
   };
 
+  const assignableBranchPerms = BRANCH_ADMIN_PERMISSION_DEFINITIONS.filter((p) =>
+    account?.permissions.includes(p.key),
+  );
+  const canManageAdmins = Boolean(
+    account?.permissions.includes("accounts.create") ||
+      account?.permissions.includes("accounts.update") ||
+      account?.permissions.includes("roles.manage"),
+  );
+  const adminAccounts = branchAccounts.filter(
+    (a) => !a.teacherProfile && !a.studentPortalAccount,
+  );
+
+  const handleCreateBranchAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!account?.branchId) return;
+    if (adminPermKeys.length === 0) {
+      setError("Select at least one permission.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ account: BranchAdminAccountItem }>("/api/v1/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          fullName: adminFullName.trim(),
+          roleName: adminRoleName.trim() || "Branch Administrator",
+          ...(adminEmail.trim() ? { email: adminEmail.trim() } : {}),
+          password: adminPassword,
+          scopeType: "BRANCH",
+          branchId: account.branchId,
+          permissionKeys: adminPermKeys,
+        }),
+      });
+      setNotice(`Created branch administrator @${res.account.username}.`);
+      setCreateAdminOpen(false);
+      setAdminFullName("");
+      setAdminRoleName("");
+      setAdminEmail("");
+      setAdminPassword("");
+      await loadSettingsAndStats(account.branchId);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to create administrator");
+    }
+  };
+
+  const openEditBranchAdmin = (acc: BranchAdminAccountItem) => {
+    const primaryRole = acc.accountRoles[0]?.role;
+    const keys = Array.from(
+      new Set(
+        acc.accountRoles.flatMap((ar) =>
+          (ar.role.rolePermissions ?? []).map((rp) => rp.permission.key),
+        ),
+      ),
+    );
+    setEditAdminTarget(acc);
+    setEditAdminFullName(acc.fullName);
+    setEditAdminRoleName(primaryRole?.name ?? "Branch Administrator");
+    setEditAdminEmail(acc.email ?? "");
+    setEditAdminPermKeys(keys);
+  };
+
+  const handleUpdateBranchAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editAdminTarget || !account?.branchId) return;
+    if (editAdminPermKeys.length === 0) {
+      setError("Select at least one permission.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/accounts/${editAdminTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editAdminFullName.trim(),
+          roleName: editAdminRoleName.trim() || "Branch Administrator",
+          email: editAdminEmail.trim() || null,
+          permissionKeys: editAdminPermKeys,
+        }),
+      });
+      setNotice(`Updated @${editAdminTarget.username}.`);
+      setEditAdminTarget(null);
+      await loadSettingsAndStats(account.branchId);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update administrator");
+    }
+  };
+
   if (loading) {
     return (
       <AppShell activeNav="branch" account={account}>
-        <p className="text-sm text-[var(--text-muted)]">Loading Branch workspace...</p>
+        <PageLoadingState label="Loading Branch workspace..." />
       </AppShell>
     );
   }
+
+  const isEditAdminDirty = (() => {
+    if (!editAdminTarget) return false;
+    const initialRoleName = editAdminTarget.accountRoles[0]?.role.name ?? "Branch Administrator";
+    const initialKeys = Array.from(
+      new Set(
+        editAdminTarget.accountRoles.flatMap((ar) =>
+          (ar.role.rolePermissions ?? []).map((rp) => rp.permission.key),
+        ),
+      ),
+    )
+      .sort()
+      .join(",");
+    return (
+      editAdminFullName.trim() !== editAdminTarget.fullName.trim() ||
+      editAdminRoleName.trim() !== initialRoleName.trim() ||
+      editAdminEmail.trim() !== (editAdminTarget.email ?? "").trim() ||
+      [...editAdminPermKeys].sort().join(",") !== initialKeys
+    );
+  })();
+
+  const isPolicyDirty = Boolean(
+    settings &&
+      initialSettings &&
+      (settings.resultEntryMode !== initialSettings.resultEntryMode ||
+        settings.approvalMode !== initialSettings.approvalMode ||
+        settings.cumulativeVisibilityMode !== initialSettings.cumulativeVisibilityMode ||
+        settings.annualResultMode !== initialSettings.annualResultMode ||
+        settings.allowSingleTermCumulative !== initialSettings.allowSingleTermCumulative),
+  );
 
   if (account && account.scopeType !== "BRANCH") {
     return (
@@ -412,6 +581,227 @@ export default function BranchConsolePage() {
         )}
       </div>
 
+      {canManageAdmins && (
+        <SectionCard
+          title={`Branch Administrators (${adminAccounts.length})`}
+          description="Create or edit non-teaching branch staff with custom permission sets."
+          noPadding
+          actions={
+            account?.permissions.includes("accounts.create") ? (
+              <PrimaryButton
+                type="button"
+                onClick={() => {
+                  setAdminFullName("");
+                  setAdminRoleName("Branch Administrator");
+                  setAdminEmail("");
+                  setAdminPassword("");
+                  setAdminPermKeys([]);
+                  setCreateAdminOpen(true);
+                }}
+                className="py-1.5 px-3 text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Administrator</span>
+              </PrimaryButton>
+            ) : undefined
+          }
+        >
+          {adminAccounts.length === 0 ? (
+            <div className="p-6 text-xs text-[var(--text-muted)]">
+              No branch administrator accounts loaded yet.
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-5 py-3">Administrator</th>
+                  <th className="px-4 py-3 hidden sm:table-cell">Branch Role</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {adminAccounts.map((adm) => (
+                  <tr key={adm.id}>
+                    <td className="px-5 py-3">
+                      <p className="font-semibold text-sm">{adm.fullName}</p>
+                      <p className="font-mono-tabular text-[var(--text-muted)]">
+                        @{adm.username}
+                        {adm.email ? ` · ${adm.email}` : ""}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 hidden sm:table-cell">
+                      {adm.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={adm.status} dot>
+                        {adm.status}
+                      </StatusBadge>
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => openEditBranchAdmin(adm)}
+                        className="py-1 px-2 text-[11px]"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </SecondaryButton>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </SectionCard>
+      )}
+
+      <ModalDialog
+        open={createAdminOpen}
+        onClose={() => setCreateAdminOpen(false)}
+        title="Create Branch Administrator"
+        subtitle="Provisions an active branch staff account with selected permissions."
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleCreateBranchAdmin} autoComplete="off" className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Full Name</label>
+              <input
+                type="text"
+                required
+                value={adminFullName}
+                onChange={(e) => setAdminFullName(e.target.value)}
+                placeholder="Administrator Full Name"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Branch Role</label>
+              <input
+                type="text"
+                required
+                value={adminRoleName}
+                onChange={(e) => setAdminRoleName(e.target.value)}
+                placeholder="e.g. Exam Officer, Registrar"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Email</label>
+              <input
+                type="email"
+                autoComplete="off"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="staff@school.edu.ng"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Password (min 8 chars)</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                placeholder="Min 8 characters"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <PermissionSelector
+            definitions={assignableBranchPerms}
+            selectedKeys={adminPermKeys}
+            onChange={setAdminPermKeys}
+            presets={filterPresetsByAllowedKeys(
+              BRANCH_PERMISSION_PRESETS,
+              assignableBranchPerms.map((p) => p.key),
+            )}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateAdminOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !adminFullName.trim() ||
+                !adminRoleName.trim() ||
+                adminPassword.length < 8 ||
+                adminPermKeys.length === 0
+              }
+            >
+              Create Administrator
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editAdminTarget)}
+        onClose={() => setEditAdminTarget(null)}
+        title="Edit Branch Administrator"
+        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleUpdateBranchAdmin} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Full Name</label>
+              <input
+                type="text"
+                required
+                value={editAdminFullName}
+                onChange={(e) => setEditAdminFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Branch Role</label>
+              <input
+                type="text"
+                required
+                value={editAdminRoleName}
+                onChange={(e) => setEditAdminRoleName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Email</label>
+            <input
+              type="email"
+              value={editAdminEmail}
+              onChange={(e) => setEditAdminEmail(e.target.value)}
+              placeholder="staff@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <PermissionSelector
+            definitions={assignableBranchPerms}
+            selectedKeys={editAdminPermKeys}
+            onChange={setEditAdminPermKeys}
+            presets={filterPresetsByAllowedKeys(
+              BRANCH_PERMISSION_PRESETS,
+              assignableBranchPerms.map((p) => p.key),
+            )}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditAdminTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={!isEditAdminDirty}>
+              Save Changes
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
       {settings && (
         <ModalDialog
           open={policyModalOpen}
@@ -502,7 +892,9 @@ export default function BranchConsolePage() {
               <SecondaryButton type="button" onClick={() => setPolicyModalOpen(false)}>
                 Cancel
               </SecondaryButton>
-              <PrimaryButton type="submit">Save Branch Policy</PrimaryButton>
+              <PrimaryButton type="submit" disabled={!isPolicyDirty}>
+                Save Branch Policy
+              </PrimaryButton>
             </div>
           </form>
         </ModalDialog>

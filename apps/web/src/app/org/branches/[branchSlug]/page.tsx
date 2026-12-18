@@ -1,0 +1,3841 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
+  type AuthAccountDto,
+} from "@bolxolve/contracts";
+import {
+  ArrowLeft,
+  BookOpen,
+  Calendar,
+  ClipboardCheck,
+  GraduationCap,
+  Info,
+  KeyRound,
+  Pencil,
+  Plus,
+  School,
+  Search,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import {
+  BRANCH_PERMISSION_PRESETS,
+  PermissionSelector,
+  filterPresetsByAllowedKeys,
+} from "@/components/ui/permission-selector";
+import {
+  EmptyState,
+  KpiCard,
+  ModalDialog,
+  PageHeader,
+  PageLoadingState,
+  PrimaryButton,
+  SectionCard,
+  SecondaryButton,
+  StatusBadge,
+  TablePagination,
+  usePagination,
+} from "@/components/ui/stitch-primitives";
+import { useToast } from "@/components/ui/toast";
+import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import type { OrgBranchControlDetailDto } from "@/lib/org-types";
+
+type BranchTab =
+  | "overview"
+  | "administrators"
+  | "teachers"
+  | "students"
+  | "classes"
+  | "academics"
+  | "results";
+
+function deriveClassCode(name: string): string {
+  return (
+    name
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "")
+      .slice(0, 40) || "CLASS"
+  );
+}
+
+export default function OrganizationBranchDetailsPage() {
+  const params = useParams<{ branchSlug: string }>();
+  const branchSlug = params.branchSlug;
+  const router = useRouter();
+  const feedback = useToast();
+
+  const [account, setAccount] = useState<AuthAccountDto | null>(null);
+  const [detail, setDetail] = useState<OrgBranchControlDetailDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<BranchTab>("overview");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Branch status modal
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+
+  // Filters
+  const [teacherSearch, setTeacherSearch] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+  const [classSearch, setClassSearch] = useState("");
+
+  // Create / Edit Branch Admin modals
+  const [createAdminOpen, setCreateAdminOpen] = useState(false);
+  const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminRoleName, setNewAdminRoleName] = useState("");
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [newAdminPassword, setNewAdminPassword] = useState("");
+  const [newAdminPermKeys, setNewAdminPermKeys] = useState<string[]>([]);
+
+  const [editAdminTarget, setEditAdminTarget] = useState<{
+    id: string;
+    username: string;
+  } | null>(null);
+  const [editAdminFullName, setEditAdminFullName] = useState("");
+  const [editAdminRoleName, setEditAdminRoleName] = useState("");
+  const [editAdminEmail, setEditAdminEmail] = useState("");
+  const [editAdminPermKeys, setEditAdminPermKeys] = useState<string[]>([]);
+  const [editAdminInitial, setEditAdminInitial] = useState<{
+    fullName: string;
+    roleName: string;
+    email: string;
+    permKeysKey: string;
+  } | null>(null);
+
+  // Reset Password modal (shared for admins, teachers, student portal accounts)
+  const [resetTarget, setResetTarget] = useState<{
+    id: string;
+    fullName: string;
+    username: string;
+  } | null>(null);
+  const [resetTempPassword, setResetTempPassword] = useState("");
+
+  // Teacher modals (Create, Edit, Assign Class, Assign Subject)
+  const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
+  const [newTeacherName, setNewTeacherName] = useState("");
+  const [newTeacherEmail, setNewTeacherEmail] = useState("");
+  const [newTeacherPassword, setNewTeacherPassword] = useState("");
+
+  const [editTeacherTarget, setEditTeacherTarget] = useState<{
+    accountId: string;
+    username: string;
+    initialName: string;
+    initialEmail: string;
+  } | null>(null);
+  const [editTeacherName, setEditTeacherName] = useState("");
+  const [editTeacherEmail, setEditTeacherEmail] = useState("");
+
+  const [assignClassTarget, setAssignClassTarget] = useState<{
+    teacherProfileId: string;
+    fullName: string;
+  } | null>(null);
+  const [assignClassSessionId, setAssignClassSessionId] = useState("");
+  const [assignClassId, setAssignClassId] = useState("");
+  const [assignClassDate, setAssignClassDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const [assignSubjectTarget, setAssignSubjectTarget] = useState<{
+    teacherProfileId: string;
+    fullName: string;
+  } | null>(null);
+  const [assignSubSessionId, setAssignSubSessionId] = useState("");
+  const [assignSubClassId, setAssignSubClassId] = useState("");
+  const [assignSubSubjectId, setAssignSubSubjectId] = useState("");
+  const [assignSubDate, setAssignSubDate] = useState(new Date().toISOString().slice(0, 10));
+
+  // Student modals (Register, Edit, Enroll, Provision Portal)
+  const [createStudentOpen, setCreateStudentOpen] = useState(false);
+  const [newStudentAdmNo, setNewStudentAdmNo] = useState("");
+  const [newStudentFirst, setNewStudentFirst] = useState("");
+  const [newStudentLast, setNewStudentLast] = useState("");
+  const [newStudentGender, setNewStudentGender] = useState("");
+  const [newStudentEmail, setNewStudentEmail] = useState("");
+  const [newStudentEnrollNow, setNewStudentEnrollNow] = useState(false);
+  const [newStudentSessionId, setNewStudentSessionId] = useState("");
+  const [newStudentClassId, setNewStudentClassId] = useState("");
+  const [newStudentEnrollDate, setNewStudentEnrollDate] = useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [newStudentPortalNow, setNewStudentPortalNow] = useState(false);
+  const [newStudentPortalPwd, setNewStudentPortalPwd] = useState("");
+
+  const [editStudentTarget, setEditStudentTarget] = useState<{
+    id: string;
+    admissionNumber: string;
+    initialFirst: string;
+    initialLast: string;
+    initialGender: string;
+    initialEmail: string;
+    initialStatus: string;
+  } | null>(null);
+  const [editStudentFirst, setEditStudentFirst] = useState("");
+  const [editStudentLast, setEditStudentLast] = useState("");
+  const [editStudentGender, setEditStudentGender] = useState("");
+  const [editStudentEmail, setEditStudentEmail] = useState("");
+  const [editStudentStatus, setEditStudentStatus] = useState("ACTIVE");
+
+  const [enrollStudentTarget, setEnrollStudentTarget] = useState<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+  } | null>(null);
+  const [enrollSessionId, setEnrollSessionId] = useState("");
+  const [enrollClassId, setEnrollClassId] = useState("");
+  const [enrollDate, setEnrollDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const [provisionPortalStudent, setProvisionPortalStudent] = useState<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+  } | null>(null);
+  const [provisionPortalPwd, setProvisionPortalPwd] = useState("");
+
+  // Classes & Subjects modals
+  const [createClassOpen, setCreateClassOpen] = useState(false);
+  const [newClassName, setNewClassName] = useState("");
+
+  const [editClassTarget, setEditClassTarget] = useState<{
+    id: string;
+    initialName: string;
+  } | null>(null);
+  const [editClassName, setEditClassName] = useState("");
+
+  const [addSubjectOpen, setAddSubjectOpen] = useState(false);
+  const [newSubjectName, setNewSubjectName] = useState("");
+  const [newSubjectDesc, setNewSubjectDesc] = useState("");
+  const [subjectSessionId, setSubjectSessionId] = useState("");
+  const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
+
+  // Academic Sessions & Terms modals
+  const [createSessionOpen, setCreateSessionOpen] = useState(false);
+  const [newSessionName, setNewSessionName] = useState("");
+  const [newSessionStart, setNewSessionStart] = useState("");
+  const [newSessionEnd, setNewSessionEnd] = useState("");
+  const [newSessionActivate, setNewSessionActivate] = useState(false);
+
+  const [editSessionTarget, setEditSessionTarget] = useState<{
+    id: string;
+    name: string;
+    initialName: string;
+    initialStart: string;
+    initialEnd: string;
+  } | null>(null);
+  const [editSessionName, setEditSessionName] = useState("");
+  const [editSessionStart, setEditSessionStart] = useState("");
+  const [editSessionEnd, setEditSessionEnd] = useState("");
+
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<{
+    id: string;
+    name: string;
+    termCount: number;
+  } | null>(null);
+
+  const [addTermSession, setAddTermSession] = useState<{ id: string; name: string } | null>(null);
+  const [newTermName, setNewTermName] = useState("");
+  const [newTermSeq, setNewTermSeq] = useState("");
+  const [newTermStart, setNewTermStart] = useState("");
+  const [newTermEnd, setNewTermEnd] = useState("");
+  const [newTermPromo, setNewTermPromo] = useState(false);
+
+  const [editTermTarget, setEditTermTarget] = useState<{
+    id: string;
+    name: string;
+    initialName: string;
+    initialSeq: string;
+    initialStart: string;
+    initialEnd: string;
+    initialPromo: boolean;
+  } | null>(null);
+  const [editTermName, setEditTermName] = useState("");
+  const [editTermSeq, setEditTermSeq] = useState("1");
+  const [editTermStart, setEditTermStart] = useState("");
+  const [editTermEnd, setEditTermEnd] = useState("");
+  const [editTermPromo, setEditTermPromo] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (
+      t === "overview" ||
+      t === "administrators" ||
+      t === "teachers" ||
+      t === "students" ||
+      t === "classes" ||
+      t === "academics" ||
+      t === "results"
+    ) {
+      setActiveTab(t);
+    }
+  }, []);
+
+  const loadDetail = useCallback(
+    async (orgId: string) => {
+      const res = await apiFetch<OrgBranchControlDetailDto>(
+        `/api/v1/organizations/${orgId}/branches/${branchSlug}/detail`,
+      );
+      setDetail(res);
+
+      if (res.academicSessions.length > 0) {
+        const activeSes =
+          res.academicSessions.find((s) => s.status === "ACTIVE") ?? res.academicSessions[0];
+        setNewStudentSessionId((prev) => prev || activeSes.id);
+        setEnrollSessionId((prev) => prev || activeSes.id);
+        setAssignClassSessionId((prev) => prev || activeSes.id);
+        setAssignSubSessionId((prev) => prev || activeSes.id);
+        setSubjectSessionId((prev) => prev || activeSes.id);
+      }
+      if (res.schoolClasses.length > 0) {
+        setNewStudentClassId((prev) => prev || res.schoolClasses[0].id);
+        setEnrollClassId((prev) => prev || res.schoolClasses[0].id);
+        setAssignClassId((prev) => prev || res.schoolClasses[0].id);
+        setAssignSubClassId((prev) => prev || res.schoolClasses[0].id);
+      }
+      if (res.subjects.length > 0) {
+        setAssignSubSubjectId((prev) => prev || res.subjects[0].id);
+      }
+    },
+    [branchSlug],
+  );
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
+      .then(async (res) => {
+        if (!active) return;
+        setAccount(res.account);
+        if (res.account.scopeType === "ORGANIZATION" && res.account.organizationId) {
+          await loadDetail(res.account.organizationId).catch(() => {});
+        }
+        if (active) setLoading(false);
+      })
+      .catch(() => {
+        if (active) router.replace("/login");
+      });
+    return () => {
+      active = false;
+    };
+  }, [router, loadDetail]);
+
+  const reload = async () => {
+    if (account?.organizationId) {
+      await loadDetail(account.organizationId);
+    }
+  };
+
+  // Filtered lists & paginators (always initialized before early returns per React hook rules)
+  const adminAccounts = (detail?.branchAccounts ?? []).filter(
+    (a) => !a.teacherProfile && !a.studentPortalAccount,
+  );
+  const filteredTeachers = (detail?.teachers ?? []).filter((t) => {
+    const q = teacherSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.account.fullName.toLowerCase().includes(q) ||
+      t.account.username.toLowerCase().includes(q)
+    );
+  });
+  const filteredStudents = (detail?.students ?? []).filter((st) => {
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      st.admissionNumber.toLowerCase().includes(q) ||
+      st.firstName.toLowerCase().includes(q) ||
+      st.lastName.toLowerCase().includes(q)
+    );
+  });
+  const filteredClasses = (detail?.schoolClasses ?? []).filter((cl) => {
+    const q = classSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      cl.name.toLowerCase().includes(q) ||
+      cl.classSubjects.some((cs) => cs.subject.name.toLowerCase().includes(q))
+    );
+  });
+
+  const adminsPagination = usePagination(adminAccounts, 10);
+  const teachersPagination = usePagination(filteredTeachers, 10);
+  const studentsPagination = usePagination(filteredStudents, 10);
+  const classesPagination = usePagination(filteredClasses, 10);
+
+  // Action handlers
+  const handleToggleStatus = async () => {
+    if (!detail || !account?.organizationId) return;
+    setSubmitting(true);
+    const nextStatus = detail.branch.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    try {
+      await apiFetch(`/api/v1/branches/${detail.branch.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      feedback.success(
+        `${detail.branch.name} is now ${nextStatus === "ACTIVE" ? "Active" : "Suspended"}.`,
+      );
+      setStatusModalOpen(false);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update branch");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleAccountStatus = async (
+    targetId: string,
+    fullName: string,
+    currentStatus: string,
+  ) => {
+    const nextStatus = currentStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${targetId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      feedback.success(`${fullName} access set to ${nextStatus}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to update account access",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${resetTarget.id}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ password: resetTempPassword }),
+      });
+      feedback.success(`Password updated for @${resetTarget.username}.`);
+      setResetTarget(null);
+      setResetTempPassword("");
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to reset account password",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || newAdminPermKeys.length === 0) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ account: { username: string; fullName: string } }>(
+        "/api/v1/accounts",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            fullName: newAdminName.trim(),
+            roleName: newAdminRoleName.trim() || "Branch Administrator",
+            ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
+            password: newAdminPassword,
+            scopeType: "BRANCH",
+            branchId: detail.branch.id,
+            permissionKeys: newAdminPermKeys,
+          }),
+        },
+      );
+      feedback.success(`Created branch administrator @${res.account.username}.`);
+      setCreateAdminOpen(false);
+      setNewAdminName("");
+      setNewAdminRoleName("");
+      setNewAdminEmail("");
+      setNewAdminPassword("");
+      setNewAdminPermKeys([]);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to create branch administrator",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openEditBranchAdmin = (acc: OrgBranchControlDetailDto["branchAccounts"][number]) => {
+    const primaryRole = acc.accountRoles[0]?.role;
+    const keys = Array.from(
+      new Set(
+        acc.accountRoles.flatMap((ar) =>
+          (ar.role.rolePermissions ?? []).map((rp) => rp.permission.key),
+        ),
+      ),
+    );
+    const nextRoleName = primaryRole?.name ?? "Branch Administrator";
+    setEditAdminTarget({ id: acc.id, username: acc.username });
+    setEditAdminFullName(acc.fullName);
+    setEditAdminRoleName(nextRoleName);
+    setEditAdminEmail(acc.email ?? "");
+    setEditAdminPermKeys(keys);
+    setEditAdminInitial({
+      fullName: acc.fullName.trim(),
+      roleName: nextRoleName.trim(),
+      email: (acc.email ?? "").trim(),
+      permKeysKey: [...keys].sort().join(","),
+    });
+  };
+
+  const handleUpdateBranchAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editAdminTarget || editAdminPermKeys.length === 0) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${editAdminTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editAdminFullName.trim(),
+          roleName: editAdminRoleName.trim() || "Branch Administrator",
+          email: editAdminEmail.trim() || null,
+          permissionKeys: editAdminPermKeys,
+        }),
+      });
+      feedback.success(`Updated @${editAdminTarget.username}.`);
+      setEditAdminTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to update branch administrator",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateTeacher = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ account: { username: string; fullName: string } }>(
+        "/api/v1/teachers",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            branchId: detail.branch.id,
+            fullName: newTeacherName.trim(),
+            ...(newTeacherEmail.trim() ? { email: newTeacherEmail.trim() } : {}),
+            password: newTeacherPassword,
+            roleNames: ["Class Teacher", "Subject Teacher"],
+          }),
+        },
+      );
+      feedback.success(`Created teacher @${res.account.username} (${res.account.fullName}).`);
+      setCreateTeacherOpen(false);
+      setNewTeacherName("");
+      setNewTeacherEmail("");
+      setNewTeacherPassword("");
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to create teacher");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateTeacher = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTeacherTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${editTeacherTarget.accountId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editTeacherName.trim(),
+          email: editTeacherEmail.trim() || null,
+        }),
+      });
+      feedback.success(`Updated teacher @${editTeacherTarget.username}.`);
+      setEditTeacherTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update teacher");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAssignClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !assignClassTarget || !assignClassSessionId || !assignClassId) return;
+    setSubmitting(true);
+    try {
+      await apiFetch("/api/v1/teachers/class-assignments", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          teacherProfileId: assignClassTarget.teacherProfileId,
+          academicSessionId: assignClassSessionId,
+          schoolClassId: assignClassId,
+          effectiveFrom: assignClassDate,
+        }),
+      });
+      feedback.success(`Assigned ${assignClassTarget.fullName} as Class Teacher.`);
+      setAssignClassTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to assign teacher to class",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAssignSubject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (
+      !detail ||
+      !assignSubjectTarget ||
+      !assignSubSessionId ||
+      !assignSubClassId ||
+      !assignSubSubjectId
+    ) {
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await apiFetch("/api/v1/teachers/teaching-assignments", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          teacherProfileId: assignSubjectTarget.teacherProfileId,
+          academicSessionId: assignSubSessionId,
+          schoolClassId: assignSubClassId,
+          subjectId: assignSubSubjectId,
+          effectiveFrom: assignSubDate,
+        }),
+      });
+      feedback.success(`Assigned subject teaching role to ${assignSubjectTarget.fullName}.`);
+      setAssignSubjectTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to assign subject teacher",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEndClassAssignment = async (assignmentId: string, label: string) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/teachers/class-assignments/${assignmentId}/end?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ effectiveTo: new Date().toISOString().slice(0, 10) }),
+        },
+      );
+      feedback.success(`Ended Class Teacher assignment for ${label}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to end class teacher assignment",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEndSubjectAssignment = async (assignmentId: string, label: string) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/teachers/teaching-assignments/${assignmentId}/end?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ effectiveTo: new Date().toISOString().slice(0, 10) }),
+        },
+      );
+      feedback.success(`Ended subject assignment for ${label}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to end subject assignment",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateStudent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{
+        student: { id: string; admissionNumber: string; firstName: string; lastName: string };
+      }>("/api/v1/students", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          admissionNumber: newStudentAdmNo.trim(),
+          firstName: newStudentFirst.trim(),
+          lastName: newStudentLast.trim(),
+          ...(newStudentGender.trim() ? { gender: newStudentGender.trim() } : {}),
+          ...(newStudentEmail.trim() ? { email: newStudentEmail.trim() } : {}),
+          ...(newStudentEnrollNow && newStudentSessionId && newStudentClassId
+            ? {
+                initialEnrollment: {
+                  academicSessionId: newStudentSessionId,
+                  schoolClassId: newStudentClassId,
+                  enrollmentDate: newStudentEnrollDate,
+                },
+              }
+            : {}),
+        }),
+      });
+
+      let portalUsername: string | null = null;
+      if (newStudentPortalNow && newStudentPortalPwd.length >= 8) {
+        const portalRes = await apiFetch<{ account: { username: string } }>(
+          "/api/v1/portal/accounts/provision",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              branchId: detail.branch.id,
+              studentId: res.student.id,
+              password: newStudentPortalPwd,
+            }),
+          },
+        );
+        portalUsername = portalRes.account.username;
+      }
+
+      feedback.success(
+        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` · Portal @${portalUsername}` : ""}.`,
+      );
+      setCreateStudentOpen(false);
+      setNewStudentAdmNo("");
+      setNewStudentFirst("");
+      setNewStudentLast("");
+      setNewStudentGender("");
+      setNewStudentEmail("");
+      setNewStudentEnrollNow(false);
+      setNewStudentPortalNow(false);
+      setNewStudentPortalPwd("");
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to register student");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateStudent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editStudentTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/students/${editStudentTarget.id}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            firstName: editStudentFirst.trim(),
+            lastName: editStudentLast.trim(),
+            gender: editStudentGender.trim() || null,
+            email: editStudentEmail.trim() || null,
+            status: editStudentStatus,
+          }),
+        },
+      );
+      feedback.success(
+        `Updated student ${editStudentLast.trim()} ${editStudentFirst.trim()}.`,
+      );
+      setEditStudentTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update student");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEnrollExistingStudent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !enrollStudentTarget || !enrollSessionId || !enrollClassId) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/students/${enrollStudentTarget.id}/enrollments?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            academicSessionId: enrollSessionId,
+            schoolClassId: enrollClassId,
+            enrollmentDate: enrollDate,
+          }),
+        },
+      );
+      feedback.success(`Enrolled ${enrollStudentTarget.fullName} into the selected session & class.`);
+      setEnrollStudentTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to enroll student");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleProvisionPortal = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !provisionPortalStudent) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ account: { username: string } }>(
+        "/api/v1/portal/accounts/provision",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            branchId: detail.branch.id,
+            studentId: provisionPortalStudent.id,
+            password: provisionPortalPwd,
+          }),
+        },
+      );
+      feedback.success(
+        `Provisioned portal @${res.account.username} for ${provisionPortalStudent.fullName}.`,
+      );
+      setProvisionPortalStudent(null);
+      setProvisionPortalPwd("");
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to provision student portal account",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      const created = await apiFetch<{ schoolClass: { id: string; name: string } }>(
+        "/api/v1/academics/classes",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            branchId: detail.branch.id,
+            name: newClassName.trim(),
+            code: deriveClassCode(newClassName),
+          }),
+        },
+      );
+      feedback.success(`Created class ${created.schoolClass.name}.`);
+      setCreateClassOpen(false);
+      setNewClassName("");
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to create class");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editClassTarget) return;
+    setSubmitting(true);
+    try {
+      const trimmedName = editClassName.trim();
+      const updated = await apiFetch<{ schoolClass: { id: string; name: string } }>(
+        `/api/v1/academics/classes/${encodeURIComponent(editClassTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: trimmedName,
+            code: deriveClassCode(trimmedName),
+          }),
+        },
+      );
+      feedback.success(`Updated class to ${updated.schoolClass.name}.`);
+      setEditClassTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update class");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openAddSubjectModal = (preselectClassId?: string) => {
+    if (!detail) return;
+    const activeSes =
+      detail.academicSessions.find((s) => s.status === "ACTIVE") ?? detail.academicSessions[0];
+    setSubjectSessionId((prev) => prev || activeSes?.id || "");
+    setSelectedSubjectClassIds(preselectClassId ? [preselectClassId] : []);
+    setNewSubjectName("");
+    setNewSubjectDesc("");
+    setAddSubjectOpen(true);
+  };
+
+  const toggleSubjectClass = (classId: string) => {
+    setSelectedSubjectClassIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+    );
+  };
+
+  const handleCreateSubjectUnderClasses = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || selectedSubjectClassIds.length === 0 || !subjectSessionId) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{
+        subject: { id: string; name: string };
+        createdOfferings: Array<{ id: string }>;
+        skippedCount: number;
+      }>("/api/v1/academics/classes/subjects", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          subjectName: newSubjectName.trim(),
+          ...(newSubjectDesc.trim() ? { description: newSubjectDesc.trim() } : {}),
+          academicSessionId: subjectSessionId,
+          schoolClassIds: selectedSubjectClassIds,
+        }),
+      });
+      const classWord = res.createdOfferings.length === 1 ? "class" : "classes";
+      feedback.success(
+        res.skippedCount > 0
+          ? `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord} (${res.skippedCount} already assigned).`
+          : `Added ${res.subject.name} to ${res.createdOfferings.length} ${classWord}.`,
+      );
+      setAddSubjectOpen(false);
+      setNewSubjectName("");
+      setNewSubjectDesc("");
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to add subject");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRemoveClassSubject = async (
+    classSubjectId: string,
+    subjectName: string,
+    className: string,
+  ) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/class-subjects/${encodeURIComponent(classSubjectId)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      feedback.success(`Removed ${subjectName} from ${className}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to remove subject from class",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateSession = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ session: { id: string; name: string } }>(
+        "/api/v1/academics/sessions",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            branchId: detail.branch.id,
+            name: newSessionName.trim(),
+            startDate: newSessionStart,
+            endDate: newSessionEnd,
+            activateImmediately: newSessionActivate,
+          }),
+        },
+      );
+      feedback.success(`Created academic session ${res.session.name}.`);
+      setCreateSessionOpen(false);
+      setNewSessionName("");
+      setNewSessionActivate(false);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to create academic session",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateSession = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editSessionTarget) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ session: { id: string; name: string } }>(
+        `/api/v1/academics/sessions/${encodeURIComponent(editSessionTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editSessionName.trim(),
+            startDate: editSessionStart,
+            endDate: editSessionEnd,
+          }),
+        },
+      );
+      feedback.success(`Updated academic session ${res.session.name}.`);
+      setEditSessionTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to update academic session",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleActivateSession = async (sessionId: string, name: string) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${sessionId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
+      );
+      feedback.success(`Activated academic session ${name}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to activate session");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteSession = async (sessionId: string, name: string) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${encodeURIComponent(sessionId)}/complete?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      feedback.success(`Marked academic session ${name} as COMPLETED.`);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to complete session");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!detail || !deleteSessionTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${encodeURIComponent(deleteSessionTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      feedback.success(`Deleted academic session ${deleteSessionTarget.name}.`);
+      setDeleteSessionTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to delete academic session",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddTerm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !addTermSession) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/sessions/${addTermSession.id}/terms?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: newTermName.trim(),
+            sequenceNumber: Number(newTermSeq) || 1,
+            startDate: newTermStart,
+            endDate: newTermEnd,
+            isPromotionTerm: newTermPromo,
+          }),
+        },
+      );
+      feedback.success(`Added term "${newTermName.trim()}" to ${addTermSession.name}.`);
+      setAddTermSession(null);
+      setNewTermName("");
+      setNewTermSeq("");
+      setNewTermStart("");
+      setNewTermEnd("");
+      setNewTermPromo(false);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to add academic term");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateTerm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !editTermTarget) return;
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ term: { id: string; name: string } }>(
+        `/api/v1/academics/terms/${encodeURIComponent(editTermTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editTermName.trim(),
+            sequenceNumber: Number(editTermSeq) || 1,
+            startDate: editTermStart,
+            endDate: editTermEnd,
+            isPromotionTerm: editTermPromo,
+          }),
+        },
+      );
+      feedback.success(`Updated academic term "${res.term.name}".`);
+      setEditTermTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update term");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleActivateTerm = async (termId: string, name: string) => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/academics/terms/${termId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
+      );
+      feedback.success(`Activated term ${name}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to activate term");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <AppShell activeNav="org-branches" account={account}>
+        <PageLoadingState label="Loading Branch Details..." />
+      </AppShell>
+    );
+  }
+
+  if (account && account.scopeType !== "ORGANIZATION") {
+    return (
+      <AppShell activeNav="org-branches" account={account}>
+        <SectionCard title="Organization Scope Required">
+          <Link href={routePathForAccount(account)}>
+            <PrimaryButton type="button">Go to Your Workspace</PrimaryButton>
+          </Link>
+        </SectionCard>
+      </AppShell>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <AppShell activeNav="org-branches" account={account}>
+        <SectionCard title="Branch Not Found">
+          <p className="text-xs text-[var(--text-muted)] mb-4">
+            Could not locate this branch in your organization.
+          </p>
+          <Link href="/org/branches">
+            <SecondaryButton type="button">Back to Branches</SecondaryButton>
+          </Link>
+        </SectionCard>
+      </AppShell>
+    );
+  }
+
+  const { branch, academicSessions, branchAccounts, resultManagementOverview, branchActivity } =
+    detail;
+
+  const currentSession =
+    academicSessions.find((s) => s.status === "ACTIVE") ?? academicSessions[0] ?? null;
+  const currentTerm = currentSession
+    ? currentSession.terms.find((t) => t.status === "ACTIVE") ?? currentSession.terms[0] ?? null
+    : null;
+
+  const nonStudentAccounts = branchAccounts.filter((a) => !a.studentPortalAccount);
+  const branchHead =
+    nonStudentAccounts.find(
+      (a) =>
+        a.status === "ACTIVE" &&
+        a.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
+    ) ??
+    nonStudentAccounts.find((a) =>
+      a.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
+    ) ??
+    null;
+
+  const nonTeachingAdminCount = adminAccounts.length;
+  const isSubjectTeacherMode = branch.branchSettings?.resultEntryMode === "SUBJECT_TEACHER";
+
+  const canUpdateBranch = Boolean(account?.permissions.includes("branches.update"));
+  const canCreateAccount = Boolean(account?.permissions.includes("accounts.create"));
+  const canEditAccount = Boolean(
+    account?.permissions.includes("accounts.update") || account?.permissions.includes("roles.manage"),
+  );
+  const canSuspendAccount = Boolean(
+    account?.permissions.includes("accounts.suspend") ||
+      account?.permissions.includes("accounts.update"),
+  );
+  const canCreateTeacher = Boolean(account?.permissions.includes("teachers.create"));
+  const canAssignTeacher = Boolean(account?.permissions.includes("teachers.assign"));
+  const canCreateStudent = Boolean(account?.permissions.includes("students.create"));
+  const canUpdateStudent = Boolean(account?.permissions.includes("students.update"));
+  const canEnrollStudent = Boolean(account?.permissions.includes("students.enroll"));
+  const canManagePortal = Boolean(account?.permissions.includes("portal.manage"));
+  const canManageAcademics = Boolean(account?.permissions.includes("academics.manage"));
+  const canManageSubjects = Boolean(
+    account?.permissions.includes("subjects.manage") ||
+      account?.permissions.includes("academics.manage"),
+  );
+
+  const assignableBranchPerms = BRANCH_ADMIN_PERMISSION_DEFINITIONS.filter((p) =>
+    account?.permissions.includes(p.key),
+  );
+  const assignableBranchPresets = filterPresetsByAllowedKeys(
+    BRANCH_PERMISSION_PRESETS,
+    assignableBranchPerms.map((p) => p.key),
+  );
+
+  const isEditAdminDirty = Boolean(
+    editAdminInitial &&
+      (editAdminFullName.trim() !== editAdminInitial.fullName ||
+        editAdminRoleName.trim() !== editAdminInitial.roleName ||
+        editAdminEmail.trim() !== editAdminInitial.email ||
+        [...editAdminPermKeys].sort().join(",") !== editAdminInitial.permKeysKey),
+  );
+
+  const isEditTeacherDirty = Boolean(
+    editTeacherTarget &&
+      (editTeacherName.trim() !== editTeacherTarget.initialName ||
+        editTeacherEmail.trim() !== editTeacherTarget.initialEmail),
+  );
+
+  const isEditStudentDirty = Boolean(
+    editStudentTarget &&
+      (editStudentFirst.trim() !== editStudentTarget.initialFirst ||
+        editStudentLast.trim() !== editStudentTarget.initialLast ||
+        editStudentGender.trim() !== editStudentTarget.initialGender ||
+        editStudentEmail.trim() !== editStudentTarget.initialEmail ||
+        editStudentStatus !== editStudentTarget.initialStatus),
+  );
+
+  const isEditClassDirty = Boolean(
+    editClassTarget && editClassName.trim() !== editClassTarget.initialName,
+  );
+
+  const isEditSessionDirty = Boolean(
+    editSessionTarget &&
+      (editSessionName.trim() !== editSessionTarget.initialName ||
+        editSessionStart !== editSessionTarget.initialStart ||
+        editSessionEnd !== editSessionTarget.initialEnd),
+  );
+
+  const isEditTermDirty = Boolean(
+    editTermTarget &&
+      (editTermName.trim() !== editTermTarget.initialName ||
+        editTermSeq !== editTermTarget.initialSeq ||
+        editTermStart !== editTermTarget.initialStart ||
+        editTermEnd !== editTermTarget.initialEnd ||
+        editTermPromo !== editTermTarget.initialPromo),
+  );
+
+  const tabs: Array<{ id: BranchTab; label: string }> = [
+    { id: "overview", label: "Overview" },
+    { id: "administrators", label: `Administrators (${adminAccounts.length})` },
+    { id: "teachers", label: `Teachers (${detail.teachers.length})` },
+    { id: "students", label: `Students (${detail.students.length})` },
+    { id: "classes", label: `Classes & Subjects (${detail.schoolClasses.length})` },
+    { id: "academics", label: `Sessions & Terms (${academicSessions.length})` },
+    { id: "results", label: "Results Overview" },
+  ];
+
+  return (
+    <AppShell activeNav="org-branches" account={account}>
+      <Link
+        href="/org/branches"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        <span>Back to Branches</span>
+      </Link>
+
+      <PageHeader
+        breadcrumbs={[account?.organizationName ?? "Organization", "Branches", branch.name]}
+        title={branch.name}
+        subtitle={branch.address ?? `Branch slug: /${branch.slug}`}
+        meta={
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-xs font-mono-tabular">
+              {branch.code}
+            </span>
+            <StatusBadge status={branch.status} dot>
+              {branch.status}
+            </StatusBadge>
+          </div>
+        }
+        actions={
+          canUpdateBranch ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`/org/branches/${branch.slug}/edit`}>
+                <SecondaryButton type="button">
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Branch</span>
+                </SecondaryButton>
+              </Link>
+              {branch.status === "ACTIVE" ? (
+                <SecondaryButton type="button" onClick={() => setStatusModalOpen(true)}>
+                  Suspend Branch
+                </SecondaryButton>
+              ) : (
+                <PrimaryButton type="button" onClick={() => setStatusModalOpen(true)}>
+                  Activate Branch
+                </PrimaryButton>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
+
+      {/* BRANCH KPIs */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          label="Total Students"
+          value={branch._count.students}
+          icon={<GraduationCap className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Total Teachers"
+          value={branch._count.teacherProfiles}
+          icon={<Users className="w-4 h-4" />}
+          tone="info"
+        />
+        <KpiCard
+          label="Total Classes"
+          value={branch._count.schoolClasses}
+          icon={<School className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Current Academic Session"
+          value={currentSession?.name ?? "None"}
+          subtext={currentTerm ? `${branch.name} · ${currentTerm.name}` : "No active term"}
+          icon={<Calendar className="w-4 h-4" />}
+        />
+      </section>
+
+      {/* Branch Workspace Sub-Navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3.5 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold transition-colors ${
+              activeTab === tab.id
+                ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
+                : "bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 1. OVERVIEW */}
+      {activeTab === "overview" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left 7 Columns */}
+          <div className="lg:col-span-7 space-y-6">
+            <SectionCard
+              title="Branch Information"
+              description="Identity, location, and operational status for this branch."
+              actions={
+                canUpdateBranch ? (
+                  <Link href={`/org/branches/${branch.slug}/edit`}>
+                    <SecondaryButton type="button" className="py-1.5 px-3 text-xs">
+                      Edit
+                    </SecondaryButton>
+                  </Link>
+                ) : undefined
+              }
+            >
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs">
+                <div>
+                  <dt className="text-[var(--text-muted)]">Branch Name</dt>
+                  <dd className="text-sm font-semibold mt-0.5">{branch.name}</dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--text-muted)]">Branch Code</dt>
+                  <dd className="font-mono-tabular font-semibold mt-0.5">{branch.code}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-[var(--text-muted)]">Address / Location</dt>
+                  <dd className="text-sm mt-0.5">{branch.address ?? "Not provided"}</dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--text-muted)]">Phone Number</dt>
+                  <dd className="font-mono-tabular mt-0.5">
+                    {branch.phoneNumber ?? "Not provided"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--text-muted)]">Creation Date</dt>
+                  <dd className="font-mono-tabular mt-0.5">
+                    {new Date(branch.createdAt).toLocaleDateString()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--text-muted)]">Operational Status</dt>
+                  <dd className="mt-1">
+                    <StatusBadge status={branch.status} dot>
+                      {branch.status}
+                    </StatusBadge>
+                  </dd>
+                </div>
+              </dl>
+            </SectionCard>
+
+            <SectionCard
+              title="Academic Configuration"
+              description={`Academic session, term, and result workflow belonging exclusively to ${branch.name}.`}
+              actions={
+                canUpdateBranch ? (
+                  <Link href={`/org/branches/${branch.slug}/edit`}>
+                    <SecondaryButton type="button" className="py-1.5 px-3 text-xs">
+                      Manage Settings
+                    </SecondaryButton>
+                  </Link>
+                ) : undefined
+              }
+            >
+              <div className="space-y-4">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs">
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Current Academic Session</dt>
+                    <dd className="font-mono-tabular font-semibold text-sm mt-0.5">
+                      {currentSession?.name ?? "None configured"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Current Term</dt>
+                    <dd className="font-semibold text-sm mt-0.5">
+                      {currentTerm?.name ?? "None active"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Result Entry Model</dt>
+                    <dd className="font-mono-tabular font-semibold mt-0.5">
+                      {branch.branchSettings?.resultEntryMode ?? "UNSET"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Result Approval</dt>
+                    <dd className="font-mono-tabular font-semibold mt-0.5">
+                      {branch.branchSettings?.approvalMode === "REQUIRES_APPROVAL"
+                        ? "Requires Branch Head Approval"
+                        : branch.branchSettings?.approvalMode === "DIRECT_PUBLISH"
+                          ? "Direct Publication"
+                          : "UNSET"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Cumulative Visibility</dt>
+                    <dd className="font-mono-tabular mt-0.5">
+                      {branch.branchSettings?.cumulativeVisibilityMode ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Annual Result Mode</dt>
+                    <dd className="font-mono-tabular mt-0.5">
+                      {branch.branchSettings?.annualResultMode ?? "—"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {resultManagementOverview.length > 0 && (
+                  <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                    <p className="text-xs font-semibold">Result Sheet Status Breakdown</p>
+                    <div className="flex flex-wrap gap-2">
+                      {resultManagementOverview.map((row) => (
+                        <span
+                          key={`${row.academicTermId}-${row.status}`}
+                          className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-mono-tabular"
+                        >
+                          {row.termLabel} · {row.status}: <strong>{row.sheetCount}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-start gap-2 text-xs text-[var(--text-muted)]">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <p>
+                    These academic settings apply only to {branch.name}. Other branches manage their
+                    own independent sessions, terms, classes, and grading scales.
+                  </p>
+                </div>
+              </div>
+            </SectionCard>
+          </div>
+
+          {/* Right 5 Columns */}
+          <div className="lg:col-span-5 space-y-6">
+            <SectionCard
+              title="Branch Leadership & Staff"
+              actions={
+                canUpdateBranch ? (
+                  <Link href={`/org/branches/${branch.slug}/edit`}>
+                    <SecondaryButton type="button" className="py-1.5 px-2.5 text-xs">
+                      Manage Head
+                    </SecondaryButton>
+                  </Link>
+                ) : undefined
+              }
+            >
+              <div className="space-y-4">
+                {branchHead ? (
+                  <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center text-xs font-bold shrink-0">
+                      {branchHead.fullName
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0] ?? "")
+                        .join("")
+                        .toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-sm truncate">{branchHead.fullName}</p>
+                        <StatusBadge tone="info">Branch Head</StatusBadge>
+                      </div>
+                      <p className="font-mono-tabular text-[var(--text-muted)] truncate">
+                        @{branchHead.username}
+                        {branchHead.email ? ` · ${branchHead.email}` : ""}
+                      </p>
+                      {branchHead.phoneNumber && (
+                        <p className="font-mono-tabular text-[var(--text-muted)]">
+                          {branchHead.phoneNumber}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+                    No Branch Head assigned yet.{" "}
+                    <Link href={`/org/branches/${branch.slug}/edit`} className="underline">
+                      Assign in Edit Branch
+                    </Link>{" "}
+                    or provision an administrator under the Administrators tab.
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
+                    <p className="text-[11px] text-[var(--text-muted)]">Teaching Staff</p>
+                    <p className="text-xl font-bold font-mono-tabular mt-0.5">
+                      {branch._count.teacherProfiles}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
+                    <p className="text-[11px] text-[var(--text-muted)]">Branch Admins / Other</p>
+                    <p className="text-xl font-bold font-mono-tabular mt-0.5">
+                      {nonTeachingAdminCount}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </SectionCard>
+
+            <SectionCard
+              title="Recent Activity"
+              description="Chronological log of recent branch events."
+            >
+              {branchActivity.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">No branch events recorded yet.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {branchActivity.slice(0, 8).map((ev) => (
+                    <li key={ev.id} className="py-3 first:pt-0 last:pb-0 space-y-0.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">{ev.action}</span>
+                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] shrink-0">
+                          {new Date(ev.occurredAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-[var(--text-muted)]">
+                        {ev.summary} · {ev.actorName}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+          </div>
+        </div>
+      )}
+
+      {/* 2. ADMINISTRATORS */}
+      {activeTab === "administrators" && (
+        <SectionCard
+          title={`Branch Administrators & Staff (${adminAccounts.length})`}
+          description="Branch Heads and non-teaching administrative accounts scoped to this branch."
+          noPadding
+          actions={
+            canCreateAccount ? (
+              <PrimaryButton
+                type="button"
+                onClick={() => setCreateAdminOpen(true)}
+                className="py-1.5 px-3 text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Administrator</span>
+              </PrimaryButton>
+            ) : undefined
+          }
+        >
+          {adminAccounts.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<ShieldCheck className="w-5 h-5" />}
+                title="No branch administrators found"
+                description="Branch Heads and administrative staff appear here once provisioned."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Administrator</th>
+                      <th className="px-4 py-3 hidden sm:table-cell">Roles</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Access Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {adminsPagination.paginatedItems.map((acc) => (
+                      <tr key={acc.id}>
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-sm">{acc.fullName}</p>
+                          <p className="font-mono-tabular text-[var(--text-muted)]">
+                            @{acc.username}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 hidden sm:table-cell">
+                          <p className="font-semibold">
+                            {acc.accountRoles.map((ar) => ar.role.name).join(", ") || "—"}
+                          </p>
+                          {acc.accountRoles[0]?.role.rolePermissions && (
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              {acc.accountRoles[0].role.rolePermissions.length} permission(s)
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={acc.status} dot>
+                            {acc.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {canEditAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => openEditBranchAdmin(acc)}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </SecondaryButton>
+                            )}
+                            {canSuspendAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  void handleToggleAccountStatus(acc.id, acc.fullName, acc.status)
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                {acc.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                              </SecondaryButton>
+                            )}
+                            {canEditAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  setResetTarget({
+                                    id: acc.id,
+                                    fullName: acc.fullName,
+                                    username: acc.username,
+                                  })
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>Reset Pwd</span>
+                              </SecondaryButton>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={adminsPagination.page}
+                pageSize={adminsPagination.pageSize}
+                totalItems={adminsPagination.totalItems}
+                totalPages={adminsPagination.totalPages}
+                startItem={adminsPagination.startItem}
+                endItem={adminsPagination.endItem}
+                onPageChange={adminsPagination.setPage}
+                onPageSizeChange={adminsPagination.setPageSize}
+              />
+            </>
+          )}
+        </SectionCard>
+      )}
+
+      {/* 3. TEACHERS */}
+      {activeTab === "teachers" && (
+        <SectionCard
+          title={`Teachers (${filteredTeachers.length})`}
+          description="Class teacher responsibilities, subject teaching allocations, and teacher accounts."
+          noPadding
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-52">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={teacherSearch}
+                  onChange={(e) => setTeacherSearch(e.target.value)}
+                  placeholder="Search teacher..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                />
+              </div>
+              {canCreateTeacher && (
+                <PrimaryButton
+                  type="button"
+                  onClick={() => setCreateTeacherOpen(true)}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Teacher</span>
+                </PrimaryButton>
+              )}
+            </div>
+          }
+        >
+          {filteredTeachers.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<Users className="w-5 h-5" />}
+                title="No matching teachers"
+                description="Create a teacher account or adjust your search query."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Teacher</th>
+                      <th className="px-4 py-3 hidden sm:table-cell">Class Teacher</th>
+                      <th className="px-4 py-3 hidden md:table-cell">Subject Teaching</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {teachersPagination.paginatedItems.map((t) => (
+                      <tr key={t.id}>
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-sm">{t.account.fullName}</p>
+                          <p className="font-mono-tabular text-[var(--text-muted)]">
+                            @{t.account.username}
+                            {t.account.email ? ` · ${t.account.email}` : ""}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 hidden sm:table-cell">
+                          {t.classTeacherAssignments.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {t.classTeacherAssignments.map((a) => {
+                                const label = `${a.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""}`;
+                                return (
+                                  <StatusBadge key={a.id} tone="info">
+                                    <span>{label}</span>
+                                    {canAssignTeacher && (
+                                      <button
+                                        type="button"
+                                        disabled={submitting}
+                                        onClick={() =>
+                                          void handleEndClassAssignment(
+                                            a.id,
+                                            `${label} (${t.account.fullName})`,
+                                          )
+                                        }
+                                        title={`End Class Teacher assignment for ${label}`}
+                                        aria-label={`End Class Teacher assignment for ${label}`}
+                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </StatusBadge>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3 hidden md:table-cell">
+                          {t.teachingAssignments.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {t.teachingAssignments.map((a) => {
+                                const label = `${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
+                                return (
+                                  <StatusBadge key={a.id}>
+                                    <span>{label}</span>
+                                    {canAssignTeacher && (
+                                      <button
+                                        type="button"
+                                        disabled={submitting}
+                                        onClick={() =>
+                                          void handleEndSubjectAssignment(
+                                            a.id,
+                                            `${label} (${t.account.fullName})`,
+                                          )
+                                        }
+                                        title={`End subject assignment for ${label}`}
+                                        aria-label={`End subject assignment for ${label}`}
+                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </StatusBadge>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={t.account.status} dot>
+                            {t.account.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {canEditAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  setEditTeacherTarget({
+                                    accountId: t.account.id,
+                                    username: t.account.username,
+                                    initialName: t.account.fullName.trim(),
+                                    initialEmail: (t.account.email ?? "").trim(),
+                                  });
+                                  setEditTeacherName(t.account.fullName);
+                                  setEditTeacherEmail(t.account.email ?? "");
+                                }}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                Edit
+                              </SecondaryButton>
+                            )}
+                            {canAssignTeacher && (
+                              <>
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() =>
+                                    setAssignClassTarget({
+                                      teacherProfileId: t.id,
+                                      fullName: t.account.fullName,
+                                    })
+                                  }
+                                  className="py-1 px-2 text-[11px]"
+                                >
+                                  Assign Class
+                                </SecondaryButton>
+                                <SecondaryButton
+                                  type="button"
+                                  disabled={!isSubjectTeacherMode}
+                                  title={
+                                    isSubjectTeacherMode
+                                      ? "Assign a subject offering to this teacher"
+                                      : "Enable SUBJECT_TEACHER mode in Branch Settings to assign subjects"
+                                  }
+                                  onClick={() =>
+                                    setAssignSubjectTarget({
+                                      teacherProfileId: t.id,
+                                      fullName: t.account.fullName,
+                                    })
+                                  }
+                                  className="py-1 px-2 text-[11px]"
+                                >
+                                  Assign Subject
+                                </SecondaryButton>
+                              </>
+                            )}
+                            {canSuspendAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  void handleToggleAccountStatus(
+                                    t.account.id,
+                                    t.account.fullName,
+                                    t.account.status,
+                                  )
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                {t.account.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                              </SecondaryButton>
+                            )}
+                            {canEditAccount && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  setResetTarget({
+                                    id: t.account.id,
+                                    fullName: t.account.fullName,
+                                    username: t.account.username,
+                                  })
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                Reset Pwd
+                              </SecondaryButton>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={teachersPagination.page}
+                pageSize={teachersPagination.pageSize}
+                totalItems={teachersPagination.totalItems}
+                totalPages={teachersPagination.totalPages}
+                startItem={teachersPagination.startItem}
+                endItem={teachersPagination.endItem}
+                onPageChange={teachersPagination.setPage}
+                onPageSizeChange={teachersPagination.setPageSize}
+              />
+            </>
+          )}
+        </SectionCard>
+      )}
+
+      {/* 4. STUDENTS */}
+      {activeTab === "students" && (
+        <SectionCard
+          title={`Students (${filteredStudents.length})`}
+          description="Registered students, session class placements, and portal login controls."
+          noPadding
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-52">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Name or admission #..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                />
+              </div>
+              {canCreateStudent && (
+                <PrimaryButton
+                  type="button"
+                  onClick={() => setCreateStudentOpen(true)}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Register Student</span>
+                </PrimaryButton>
+              )}
+            </div>
+          }
+        >
+          {filteredStudents.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<GraduationCap className="w-5 h-5" />}
+                title="No matching students"
+                description="Register a student in this branch or clear your search filter."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Student</th>
+                      <th className="px-4 py-3 hidden sm:table-cell">Session / Class</th>
+                      <th className="px-4 py-3">Portal Login</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {studentsPagination.paginatedItems.map((st) => {
+                      const latestEnr = st.enrollments[0];
+                      const placement = latestEnr?.classPlacements[0];
+                      const portalAcc = st.portalAccount?.account;
+                      return (
+                        <tr key={st.id}>
+                          <td className="px-5 py-3">
+                            <p className="font-semibold text-sm">
+                              {st.lastName} {st.firstName}
+                            </p>
+                            <p className="font-mono-tabular text-[var(--text-muted)]">
+                              {st.admissionNumber}
+                              {st.gender ? ` · ${st.gender}` : ""}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 hidden sm:table-cell">
+                            {latestEnr ? (
+                              <div>
+                                <p className="font-semibold">
+                                  {placement?.schoolClass.name ?? "Unplaced"}
+                                  {placement?.classArm ? ` (${placement.classArm.name})` : ""}
+                                </p>
+                                <p className="text-[11px] text-[var(--text-muted)]">
+                                  {latestEnr.academicSession.name}
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">Not enrolled</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            {portalAcc ? (
+                              <div className="space-y-0.5">
+                                <p className="font-mono-tabular font-semibold">
+                                  @{portalAcc.username}
+                                </p>
+                                <StatusBadge status={portalAcc.status} dot>
+                                  {portalAcc.status}
+                                </StatusBadge>
+                              </div>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">No portal login</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={st.status} dot>
+                              {st.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              {canUpdateStudent && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => {
+                                    setEditStudentTarget({
+                                      id: st.id,
+                                      admissionNumber: st.admissionNumber,
+                                      initialFirst: st.firstName.trim(),
+                                      initialLast: st.lastName.trim(),
+                                      initialGender: (st.gender ?? "").trim(),
+                                      initialEmail: (st.email ?? "").trim(),
+                                      initialStatus: st.status,
+                                    });
+                                    setEditStudentFirst(st.firstName);
+                                    setEditStudentLast(st.lastName);
+                                    setEditStudentGender(st.gender ?? "");
+                                    setEditStudentEmail(st.email ?? "");
+                                    setEditStudentStatus(st.status);
+                                  }}
+                                  className="py-1 px-2 text-[11px]"
+                                >
+                                  Edit
+                                </SecondaryButton>
+                              )}
+                              {canEnrollStudent &&
+                                academicSessions.length > 0 &&
+                                detail.schoolClasses.length > 0 && (
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      setEnrollStudentTarget({
+                                        id: st.id,
+                                        fullName: `${st.lastName} ${st.firstName}`,
+                                        admissionNumber: st.admissionNumber,
+                                      })
+                                    }
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    Enroll
+                                  </SecondaryButton>
+                                )}
+                              {portalAcc ? (
+                                <>
+                                  {canSuspendAccount && (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() =>
+                                        void handleToggleAccountStatus(
+                                          portalAcc.id,
+                                          `${st.firstName} ${st.lastName}`,
+                                          portalAcc.status,
+                                        )
+                                      }
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      {portalAcc.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                                    </SecondaryButton>
+                                  )}
+                                  {canEditAccount && (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() =>
+                                        setResetTarget({
+                                          id: portalAcc.id,
+                                          fullName: `${st.firstName} ${st.lastName}`,
+                                          username: portalAcc.username,
+                                        })
+                                      }
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      Reset Pwd
+                                    </SecondaryButton>
+                                  )}
+                                </>
+                              ) : (
+                                canManagePortal && (
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      setProvisionPortalStudent({
+                                        id: st.id,
+                                        fullName: `${st.lastName} ${st.firstName}`,
+                                        admissionNumber: st.admissionNumber,
+                                      })
+                                    }
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    <span>Create Portal</span>
+                                  </SecondaryButton>
+                                )
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={studentsPagination.page}
+                pageSize={studentsPagination.pageSize}
+                totalItems={studentsPagination.totalItems}
+                totalPages={studentsPagination.totalPages}
+                startItem={studentsPagination.startItem}
+                endItem={studentsPagination.endItem}
+                onPageChange={studentsPagination.setPage}
+                onPageSizeChange={studentsPagination.setPageSize}
+              />
+            </>
+          )}
+        </SectionCard>
+      )}
+
+      {/* 5. CLASSES & SUBJECTS */}
+      {activeTab === "classes" && (
+        <SectionCard
+          title={`Classes & Subjects (${filteredClasses.length})`}
+          description="Direct named classes and the subjects offered under each class."
+          noPadding
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-48">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={classSearch}
+                  onChange={(e) => setClassSearch(e.target.value)}
+                  placeholder="Search class or subject..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                />
+              </div>
+              {canManageSubjects && (
+                <SecondaryButton
+                  type="button"
+                  disabled={detail.schoolClasses.length === 0 || academicSessions.length === 0}
+                  onClick={() => openAddSubjectModal()}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Subject</span>
+                </SecondaryButton>
+              )}
+              {canManageAcademics && (
+                <PrimaryButton
+                  type="button"
+                  onClick={() => setCreateClassOpen(true)}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Class</span>
+                </PrimaryButton>
+              )}
+            </div>
+          }
+        >
+          {filteredClasses.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<BookOpen className="w-5 h-5" />}
+                title="No classes configured"
+                description="Create named classes for this branch, then add subjects directly under each class."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Class</th>
+                      <th className="px-4 py-3">Subjects Offered</th>
+                      <th className="px-5 py-3 text-right">Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {classesPagination.paginatedItems.map((cl) => (
+                      <tr key={cl.id}>
+                        <td className="px-5 py-3.5 font-semibold text-sm">{cl.name}</td>
+                        <td className="px-4 py-3.5">
+                          {cl.classSubjects.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {cl.classSubjects.map((cs) => (
+                                <StatusBadge key={cs.id} tone="info">
+                                  <span>
+                                    {cs.subject.name} · {cs.academicSession.name}
+                                  </span>
+                                  {canManageSubjects && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleRemoveClassSubject(
+                                          cs.id,
+                                          cs.subject.name,
+                                          cl.name,
+                                        )
+                                      }
+                                      title={`Remove ${cs.subject.name} from ${cl.name}`}
+                                      aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
+                                      className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </StatusBadge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">No subjects added yet</span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {canManageAcademics && (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  setEditClassTarget({ id: cl.id, initialName: cl.name.trim() });
+                                  setEditClassName(cl.name);
+                                }}
+                                className="py-1 px-2.5 text-[11px]"
+                              >
+                                Edit
+                              </SecondaryButton>
+                            )}
+                            {canManageSubjects && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={academicSessions.length === 0}
+                                onClick={() => openAddSubjectModal(cl.id)}
+                                className="py-1 px-2.5 text-[11px]"
+                              >
+                                + Add Subject
+                              </SecondaryButton>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={classesPagination.page}
+                pageSize={classesPagination.pageSize}
+                totalItems={classesPagination.totalItems}
+                totalPages={classesPagination.totalPages}
+                startItem={classesPagination.startItem}
+                endItem={classesPagination.endItem}
+                onPageChange={classesPagination.setPage}
+                onPageSizeChange={classesPagination.setPageSize}
+              />
+            </>
+          )}
+        </SectionCard>
+      )}
+
+      {/* 6. ACADEMIC SESSIONS & TERMS */}
+      {activeTab === "academics" && (
+        <SectionCard
+          title={`Academic Sessions & Terms (${academicSessions.length})`}
+          description="Branch-configured sessions and variable-count academic terms."
+          actions={
+            canManageAcademics ? (
+              <PrimaryButton
+                type="button"
+                onClick={() => {
+                  setNewSessionActivate(!academicSessions.some((s) => s.status === "ACTIVE"));
+                  setCreateSessionOpen(true);
+                }}
+                className="py-1.5 px-3 text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Session</span>
+              </PrimaryButton>
+            ) : undefined
+          }
+        >
+          {academicSessions.length === 0 ? (
+            <EmptyState
+              icon={<Calendar className="w-5 h-5" />}
+              title="No academic sessions"
+              description="This branch has not configured any academic calendar sessions yet."
+            />
+          ) : (
+            <div className="space-y-4">
+              {academicSessions.map((ses) => (
+                <div
+                  key={ses.id}
+                  className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold">{ses.name}</p>
+                      <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                        {ses.startDate.slice(0, 10)} → {ses.endDate.slice(0, 10)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={ses.status} dot>
+                        {ses.status}
+                      </StatusBadge>
+                      {canManageAcademics && (
+                        <>
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => {
+                              const start = ses.startDate.slice(0, 10);
+                              const end = ses.endDate.slice(0, 10);
+                              setEditSessionTarget({
+                                id: ses.id,
+                                name: ses.name,
+                                initialName: ses.name.trim(),
+                                initialStart: start,
+                                initialEnd: end,
+                              });
+                              setEditSessionName(ses.name);
+                              setEditSessionStart(start);
+                              setEditSessionEnd(end);
+                            }}
+                            className="py-1 px-2 text-[11px]"
+                          >
+                            Edit
+                          </SecondaryButton>
+                          {ses.status === "ACTIVE" ? (
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => void handleCompleteSession(ses.id, ses.name)}
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              Complete
+                            </SecondaryButton>
+                          ) : (
+                            <>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => void handleActivateSession(ses.id, ses.name)}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                Activate Session
+                              </SecondaryButton>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  setDeleteSessionTarget({
+                                    id: ses.id,
+                                    name: ses.name,
+                                    termCount: ses.terms.length,
+                                  })
+                                }
+                                className="py-1 px-2 text-[11px] text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                              >
+                                Delete
+                              </SecondaryButton>
+                            </>
+                          )}
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => {
+                              setAddTermSession({ id: ses.id, name: ses.name });
+                              setNewTermSeq("");
+                            }}
+                            className="py-1 px-2 text-[11px]"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Term</span>
+                          </SecondaryButton>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    {ses.terms.map((t) => (
+                      <div
+                        key={t.id}
+                        className="p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">
+                            #{t.sequenceNumber} {t.name}
+                          </p>
+                          <p className="text-[10px] font-mono-tabular text-[var(--text-muted)]">
+                            {t.startDate.slice(0, 10)} → {t.endDate.slice(0, 10)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <StatusBadge status={t.status}>{t.status}</StatusBadge>
+                          {canManageAcademics && (
+                            <>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  const seq = String(t.sequenceNumber);
+                                  const start = t.startDate.slice(0, 10);
+                                  const end = t.endDate.slice(0, 10);
+                                  const promo = Boolean(t.isPromotionTerm);
+                                  setEditTermTarget({
+                                    id: t.id,
+                                    name: t.name,
+                                    initialName: t.name.trim(),
+                                    initialSeq: seq,
+                                    initialStart: start,
+                                    initialEnd: end,
+                                    initialPromo: promo,
+                                  });
+                                  setEditTermName(t.name);
+                                  setEditTermSeq(seq);
+                                  setEditTermStart(start);
+                                  setEditTermEnd(end);
+                                  setEditTermPromo(promo);
+                                }}
+                                className="py-0.5 px-1.5 text-[10px]"
+                              >
+                                Edit
+                              </SecondaryButton>
+                              {t.status !== "ACTIVE" && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => void handleActivateTerm(t.id, t.name)}
+                                  className="py-0.5 px-1.5 text-[10px]"
+                                >
+                                  Activate
+                                </SecondaryButton>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
+      )}
+
+      {/* 7. RESULTS OVERVIEW (Read-only workflow summary) */}
+      {activeTab === "results" && (
+        <SectionCard
+          title="Result Management Overview"
+          description="Read-only workflow counts by term and sheet status. Score entry, approval, and publication stay within the Branch Head and Teacher workspaces."
+          noPadding
+        >
+          {resultManagementOverview.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<ClipboardCheck className="w-5 h-5" />}
+                title="No result sheets initialized yet"
+                description="Term result workflow counts appear once branch assessment structures and result sheets are created."
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                  <tr>
+                    <th className="px-5 py-3">Academic Term</th>
+                    <th className="px-4 py-3">Sheet Workflow State</th>
+                    <th className="px-5 py-3 text-right">Sheet Count</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {resultManagementOverview.map((r) => (
+                    <tr key={`${r.academicTermId}-${r.status}`}>
+                      <td className="px-5 py-3 font-medium">{r.termLabel}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={r.status} dot>
+                          {r.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-5 py-3 text-right font-mono-tabular font-semibold">
+                        {r.sheetCount}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      )}
+
+      {/* MODALS */}
+
+      {/* Branch Suspend / Activate Modal */}
+      <ModalDialog
+        open={statusModalOpen}
+        onClose={() => setStatusModalOpen(false)}
+        title={
+          branch.status === "ACTIVE"
+            ? `Suspend ${branch.name}?`
+            : `Activate ${branch.name}?`
+        }
+        subtitle={`Branch code: ${branch.code}`}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            {branch.status === "ACTIVE"
+              ? `Suspending ${branch.name} revokes active sessions and blocks logins for branch administrators, teachers, and students while preserving all historical academic records.`
+              : `Activating ${branch.name} restores branch access immediately.`}
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <SecondaryButton type="button" onClick={() => setStatusModalOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            {branch.status === "ACTIVE" ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleToggleStatus()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--status-error)] text-white text-xs font-semibold hover:brightness-95 disabled:opacity-50"
+              >
+                {submitting ? "Updating..." : "Confirm Suspend"}
+              </button>
+            ) : (
+              <PrimaryButton
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleToggleStatus()}
+              >
+                {submitting ? "Updating..." : "Confirm Activate"}
+              </PrimaryButton>
+            )}
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Reset Password Modal */}
+      <ModalDialog
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null);
+          setResetTempPassword("");
+        }}
+        title="Reset Account Password"
+        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+      >
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">New Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={resetTempPassword}
+              onChange={(e) => setResetTempPassword(e.target.value)}
+              placeholder="Enter new password"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || resetTempPassword.length < 8}
+            >
+              {submitting ? "Resetting..." : "Reset Password"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Create Branch Administrator Modal */}
+      <ModalDialog
+        open={createAdminOpen}
+        onClose={() => setCreateAdminOpen(false)}
+        title="Create Branch Administrator"
+        subtitle={`Scoped strictly to ${branch.name}`}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleCreateAdmin} autoComplete="off" className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Full Name</label>
+              <input
+                type="text"
+                required
+                value={newAdminName}
+                onChange={(e) => setNewAdminName(e.target.value)}
+                placeholder="Administrator Full Name"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Branch Role Label</label>
+              <input
+                type="text"
+                required
+                value={newAdminRoleName}
+                onChange={(e) => setNewAdminRoleName(e.target.value)}
+                placeholder="e.g. Branch Head, Exam Officer"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Email (Optional)</label>
+              <input
+                type="email"
+                autoComplete="off"
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                placeholder="head@school.edu.ng"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Password (min 8 chars)</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={newAdminPassword}
+                onChange={(e) => setNewAdminPassword(e.target.value)}
+                placeholder="Min 8 characters"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <PermissionSelector
+            definitions={assignableBranchPerms}
+            selectedKeys={newAdminPermKeys}
+            onChange={setNewAdminPermKeys}
+            presets={assignableBranchPresets}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateAdminOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting ||
+                !newAdminName.trim() ||
+                !newAdminRoleName.trim() ||
+                newAdminPassword.length < 8 ||
+                newAdminPermKeys.length === 0
+              }
+            >
+              {submitting ? "Creating..." : "Create Administrator"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Branch Administrator Modal */}
+      <ModalDialog
+        open={Boolean(editAdminTarget)}
+        onClose={() => setEditAdminTarget(null)}
+        title="Edit Branch Administrator"
+        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleUpdateBranchAdmin} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Full Name</label>
+              <input
+                type="text"
+                required
+                value={editAdminFullName}
+                onChange={(e) => setEditAdminFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Branch Role Label</label>
+              <input
+                type="text"
+                required
+                value={editAdminRoleName}
+                onChange={(e) => setEditAdminRoleName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              value={editAdminEmail}
+              onChange={(e) => setEditAdminEmail(e.target.value)}
+              placeholder="head@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <PermissionSelector
+            definitions={assignableBranchPerms}
+            selectedKeys={editAdminPermKeys}
+            onChange={setEditAdminPermKeys}
+            presets={assignableBranchPresets}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditAdminTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !isEditAdminDirty || editAdminPermKeys.length === 0}
+            >
+              {submitting ? "Saving..." : "Save Changes"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Create Teacher Modal */}
+      <ModalDialog
+        open={createTeacherOpen}
+        onClose={() => setCreateTeacherOpen(false)}
+        title="Create Branch Teacher"
+        subtitle={`Scoped to ${branch.name}`}
+      >
+        <form onSubmit={handleCreateTeacher} autoComplete="off" className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Full Name</label>
+            <input
+              type="text"
+              required
+              value={newTeacherName}
+              onChange={(e) => setNewTeacherName(e.target.value)}
+              placeholder="Teacher Full Name"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              autoComplete="off"
+              value={newTeacherEmail}
+              onChange={(e) => setNewTeacherEmail(e.target.value)}
+              placeholder="teacher@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={newTeacherPassword}
+              onChange={(e) => setNewTeacherPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateTeacherOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !newTeacherName.trim() || newTeacherPassword.length < 8}
+            >
+              {submitting ? "Creating..." : "Create Teacher"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Teacher Modal */}
+      <ModalDialog
+        open={Boolean(editTeacherTarget)}
+        onClose={() => setEditTeacherTarget(null)}
+        title="Edit Teacher Details"
+        subtitle={editTeacherTarget ? `@${editTeacherTarget.username}` : undefined}
+      >
+        <form onSubmit={handleUpdateTeacher} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Full Name</label>
+            <input
+              type="text"
+              required
+              value={editTeacherName}
+              onChange={(e) => setEditTeacherName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              value={editTeacherEmail}
+              onChange={(e) => setEditTeacherEmail(e.target.value)}
+              placeholder="teacher@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditTeacherTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !isEditTeacherDirty || !editTeacherName.trim()}
+            >
+              {submitting ? "Saving..." : "Save Changes"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Assign Teacher to Class Modal */}
+      <ModalDialog
+        open={Boolean(assignClassTarget)}
+        onClose={() => setAssignClassTarget(null)}
+        title="Assign Teacher to Class"
+        subtitle={assignClassTarget?.fullName}
+      >
+        <form onSubmit={handleAssignClass} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Academic Session</label>
+            <select
+              required
+              value={assignClassSessionId}
+              onChange={(e) => setAssignClassSessionId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {academicSessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.status})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Class</label>
+            <select
+              required
+              value={assignClassId}
+              onChange={(e) => setAssignClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {detail.schoolClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Effective From</label>
+            <input
+              type="date"
+              required
+              value={assignClassDate}
+              onChange={(e) => setAssignClassDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAssignClassTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !assignClassSessionId || !assignClassId}
+            >
+              {submitting ? "Assigning..." : "Confirm Class Assignment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Assign Teacher to Subject Modal */}
+      <ModalDialog
+        open={Boolean(assignSubjectTarget)}
+        onClose={() => setAssignSubjectTarget(null)}
+        title="Assign Teacher to Subject"
+        subtitle={assignSubjectTarget?.fullName}
+      >
+        <form onSubmit={handleAssignSubject} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Academic Session</label>
+            <select
+              required
+              value={assignSubSessionId}
+              onChange={(e) => setAssignSubSessionId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {academicSessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.status})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Class</label>
+            <select
+              required
+              value={assignSubClassId}
+              onChange={(e) => setAssignSubClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {detail.schoolClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Subject</label>
+            <select
+              required
+              value={assignSubSubjectId}
+              onChange={(e) => setAssignSubSubjectId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {detail.subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Effective From</label>
+            <input
+              type="date"
+              required
+              value={assignSubDate}
+              onChange={(e) => setAssignSubDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAssignSubjectTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting || !assignSubSessionId || !assignSubClassId || !assignSubSubjectId
+              }
+            >
+              {submitting ? "Assigning..." : "Confirm Subject Assignment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Register Student Modal */}
+      <ModalDialog
+        open={createStudentOpen}
+        onClose={() => setCreateStudentOpen(false)}
+        title="Register Student"
+        subtitle={`Enrolling into ${branch.name}`}
+      >
+        <form onSubmit={handleCreateStudent} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Admission Number</label>
+              <input
+                type="text"
+                required
+                value={newStudentAdmNo}
+                onChange={(e) => setNewStudentAdmNo(e.target.value)}
+                placeholder="ADM-2026-001"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Gender (Optional)</label>
+              <input
+                type="text"
+                value={newStudentGender}
+                onChange={(e) => setNewStudentGender(e.target.value)}
+                placeholder="Female / Male"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">First Name</label>
+              <input
+                type="text"
+                required
+                value={newStudentFirst}
+                onChange={(e) => setNewStudentFirst(e.target.value)}
+                placeholder="First Name"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Last Name</label>
+              <input
+                type="text"
+                required
+                value={newStudentLast}
+                onChange={(e) => setNewStudentLast(e.target.value)}
+                placeholder="Last Name"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              value={newStudentEmail}
+              onChange={(e) => setNewStudentEmail(e.target.value)}
+              placeholder="student@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+
+          {academicSessions.length > 0 && detail.schoolClasses.length > 0 && (
+            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-2.5">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={newStudentEnrollNow}
+                  onChange={(e) => setNewStudentEnrollNow(e.target.checked)}
+                />
+                <span>Enroll in Academic Session &amp; Class now</span>
+              </label>
+              {newStudentEnrollNow && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={newStudentSessionId}
+                    onChange={(e) => setNewStudentSessionId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+                  >
+                    {academicSessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.status})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newStudentClassId}
+                    onChange={(e) => setNewStudentClassId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+                  >
+                    {detail.schoolClasses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="date"
+                    value={newStudentEnrollDate}
+                    onChange={(e) => setNewStudentEnrollDate(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono-tabular sm:col-span-2"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {canManagePortal && (
+            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-2">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={newStudentPortalNow}
+                  onChange={(e) => setNewStudentPortalNow(e.target.checked)}
+                />
+                <span>Create Student Portal Login now</span>
+              </label>
+              {newStudentPortalNow && (
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={newStudentPortalPwd}
+                  onChange={(e) => setNewStudentPortalPwd(e.target.value)}
+                  placeholder="Student Portal Password (min 8 chars)"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateStudentOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting ||
+                !newStudentAdmNo.trim() ||
+                !newStudentFirst.trim() ||
+                !newStudentLast.trim() ||
+                (newStudentEnrollNow &&
+                  (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
+                (newStudentPortalNow && newStudentPortalPwd.length < 8)
+              }
+            >
+              {submitting ? "Registering..." : "Register Student"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Student Modal */}
+      <ModalDialog
+        open={Boolean(editStudentTarget)}
+        onClose={() => setEditStudentTarget(null)}
+        title="Edit Student Profile"
+        subtitle={editStudentTarget?.admissionNumber}
+      >
+        <form onSubmit={handleUpdateStudent} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">First Name</label>
+              <input
+                type="text"
+                required
+                value={editStudentFirst}
+                onChange={(e) => setEditStudentFirst(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Last Name</label>
+              <input
+                type="text"
+                required
+                value={editStudentLast}
+                onChange={(e) => setEditStudentLast(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Gender (Optional)</label>
+              <input
+                type="text"
+                value={editStudentGender}
+                onChange={(e) => setEditStudentGender(e.target.value)}
+                placeholder="Female / Male"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Status</label>
+              <select
+                value={editStudentStatus}
+                onChange={(e) => setEditStudentStatus(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+                <option value="WITHDRAWN">WITHDRAWN</option>
+                <option value="TRANSFERRED">TRANSFERRED</option>
+                <option value="GRADUATED">GRADUATED</option>
+              </select>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Email (Optional)</label>
+            <input
+              type="email"
+              value={editStudentEmail}
+              onChange={(e) => setEditStudentEmail(e.target.value)}
+              placeholder="student@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditStudentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting ||
+                !isEditStudentDirty ||
+                !editStudentFirst.trim() ||
+                !editStudentLast.trim()
+              }
+            >
+              {submitting ? "Saving..." : "Save Changes"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Enroll Existing Student Modal */}
+      <ModalDialog
+        open={Boolean(enrollStudentTarget)}
+        onClose={() => setEnrollStudentTarget(null)}
+        title="Enroll Student into Session & Class"
+        subtitle={
+          enrollStudentTarget
+            ? `${enrollStudentTarget.fullName} · ${enrollStudentTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleEnrollExistingStudent} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Academic Session</label>
+            <select
+              required
+              value={enrollSessionId}
+              onChange={(e) => setEnrollSessionId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {academicSessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.status})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Class</label>
+            <select
+              required
+              value={enrollClassId}
+              onChange={(e) => setEnrollClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {detail.schoolClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Enrollment Date</label>
+            <input
+              type="date"
+              required
+              value={enrollDate}
+              onChange={(e) => setEnrollDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEnrollStudentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !enrollSessionId || !enrollClassId || !enrollDate}
+            >
+              {submitting ? "Enrolling..." : "Confirm Enrollment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Provision Student Portal Modal */}
+      <ModalDialog
+        open={Boolean(provisionPortalStudent)}
+        onClose={() => {
+          setProvisionPortalStudent(null);
+          setProvisionPortalPwd("");
+        }}
+        title="Provision Student Portal Account"
+        subtitle={
+          provisionPortalStudent
+            ? `${provisionPortalStudent.fullName} · ${provisionPortalStudent.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleProvisionPortal} autoComplete="off" className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={provisionPortalPwd}
+              onChange={(e) => setProvisionPortalPwd(e.target.value)}
+              placeholder="Enter password"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setProvisionPortalStudent(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || provisionPortalPwd.length < 8}>
+              {submitting ? "Provisioning..." : "Create Portal Account"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Create Class Modal */}
+      <ModalDialog
+        open={createClassOpen}
+        onClose={() => setCreateClassOpen(false)}
+        title="Create Branch Class"
+        subtitle={`Scoped to ${branch.name}`}
+      >
+        <form onSubmit={handleCreateClass} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Class Name</label>
+            <input
+              type="text"
+              required
+              value={newClassName}
+              onChange={(e) => setNewClassName(e.target.value)}
+              placeholder="e.g. SS 1 Science or JSS 2"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Enter a direct class name such as SS 1 Science, SS 1 Art, or JSS 2.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateClassOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || !newClassName.trim()}>
+              {submitting ? "Creating..." : "Create Class"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Class Modal */}
+      <ModalDialog
+        open={Boolean(editClassTarget)}
+        onClose={() => setEditClassTarget(null)}
+        title="Edit Branch Class"
+        subtitle={editClassTarget?.initialName}
+      >
+        <form onSubmit={handleUpdateClass} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Class Name</label>
+            <input
+              type="text"
+              required
+              value={editClassName}
+              onChange={(e) => setEditClassName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditClassTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !isEditClassDirty || !editClassName.trim()}
+            >
+              {submitting ? "Saving..." : "Save Changes"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Add Subject to Class Modal */}
+      <ModalDialog
+        open={addSubjectOpen}
+        onClose={() => setAddSubjectOpen(false)}
+        title="Add Subject to Class"
+        subtitle={`Scoped to ${branch.name}`}
+      >
+        <form onSubmit={handleCreateSubjectUnderClasses} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Subject Name</label>
+            <input
+              type="text"
+              required
+              list="org-branch-subject-suggestions"
+              value={newSubjectName}
+              onChange={(e) => setNewSubjectName(e.target.value)}
+              placeholder="e.g. Further Mathematics"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+            <datalist id="org-branch-subject-suggestions">
+              {detail.subjects.map((sub) => (
+                <option key={sub.id} value={sub.name} />
+              ))}
+            </datalist>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Subject code is generated automatically.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Academic Session</label>
+            <select
+              required
+              value={subjectSessionId}
+              onChange={(e) => setSubjectSessionId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              {academicSessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.status})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="font-semibold block">Classes Offering This Subject</label>
+            <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {detail.schoolClasses.map((c) => {
+                const checked = selectedSubjectClassIds.includes(c.id);
+                return (
+                  <label
+                    key={c.id}
+                    className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 cursor-pointer border text-xs ${
+                      checked
+                        ? "border-[var(--brand-primary)] bg-[var(--bg-surface-container)] font-semibold"
+                        : "border-transparent hover:bg-[var(--bg-surface-container)]"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSubjectClass(c.id)}
+                      className="rounded border-[var(--border-subtle)]"
+                    />
+                    <span>{c.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Description (Optional)</label>
+            <input
+              type="text"
+              value={newSubjectDesc}
+              onChange={(e) => setNewSubjectDesc(e.target.value)}
+              placeholder="Optional department note"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAddSubjectOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting ||
+                !newSubjectName.trim() ||
+                selectedSubjectClassIds.length === 0 ||
+                !subjectSessionId
+              }
+            >
+              {submitting ? "Adding..." : "Add Subject"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Create Academic Session Modal */}
+      <ModalDialog
+        open={createSessionOpen}
+        onClose={() => setCreateSessionOpen(false)}
+        title="Create Academic Session"
+        subtitle={`Branch: ${branch.name}`}
+      >
+        <form onSubmit={handleCreateSession} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Session Name</label>
+            <input
+              type="text"
+              required
+              value={newSessionName}
+              onChange={(e) => setNewSessionName(e.target.value)}
+              placeholder="e.g. 2026/2027 Session"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={newSessionStart}
+                onChange={(e) => setNewSessionStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={newSessionEnd}
+                onChange={(e) => setNewSessionEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input
+              type="checkbox"
+              checked={newSessionActivate}
+              onChange={(e) => setNewSessionActivate(e.target.checked)}
+            />
+            <span>Activate this session immediately</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setCreateSessionOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !newSessionName.trim() || !newSessionStart || !newSessionEnd}
+            >
+              {submitting ? "Creating..." : "Create Session"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Academic Session Modal */}
+      <ModalDialog
+        open={Boolean(editSessionTarget)}
+        onClose={() => setEditSessionTarget(null)}
+        title="Edit Academic Session"
+        subtitle={editSessionTarget?.name}
+      >
+        <form onSubmit={handleUpdateSession} className="space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Session Name</label>
+            <input
+              type="text"
+              required
+              value={editSessionName}
+              onChange={(e) => setEditSessionName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionStart}
+                onChange={(e) => setEditSessionStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={editSessionEnd}
+                onChange={(e) => setEditSessionEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditSessionTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || !isEditSessionDirty}>
+              {submitting ? "Saving..." : "Save Session"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Delete Academic Session Confirmation */}
+      <ModalDialog
+        open={Boolean(deleteSessionTarget)}
+        onClose={() => setDeleteSessionTarget(null)}
+        title="Delete Academic Session"
+        subtitle={deleteSessionTarget?.name}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Remove academic session <strong>{deleteSessionTarget?.name}</strong>? Sessions referenced
+            by student enrollments, subjects, teacher assignments, results, report cards, or billing
+            cannot be deleted.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setDeleteSessionTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleDeleteSession()}
+            >
+              {submitting ? "Deleting..." : "Delete Session"}
+            </PrimaryButton>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Add Academic Term Modal */}
+      <ModalDialog
+        open={Boolean(addTermSession)}
+        onClose={() => setAddTermSession(null)}
+        title="Add Academic Term"
+        subtitle={addTermSession ? `Session: ${addTermSession.name}` : undefined}
+      >
+        <form onSubmit={handleAddTerm} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Term Name</label>
+              <input
+                type="text"
+                required
+                value={newTermName}
+                onChange={(e) => setNewTermName(e.target.value)}
+                placeholder="e.g. Second Term"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Sequence #</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={12}
+                placeholder="e.g. 1"
+                value={newTermSeq}
+                onChange={(e) => setNewTermSeq(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={newTermStart}
+                onChange={(e) => setNewTermStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={newTermEnd}
+                onChange={(e) => setNewTermEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input
+              type="checkbox"
+              checked={newTermPromo}
+              onChange={(e) => setNewTermPromo(e.target.checked)}
+            />
+            <span>Promotion / Final Term</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setAddTermSession(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || !newTermName.trim() || !newTermSeq || !newTermStart || !newTermEnd}
+            >
+              {submitting ? "Adding..." : "Add Term"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Academic Term Modal */}
+      <ModalDialog
+        open={Boolean(editTermTarget)}
+        onClose={() => setEditTermTarget(null)}
+        title="Edit Academic Term"
+        subtitle={editTermTarget?.name}
+      >
+        <form onSubmit={handleUpdateTerm} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Term Name</label>
+              <input
+                type="text"
+                required
+                value={editTermName}
+                onChange={(e) => setEditTermName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">Sequence #</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={12}
+                value={editTermSeq}
+                onChange={(e) => setEditTermSeq(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold block">Start Date</label>
+              <input
+                type="date"
+                required
+                value={editTermStart}
+                onChange={(e) => setEditTermStart(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">End Date</label>
+              <input
+                type="date"
+                required
+                value={editTermEnd}
+                onChange={(e) => setEditTermEnd(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input
+              type="checkbox"
+              checked={editTermPromo}
+              onChange={(e) => setEditTermPromo(e.target.checked)}
+            />
+            <span>Promotion / Final Term</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditTermTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || !isEditTermDirty}>
+              {submitting ? "Saving..." : "Save Term"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+    </AppShell>
+  );
+}

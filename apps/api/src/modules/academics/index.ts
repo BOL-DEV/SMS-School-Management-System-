@@ -11,6 +11,7 @@ import {
   PERMISSIONS,
   updateAcademicSessionSchema,
   updateAcademicTermSchema,
+  updateSchoolClassSchema,
 } from "@bolxolve/contracts";
 import {
   authenticateSession,
@@ -37,6 +38,7 @@ import {
   listSessionTerms,
   listSubjects,
   setTermStatus,
+  updateClass,
   updateSession,
   updateSessionTerm,
 } from "./academics.service.js";
@@ -343,6 +345,27 @@ router.post(
     next(error);
   }
 });
+
+router.patch(
+  "/classes/:classId",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateSchoolClassSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const schoolClass = await updateClass(
+        authReq.auth!.account,
+        String(req.params.classId),
+        input,
+        branchId,
+      );
+      res.status(200).json({ schoolClass });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/classes/:classId/arms",

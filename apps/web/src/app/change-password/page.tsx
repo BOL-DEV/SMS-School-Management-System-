@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import type { AuthAccountDto, LoginResponseDto } from "@bolxolve/contracts";
 import { KeyRound } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
+import {
+  InlineLoadingState,
+  PrimaryButton,
+  StatusBadge,
+} from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
@@ -67,7 +71,7 @@ export default function ChangePasswordPage() {
       <div className="max-w-md mx-auto py-8 sm:py-12">
         <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 space-y-5 shadow-sm">
           {loading ? (
-            <p className="text-sm text-[var(--text-muted)]">Verifying active session...</p>
+            <InlineLoadingState label="Verifying active session..." />
           ) : (
             <>
               <div className="space-y-2">
@@ -133,7 +137,17 @@ export default function ChangePasswordPage() {
                   />
                 </div>
 
-                <PrimaryButton type="submit" disabled={submitting} className="w-full py-2.5 text-sm">
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    submitting ||
+                    !currentPassword ||
+                    newPassword.length < 8 ||
+                    confirmPassword.length < 8 ||
+                    newPassword !== confirmPassword
+                  }
+                  className="w-full py-2.5 text-sm"
+                >
                   {submitting ? "Updating Password..." : "Save Password & Continue"}
                 </PrimaryButton>
               </form>

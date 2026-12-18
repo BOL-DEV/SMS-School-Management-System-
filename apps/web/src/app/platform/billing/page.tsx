@@ -8,6 +8,7 @@ import { ArrowRight, BadgePercent, CreditCard, FileText, Search, Tag } from "luc
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
@@ -219,7 +220,7 @@ export default function PlatformBillingRevenuePage() {
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
-            <PrimaryButton type="submit" className="w-full">
+            <PrimaryButton type="submit" disabled={!stdAmountMajor.trim()} className="w-full">
               Publish Standard Rate
             </PrimaryButton>
           </form>
@@ -283,9 +284,7 @@ export default function PlatformBillingRevenuePage() {
               }
             >
               {loading ? (
-                <div className="p-6 text-xs text-[var(--text-muted)]">
-                  Loading billing records...
-                </div>
+                <InlineLoadingState label="Loading billing records..." />
               ) : filteredBillingRows.length === 0 ? (
                 <EmptyState
                   icon={<CreditCard className="w-5 h-5" />}

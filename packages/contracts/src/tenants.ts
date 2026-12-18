@@ -56,7 +56,21 @@ export const updateOrganizationSchema = z.object({
     .optional(),
   country: z.string().trim().min(2).max(80).optional(),
   timezone: z.string().trim().min(2).max(80).optional(),
-  logoUrl: z.string().trim().url().nullable().optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(
+      (v) => v.startsWith("/api/v1/media/") || /^https?:\/\/.+/i.test(v),
+      "Logo must be a valid URL or uploaded media path",
+    )
+    .nullable()
+    .optional(),
+  contactEmail: z.string().trim().email().max(254).nullable().optional(),
+  contactPhone: z.string().trim().max(40).nullable().optional(),
+  streetAddress: z.string().trim().max(240).nullable().optional(),
+  city: z.string().trim().max(100).nullable().optional(),
+  stateOrRegion: z.string().trim().max(100).nullable().optional(),
   status: organizationStatusSchema.optional(),
 });
 export type UpdateOrganizationDto = z.infer<typeof updateOrganizationSchema>;
@@ -84,8 +98,20 @@ export const createBranchSchema = z.object({
   approvalMode: approvalModeSchema.default("DIRECT_PUBLISH"),
   cumulativeVisibilityMode: cumulativeVisibilityModeSchema.default("AFTER_EACH_TERM_PUBLICATION"),
   annualResultMode: annualResultModeSchema.default("REQUIRED"),
+  initialHead: z
+    .object({
+      fullName: z.string().trim().min(2).max(180),
+      email: z.string().trim().email().max(254).optional(),
+      password: z.string().min(8).max(200),
+    })
+    .optional(),
 });
 export type CreateBranchDto = z.infer<typeof createBranchSchema>;
+
+export const assignBranchHeadSchema = z.object({
+  accountId: z.string().uuid().nullable(),
+});
+export type AssignBranchHeadDto = z.infer<typeof assignBranchHeadSchema>;
 
 export const updateBranchSchema = z.object({
   name: z.string().trim().min(2).max(160).optional(),
@@ -114,18 +140,34 @@ export const updateBranchSettingsSchema = z.object({
 });
 export type UpdateBranchSettingsDto = z.infer<typeof updateBranchSettingsSchema>;
 
-export const createAccountSchema = z.object({
-  fullName: z.string().trim().min(2).max(180),
-  username: z.string().trim().toLowerCase().min(3).max(80).optional(),
-  email: z.string().trim().email().max(254).optional(),
-  phoneNumber: z.string().trim().max(40).optional(),
-  scopeType: accountScopeSchema,
-  organizationId: z.string().uuid().optional(),
-  branchId: z.string().uuid().optional(),
-  password: z.string().min(8).max(200),
-  roleIds: z.array(z.string().uuid()).min(1, "Assign at least one role"),
-});
+export const createAccountSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(180),
+    username: z.string().trim().toLowerCase().min(3).max(80).optional(),
+    email: z.string().trim().email().max(254).optional(),
+    scopeType: accountScopeSchema,
+    organizationId: z.string().uuid().optional(),
+    branchId: z.string().uuid().optional(),
+    password: z.string().min(8).max(200),
+    roleIds: z.array(z.string().uuid()).min(1, "Assign at least one role").optional(),
+    roleName: z.string().trim().min(2).max(100).optional(),
+    permissionKeys: z.array(z.string().trim().min(3)).min(1, "Select at least one permission").optional(),
+  })
+  .refine(
+    (data) =>
+      (data.roleIds && data.roleIds.length > 0) ||
+      (data.permissionKeys && data.permissionKeys.length > 0),
+    { message: "Either roleIds or inline permissionKeys must be supplied" },
+  );
 export type CreateAccountDto = z.infer<typeof createAccountSchema>;
+
+export const updateAccountSchema = z.object({
+  fullName: z.string().trim().min(2).max(180).optional(),
+  email: z.string().trim().email().max(254).nullable().optional(),
+  roleName: z.string().trim().min(2).max(100).optional(),
+  permissionKeys: z.array(z.string().trim().min(3)).min(1, "Select at least one permission").optional(),
+});
+export type UpdateAccountDto = z.infer<typeof updateAccountSchema>;
 
 export const updateAccountStatusSchema = z.object({
   status: accountStatusSchema,

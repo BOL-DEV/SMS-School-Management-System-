@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
+import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
+  ORGANIZATION_ADMIN_PERMISSION_DEFINITIONS,
+  type AuthAccountDto,
+} from "@bolxolve/contracts";
 import {
   Activity,
   ArrowLeft,
@@ -14,17 +18,27 @@ import {
   Globe,
   GraduationCap,
   KeyRound,
+  Pencil,
   Plus,
   Save,
   School,
   Search,
   ShieldCheck,
+  Trash2,
+  Upload,
   UserCheck,
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { readImageFileForUpload } from "@/lib/image-upload";
+import {
+  BRANCH_PERMISSION_PRESETS,
+  ORGANIZATION_PERMISSION_PRESETS,
+  PermissionSelector,
+} from "@/components/ui/permission-selector";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -186,7 +200,16 @@ export default function PlatformOrganizationWorkspacePage() {
   const { setError, setNotice } = useFeedback();
 
   // Settings tab
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [editName, setEditName] = useState("");
+  const [editSlug, setEditSlug] = useState("");
+  const [editLogoUrl, setEditLogoUrl] = useState<string | null>(null);
+  const [editContactEmail, setEditContactEmail] = useState("");
+  const [editContactPhone, setEditContactPhone] = useState("");
+  const [editStreetAddress, setEditStreetAddress] = useState("");
+  const [editCity, setEditCity] = useState("");
+  const [editStateOrRegion, setEditStateOrRegion] = useState("");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [editStatus, setEditStatus] = useState<"SETUP" | "ACTIVE" | "SUSPENDED" | "ARCHIVED">(
     "ACTIVE",
   );
@@ -220,9 +243,25 @@ export default function PlatformOrganizationWorkspacePage() {
   const [dirBranchFilter, setDirBranchFilter] = useState("ALL");
   const [addOrgAdminOpen, setAddOrgAdminOpen] = useState(false);
   const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminRoleName, setNewAdminRoleName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
-  const [newAdminPhone, setNewAdminPhone] = useState("");
   const [newAdminTempPassword, setNewAdminTempPassword] = useState("");
+  const [newAdminPermKeys, setNewAdminPermKeys] = useState<string[]>([]);
+  const [editOrgAccountTarget, setEditOrgAccountTarget] = useState<{
+    id: string;
+    username: string;
+    scopeType: "ORGANIZATION" | "BRANCH";
+  } | null>(null);
+  const [editAccountFullName, setEditAccountFullName] = useState("");
+  const [editAccountRoleName, setEditAccountRoleName] = useState("");
+  const [editAccountEmail, setEditAccountEmail] = useState("");
+  const [editAccountPermKeys, setEditAccountPermKeys] = useState<string[]>([]);
+  const [editAccountInitial, setEditAccountInitial] = useState<{
+    fullName: string;
+    roleName: string;
+    email: string;
+    permKeysKey: string;
+  } | null>(null);
   const [resetTarget, setResetTarget] = useState<{
     id: string;
     fullName: string;
@@ -292,20 +331,31 @@ export default function PlatformOrganizationWorkspacePage() {
       }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/control-directory`),
       apiFetch<DetailedOrgBillingDto>(
         `/api/v1/saas/platform/organizations/${encodeURIComponent(organizationSlug)}/billing`,
-      ),
-      apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing"),
+      ).catch(() => null),
+      apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing").catch(() => null),
       apiFetch<{
         defaultSubdomain: string;
         allowCustomDomains: boolean;
         domains: OrganizationDomainDto[];
-      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`),
+      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
+        defaultSubdomain: "",
+        allowCustomDomains: false,
+        domains: [],
+      })),
       apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
         `/api/v1/organizations/${encodeURIComponent(organizationSlug)}/branch-activity?pageSize=100`,
-      ),
+      ).catch(() => ({ activities: [] })),
     ]);
 
     setOrg(orgRes.organization);
     setEditName(orgRes.organization.name);
+    setEditSlug(orgRes.organization.slug);
+    setEditLogoUrl(orgRes.organization.logoUrl);
+    setEditContactEmail(orgRes.organization.billingProfile?.billingEmail ?? "");
+    setEditContactPhone(orgRes.organization.billingProfile?.billingPhone ?? "");
+    setEditStreetAddress(orgRes.organization.billingProfile?.streetAddress ?? "");
+    setEditCity(orgRes.organization.billingProfile?.city ?? "");
+    setEditStateOrRegion(orgRes.organization.billingProfile?.stateOrRegion ?? "");
     setEditStatus(orgRes.organization.status);
     setDirectoryAccounts(dirRes.accounts);
     setOrgRoles(dirRes.roles);
@@ -315,7 +365,7 @@ export default function PlatformOrganizationWorkspacePage() {
     setAllowCustomDomains(domainRes.allowCustomDomains);
     setDomains(domainRes.domains);
     setBranchActivities(activityRes.activities);
-    if (billingRes.periods[0]) {
+    if (billingRes?.periods[0]) {
       setCreditPeriodId(billingRes.periods[0].id);
     }
   }, [organizationSlug]);
@@ -351,22 +401,81 @@ export default function PlatformOrganizationWorkspacePage() {
     };
   }, [loadOrganizationDetail, router]);
 
+  const handleUploadOrgLogo = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !org) return;
+    setUploadingLogo(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload = await readImageFileForUpload(file);
+      const res = await apiFetch<{ logoUrl: string }>(`/api/v1/organizations/${org.id}/logo`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setEditLogoUrl(res.logoUrl);
+      setNotice("School logo uploaded.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload school logo");
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveOrgLogo = async () => {
+    if (!org) return;
+    setUploadingLogo(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ logoUrl: null }),
+      });
+      setEditLogoUrl(null);
+      setNotice("School logo removed.");
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to remove school logo");
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
   const executeSaveOrgSettings = async () => {
     if (!org) return;
     setSavingSettings(true);
     setError(null);
     setNotice(null);
     try {
-      await apiFetch(`/api/v1/organizations/${org.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: editName,
-          status: editStatus,
-        }),
-      });
+      const trimmedSlug = editSlug.trim().toLowerCase();
+      const res = await apiFetch<{ organization: { slug: string } }>(
+        `/api/v1/organizations/${org.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editName.trim(),
+            ...(org.status === "SETUP" && trimmedSlug && trimmedSlug !== org.slug
+              ? { slug: trimmedSlug }
+              : {}),
+            contactEmail: editContactEmail.trim() || null,
+            contactPhone: editContactPhone.trim() || null,
+            streetAddress: editStreetAddress.trim() || null,
+            city: editCity.trim() || null,
+            stateOrRegion: editStateOrRegion.trim() || null,
+            status: editStatus,
+          }),
+        },
+      );
       setNotice(`Organization settings updated (${editStatus}).`);
       setConfirmSaveSettingsOpen(false);
-      await loadOrganizationDetail();
+      if (res.organization.slug !== organizationSlug) {
+        router.replace(`/platform/organizations/${res.organization.slug}?tab=settings`);
+      } else {
+        await loadOrganizationDetail();
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update organization");
     } finally {
@@ -484,9 +593,8 @@ export default function PlatformOrganizationWorkspacePage() {
     if (!org) return;
     setError(null);
     setNotice(null);
-    const ownerRole = orgRoles.find((r) => r.scopeType === "ORGANIZATION");
-    if (!ownerRole) {
-      setError("Organization Owner role is missing for this tenant.");
+    if (newAdminPermKeys.length === 0) {
+      setError("Select at least one permission for the organization user.");
       return;
     }
     try {
@@ -495,25 +603,96 @@ export default function PlatformOrganizationWorkspacePage() {
         {
           method: "POST",
           body: JSON.stringify({
-            fullName: newAdminName,
-            ...(newAdminEmail ? { email: newAdminEmail } : {}),
-            ...(newAdminPhone ? { phoneNumber: newAdminPhone } : {}),
+            fullName: newAdminName.trim(),
+            roleName: newAdminRoleName.trim() || "Organization Administrator",
+            ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
             password: newAdminTempPassword,
             scopeType: "ORGANIZATION",
             organizationId: org.id,
-            roleIds: [ownerRole.id],
+            permissionKeys: newAdminPermKeys,
           }),
         },
       );
       setNotice(`Provisioned Organization Admin @${res.account.username} (${res.account.fullName}).`);
       setAddOrgAdminOpen(false);
       setNewAdminName("");
+      setNewAdminRoleName("");
       setNewAdminEmail("");
-      setNewAdminPhone("");
       setNewAdminTempPassword("");
+      setNewAdminPermKeys([]);
       await loadOrganizationDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create organization admin");
+    }
+  };
+
+  const openEditScopedAdmin = (acc: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string | null;
+    scopeType: "ORGANIZATION" | "BRANCH";
+    accountRoles?: Array<{
+      role: {
+        id: string;
+        name: string;
+        rolePermissions?: Array<{ permission: { key: string } }>;
+      };
+    }>;
+  }) => {
+    const primaryRole = acc.accountRoles?.[0]?.role;
+    const keys = Array.from(
+      new Set(
+        (acc.accountRoles ?? []).flatMap((ar) =>
+          (ar.role.rolePermissions ?? []).map((rp) => rp.permission.key),
+        ),
+      ),
+    );
+    const nextRoleName =
+      primaryRole?.name ??
+      (acc.scopeType === "ORGANIZATION" ? "Organization Administrator" : "Branch Administrator");
+    const sortedKeysKey = [...keys].sort().join(",");
+    setEditOrgAccountTarget({
+      id: acc.id,
+      username: acc.username,
+      scopeType: acc.scopeType,
+    });
+    setEditAccountFullName(acc.fullName);
+    setEditAccountRoleName(nextRoleName);
+    setEditAccountEmail(acc.email ?? "");
+    setEditAccountPermKeys(keys);
+    setEditAccountInitial({
+      fullName: acc.fullName.trim(),
+      roleName: nextRoleName.trim(),
+      email: (acc.email ?? "").trim(),
+      permKeysKey: sortedKeysKey,
+    });
+  };
+
+  const handleSaveEditedScopedAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editOrgAccountTarget) return;
+    setError(null);
+    setNotice(null);
+    if (editAccountPermKeys.length === 0) {
+      setError("Select at least one permission.");
+      return;
+    }
+    try {
+      await apiFetch(`/api/v1/accounts/${editOrgAccountTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editAccountFullName.trim(),
+          roleName: editAccountRoleName.trim(),
+          email: editAccountEmail.trim() || null,
+          permissionKeys: editAccountPermKeys,
+        }),
+      });
+      setNotice(`Updated @${editOrgAccountTarget.username}.`);
+      setEditOrgAccountTarget(null);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update account");
     }
   };
 
@@ -750,9 +929,19 @@ export default function PlatformOrganizationWorkspacePage() {
         subtitle={org ? org.slug : "Loading organization workspace..."}
         meta={
           org ? (
-            <StatusBadge status={org.status} dot>
-              {org.status}
-            </StatusBadge>
+            <div className="flex items-center gap-2">
+              {org.logoUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={org.logoUrl}
+                  alt={`${org.name} logo`}
+                  className="w-7 h-7 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                />
+              )}
+              <StatusBadge status={org.status} dot>
+                {org.status}
+              </StatusBadge>
+            </div>
           ) : undefined
         }
         actions={
@@ -839,7 +1028,7 @@ export default function PlatformOrganizationWorkspacePage() {
       </div>
 
       {loading ? (
-        <div className="p-6 text-xs text-[var(--text-muted)]">Loading organization workspace...</div>
+        <InlineLoadingState label="Loading organization workspace..." />
       ) : !org ? (
         <EmptyState
           icon={<Building2 className="w-5 h-5" />}
@@ -1119,7 +1308,14 @@ export default function PlatformOrganizationWorkspacePage() {
                 actions={
                   <PrimaryButton
                     type="button"
-                    onClick={() => setAddOrgAdminOpen(true)}
+                    onClick={() => {
+                      setNewAdminName("");
+                      setNewAdminRoleName("Organization Administrator");
+                      setNewAdminEmail("");
+                      setNewAdminTempPassword("");
+                      setNewAdminPermKeys([]);
+                      setAddOrgAdminOpen(true);
+                    }}
                     className="py-1.5 px-3 text-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1144,8 +1340,15 @@ export default function PlatformOrganizationWorkspacePage() {
                           <p className="font-mono-tabular text-[var(--text-muted)]">@{u.username}</p>
                         </td>
                         <td className="px-4 py-3 text-[var(--text-muted)] hidden sm:table-cell">
-                          {u.email ?? "No email"}
-                          {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
+                          <p className="font-medium text-[var(--text-primary)]">
+                            {u.accountRoles?.map((ar) => ar.role.name).join(", ") || "Organization Admin"}
+                          </p>
+                          <p>
+                            {u.email ?? "No email"}
+                            {u.accountRoles?.[0]?.role.rolePermissions
+                              ? ` · ${u.accountRoles[0].role.rolePermissions.length} perms`
+                              : ""}
+                          </p>
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge status={u.status} dot>
@@ -1153,7 +1356,24 @@ export default function PlatformOrganizationWorkspacePage() {
                           </StatusBadge>
                         </td>
                         <td className="px-5 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            <SecondaryButton
+                              type="button"
+                              onClick={() =>
+                                openEditScopedAdmin({
+                                  id: u.id,
+                                  username: u.username,
+                                  fullName: u.fullName,
+                                  email: u.email,
+                                  scopeType: "ORGANIZATION",
+                                  accountRoles: u.accountRoles,
+                                })
+                              }
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </SecondaryButton>
                             <SecondaryButton
                               type="button"
                               onClick={() =>
@@ -1283,7 +1503,17 @@ export default function PlatformOrganizationWorkspacePage() {
                                 </StatusBadge>
                               </td>
                               <td className="px-5 py-3 text-right">
-                                <div className="inline-flex gap-1.5">
+                                <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                  {!acc.teacherProfile && !acc.studentPortalAccount && (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() => openEditScopedAdmin(acc)}
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      <span>Edit</span>
+                                    </SecondaryButton>
+                                  )}
                                   <SecondaryButton
                                     type="button"
                                     onClick={() =>
@@ -1367,7 +1597,7 @@ export default function PlatformOrganizationWorkspacePage() {
                         className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                       />
                     </div>
-                    <PrimaryButton type="submit" className="w-full">
+                    <PrimaryButton type="submit" disabled={!agrAmountMajor.trim()} className="w-full">
                       Save Private Pricing Rate
                     </PrimaryButton>
                   </form>
@@ -1748,20 +1978,151 @@ export default function PlatformOrganizationWorkspacePage() {
           {activeTab === "settings" && (
             <SectionCard
               title="Organization Settings & Lifecycle Control"
-              description="Manage organization-level identity and lifecycle state. Branch-specific academic rules stay isolated inside each Branch workspace."
-              className="max-w-2xl"
+              description="Manage organization branding, contact information, and lifecycle state. Branch-specific academic rules stay isolated inside each Branch workspace."
+              className="max-w-3xl"
             >
-              <form onSubmit={handleSaveOrgSettingsForm} className="space-y-4">
+              <form onSubmit={handleSaveOrgSettingsForm} className="space-y-5">
+                {/* School Logo Upload */}
+                <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
+                      {editLogoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={editLogoUrl}
+                          alt={`${org.name} logo`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Building2 className="w-6 h-6 text-[var(--text-muted)]" />
+                      )}
+                    </div>
+                    <div className="space-y-0.5 text-xs">
+                      <p className="font-semibold text-sm">School Logo</p>
+                      <p className="text-[var(--text-muted)]">
+                        Optional PNG, JPEG, or WebP emblem (max 1.5 MB) displayed on school headers
+                        and documents.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => void handleUploadOrgLogo(e)}
+                      className="hidden"
+                    />
+                    <SecondaryButton
+                      type="button"
+                      disabled={uploadingLogo}
+                      onClick={() => logoInputRef.current?.click()}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingLogo
+                          ? "Uploading..."
+                          : editLogoUrl
+                            ? "Change Logo"
+                            : "Upload Logo"}
+                      </span>
+                    </SecondaryButton>
+                    {editLogoUrl && (
+                      <SecondaryButton
+                        type="button"
+                        disabled={uploadingLogo}
+                        onClick={() => void handleRemoveOrgLogo()}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </SecondaryButton>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">Organization Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">
+                      Organization Slug {org.status !== "SETUP" && "(Locked once active)"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={org.status !== "SETUP"}
+                      value={editSlug}
+                      onChange={(e) => setEditSlug(e.target.value.toLowerCase())}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">Contact Email (Optional)</label>
+                    <input
+                      type="email"
+                      value={editContactEmail}
+                      onChange={(e) => setEditContactEmail(e.target.value)}
+                      placeholder="info@school.edu.ng"
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">Contact Phone (Optional)</label>
+                    <input
+                      type="tel"
+                      value={editContactPhone}
+                      onChange={(e) => setEditContactPhone(e.target.value)}
+                      placeholder="+234 800 000 0000"
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold">Organization Name</label>
+                  <label className="text-xs font-semibold">Administrative Address (Optional)</label>
                   <input
                     type="text"
-                    required
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
+                    value={editStreetAddress}
+                    onChange={(e) => setEditStreetAddress(e.target.value)}
+                    placeholder="Head office / main campus street address"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   />
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">City (Optional)</label>
+                    <input
+                      type="text"
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      placeholder="e.g. Lagos"
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold">State / Region (Optional)</label>
+                    <input
+                      type="text"
+                      value={editStateOrRegion}
+                      onChange={(e) => setEditStateOrRegion(e.target.value)}
+                      placeholder="e.g. Lagos State"
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold">Lifecycle Status</label>
                   <select
@@ -1783,7 +2144,26 @@ export default function PlatformOrganizationWorkspacePage() {
                     </p>
                   </div>
                 </div>
-                <PrimaryButton type="submit" disabled={savingSettings}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    savingSettings ||
+                    !org ||
+                    (editName.trim() === org.name.trim() &&
+                      editSlug.trim() === org.slug.trim() &&
+                      (editLogoUrl ?? null) === (org.logoUrl ?? null) &&
+                      editContactEmail.trim() ===
+                        (org.billingProfile?.billingEmail ?? "").trim() &&
+                      editContactPhone.trim() ===
+                        (org.billingProfile?.billingPhone ?? "").trim() &&
+                      editStreetAddress.trim() ===
+                        (org.billingProfile?.streetAddress ?? "").trim() &&
+                      editCity.trim() === (org.billingProfile?.city ?? "").trim() &&
+                      editStateOrRegion.trim() ===
+                        (org.billingProfile?.stateOrRegion ?? "").trim() &&
+                      editStatus === org.status)
+                  }
+                >
                   <Save className="w-3.5 h-3.5" />
                   <span>{savingSettings ? "Saving..." : "Save Organization Settings"}</span>
                 </PrimaryButton>
@@ -2021,7 +2401,12 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setCreateBranchOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Create Branch</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={!branchName.trim() || !branchCode.trim() || !branchSlug.trim()}
+            >
+              Create Branch
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2085,7 +2470,9 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setAddDomainOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Register Domain</PrimaryButton>
+            <PrimaryButton type="submit" disabled={!newHostname.trim()}>
+              Register Domain
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2135,56 +2522,162 @@ export default function PlatformOrganizationWorkspacePage() {
         open={addOrgAdminOpen}
         onClose={() => setAddOrgAdminOpen(false)}
         title="Add Organization Administrator"
-        subtitle="Provisions an organization-scoped account with mandatory first-login password change."
+        subtitle="Provisions an active organization-scoped account with selected permissions."
+        maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleCreateOrgAdmin} className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Full Name</label>
-            <input
-              type="text"
-              required
-              value={newAdminName}
-              onChange={(e) => setNewAdminName(e.target.value)}
-              placeholder="e.g. Chinedu Okafor"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={handleCreateOrgAdmin} autoComplete="off" className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Email (Optional)</label>
-              <input
-                type="email"
-                value={newAdminEmail}
-                onChange={(e) => setNewAdminEmail(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Phone (Optional)</label>
+              <label className="text-xs font-semibold">Full Name</label>
               <input
                 type="text"
-                value={newAdminPhone}
-                onChange={(e) => setNewAdminPhone(e.target.value)}
+                autoComplete="off"
+                required
+                value={newAdminName}
+                onChange={(e) => setNewAdminName(e.target.value)}
+                placeholder="e.g. Chinedu Okafor"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Organization Role</label>
+              <input
+                type="text"
+                autoComplete="off"
+                required
+                value={newAdminRoleName}
+                onChange={(e) => setNewAdminRoleName(e.target.value)}
+                placeholder="e.g. Finance Officer"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Password (min 8 chars)</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newAdminTempPassword}
-              onChange={(e) => setNewAdminTempPassword(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Email</label>
+              <input
+                type="email"
+                autoComplete="off"
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                placeholder="admin@school.edu.ng"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Password (min 8 chars)</label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={newAdminTempPassword}
+                onChange={(e) => setNewAdminTempPassword(e.target.value)}
+                placeholder="Min 8 characters"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
           </div>
+          <PermissionSelector
+            definitions={ORGANIZATION_ADMIN_PERMISSION_DEFINITIONS}
+            selectedKeys={newAdminPermKeys}
+            onChange={setNewAdminPermKeys}
+            presets={ORGANIZATION_PERMISSION_PRESETS}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setAddOrgAdminOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Create Org Admin</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !newAdminName.trim() ||
+                !newAdminRoleName.trim() ||
+                newAdminTempPassword.length < 8 ||
+                newAdminPermKeys.length === 0
+              }
+            >
+              Create Org Admin
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Edit Scoped Admin Permissions Modal */}
+      <ModalDialog
+        open={Boolean(editOrgAccountTarget)}
+        onClose={() => setEditOrgAccountTarget(null)}
+        title={
+          editOrgAccountTarget?.scopeType === "ORGANIZATION"
+            ? "Edit Organization User"
+            : "Edit Branch Administrator"
+        }
+        subtitle={editOrgAccountTarget ? `@${editOrgAccountTarget.username}` : undefined}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveEditedScopedAdmin} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Full Name</label>
+              <input
+                type="text"
+                required
+                value={editAccountFullName}
+                onChange={(e) => setEditAccountFullName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Role</label>
+              <input
+                type="text"
+                required
+                value={editAccountRoleName}
+                onChange={(e) => setEditAccountRoleName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Email</label>
+            <input
+              type="email"
+              value={editAccountEmail}
+              onChange={(e) => setEditAccountEmail(e.target.value)}
+              placeholder="admin@school.edu.ng"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <PermissionSelector
+            definitions={
+              editOrgAccountTarget?.scopeType === "ORGANIZATION"
+                ? ORGANIZATION_ADMIN_PERMISSION_DEFINITIONS
+                : BRANCH_ADMIN_PERMISSION_DEFINITIONS
+            }
+            selectedKeys={editAccountPermKeys}
+            onChange={setEditAccountPermKeys}
+            presets={
+              editOrgAccountTarget?.scopeType === "ORGANIZATION"
+                ? ORGANIZATION_PERMISSION_PRESETS
+                : BRANCH_PERMISSION_PRESETS
+            }
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditOrgAccountTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !editAccountInitial ||
+                (editAccountFullName.trim() === editAccountInitial.fullName &&
+                  editAccountRoleName.trim() === editAccountInitial.roleName &&
+                  editAccountEmail.trim() === editAccountInitial.email &&
+                  [...editAccountPermKeys].sort().join(",") === editAccountInitial.permKeysKey)
+              }
+            >
+              Save Changes
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2199,11 +2692,12 @@ export default function PlatformOrganizationWorkspacePage() {
         title="Reset Account Password"
         subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
       >
-        <form onSubmit={handleResetPassword} className="space-y-4">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
             <input
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={resetTempPassword}
@@ -2216,7 +2710,9 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Reset Password</PrimaryButton>
+            <PrimaryButton type="submit" disabled={resetTempPassword.length < 8}>
+              Reset Password
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2245,7 +2741,9 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setEndAgreementId(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Confirm End Rate</PrimaryButton>
+            <PrimaryButton type="submit" disabled={endReason.trim().length < 3}>
+              Confirm End Rate
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2316,7 +2814,14 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setCreditModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Issue Billing Credit</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !creditPeriodId || !creditAmountMajor.trim() || creditReason.trim().length < 3
+              }
+            >
+              Issue Billing Credit
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -2352,7 +2857,9 @@ export default function PlatformOrganizationWorkspacePage() {
             <SecondaryButton type="button" onClick={() => setConfirmPaymentTarget(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Confirm &amp; Issue Receipt</PrimaryButton>
+            <PrimaryButton type="submit" disabled={evidenceRef.trim().length < 3}>
+              Confirm &amp; Issue Receipt
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

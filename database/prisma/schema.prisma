@@ -562,6 +562,7 @@ model UserAccount {
   email                              String?                     @db.VarChar(254)
   emailVerifiedAt                    DateTime?                   @map("email_verified_at") @db.Timestamptz(6)
   phoneNumber                        String?                     @map("phone_number") @db.VarChar(40)
+  avatarUrl                          String?                     @map("avatar_url") @db.Text
   scopeType                          AccountScope                @map("scope_type")
   organizationId                     String?                     @map("organization_id") @db.Uuid
   branchId                           String?                     @map("branch_id") @db.Uuid

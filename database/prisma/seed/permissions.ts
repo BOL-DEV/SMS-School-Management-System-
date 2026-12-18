@@ -11,16 +11,15 @@ const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 const permissions = [
-  ["platform.organizations.view", "View platform school organizations", "platform"],
-  ["platform.organizations.manage", "Create, activate and suspend school organizations", "platform"],
-  ["platform.plans.view", "View commercial subscription plans", "platform"],
-  ["platform.plans.manage", "Create and publish subscription plan versions, prices and entitlements", "platform"],
-  ["platform.subscriptions.view", "View organization subscriptions across the platform", "platform"],
-  ["platform.subscriptions.manage", "Perform authorized subscription support or enforcement actions", "platform"],
-  ["platform.domains.manage", "Manage and troubleshoot organization and branch domains", "platform"],
-  ["platform.audit.view", "View platform audit logs and webhook diagnostics", "platform"],
-  ["platform.config.manage", "Manage platform-wide configuration and defaults", "platform"],
-  ["platform.admins.manage", "Create and manage BOLXOLVE platform administrator accounts", "platform"],
+  ["platform.overview.view", "View platform overview metrics and global search across organizations and branches", "platform"],
+  ["platform.organizations.view", "View platform school organizations, branches, user directory and activity", "platform"],
+  ["platform.organizations.manage", "Create, edit, activate and suspend organizations, branches, admins and academics", "platform"],
+  ["platform.billing.view", "View platform revenue, standard term rates, organization billing and invoices", "platform"],
+  ["platform.billing.manage", "Configure standard term rates, private org rates, manual credits and payments", "platform"],
+  ["platform.domains.manage", "Configure, verify and activate organization custom domains", "platform"],
+  ["platform.audit.view", "View platform audit logs, security events and failed sign-in attempts", "platform"],
+  ["platform.config.manage", "Manage platform-wide configuration, defaults and feature flags", "platform"],
+  ["platform.admins.manage", "Create, edit permissions, suspend and reset passwords for BOLXOLVE admins", "platform"],
   ["organization.view", "View organization details", "organization"],
   ["organization.update", "Update organization details", "organization"],
   ["branches.view", "View branches", "branches"],
@@ -71,11 +70,18 @@ const permissions = [
   ["billing_profile.view", "View organization billing profile", "billing"],
   ["billing_profile.update", "Update organization billing profile", "billing"],
   ["invoices.view", "View and download organization billing invoices", "billing"],
-  ["domains.view", "View organization and branch custom domains", "domains"],
-  ["domains.manage", "Manage organization and branch domains", "domains"],
+  ["domains.view", "View organization custom domains", "domains"],
+  ["domains.manage", "Manage organization custom domains", "domains"],
   ["notifications.view", "View own in-app notifications", "notifications"],
   ["notifications.manage", "Mark own notifications as read", "notifications"],
 ] as const;
+
+const obsoletePermissionKeys = [
+  "platform.plans.view",
+  "platform.plans.manage",
+  "platform.subscriptions.view",
+  "platform.subscriptions.manage",
+];
 
 try {
   for (const [key, description, module] of permissions) {
@@ -85,6 +91,29 @@ try {
       create: { key, description, module },
     });
   }
+
+  await prisma.permission.deleteMany({
+    where: { key: { in: obsoletePermissionKeys } },
+  });
+
+  // Ensure existing Platform Super Admin system role stays synced with all current platform.* keys
+  const superAdminRole = await prisma.role.findFirst({
+    where: { scopeType: "PLATFORM", isSystemRole: true, name: "Platform Super Admin" },
+  });
+  if (superAdminRole) {
+    const allPlatformPerms = await prisma.permission.findMany({
+      where: { key: { startsWith: "platform." } },
+      select: { id: true },
+    });
+    for (const perm of allPlatformPerms) {
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId: superAdminRole.id, permissionId: perm.id } },
+        update: {},
+        create: { roleId: superAdminRole.id, permissionId: perm.id },
+      });
+    }
+  }
+
   process.stdout.write(`Seeded ${permissions.length} permission definitions.\n`);
 } finally {
   await prisma.$disconnect();

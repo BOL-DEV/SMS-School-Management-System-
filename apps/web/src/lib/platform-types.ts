@@ -5,6 +5,7 @@ export interface PlatformOrganizationSummary {
   status: "SETUP" | "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   country: string;
   timezone: string;
+  logoUrl: string | null;
   _count: { branches: number; userAccounts: number };
   branches?: Array<{
     id: string;
@@ -61,7 +62,12 @@ export interface PlatformOrganizationDetail {
     lastLoginAt: string | null;
     createdAt: string;
     accountRoles?: Array<{
-      role: { id: string; name: string; scopeType: string };
+      role: {
+        id: string;
+        name: string;
+        scopeType: string;
+        rolePermissions?: Array<{ permission: { key: string } }>;
+      };
     }>;
   }>;
   billingProfile: {
@@ -90,7 +96,12 @@ export interface OrganizationControlAccount {
   createdAt: string;
   branch: { id: string; name: string; code: string; slug: string } | null;
   accountRoles: Array<{
-    role: { id: string; name: string; scopeType: string };
+    role: {
+      id: string;
+      name: string;
+      scopeType: string;
+      rolePermissions?: Array<{ permission: { key: string } }>;
+    };
   }>;
   teacherProfile: {
     id: string;
@@ -219,7 +230,12 @@ export interface OrganizationBranchControlDetail {
     status: string;
     lastLoginAt: string | null;
     accountRoles: Array<{
-      role: { id: string; name: string; scopeType: string };
+      role: {
+        id: string;
+        name: string;
+        scopeType: string;
+        rolePermissions?: Array<{ permission: { key: string } }>;
+      };
     }>;
     teacherProfile?: { id: string } | null;
     studentPortalAccount?: { id: string } | null;

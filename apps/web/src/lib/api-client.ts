@@ -72,7 +72,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
 export function routePathForAccount(account: AuthAccountDto): string {
   if (account.scopeType === "PLATFORM") {
-    return "/platform";
+    const perms = new Set(account.permissions);
+    if (perms.has("platform.overview.view")) return "/platform";
+    if (perms.has("platform.organizations.view") || perms.has("platform.organizations.manage")) {
+      return "/platform/organizations";
+    }
+    if (perms.has("platform.billing.view") || perms.has("platform.billing.manage")) {
+      return "/platform/billing";
+    }
+    if (perms.has("platform.config.manage")) return "/platform/config";
+    if (perms.has("platform.audit.view")) return "/platform/audit";
+    if (perms.has("platform.admins.manage")) return "/platform/admins";
+    return "/change-password";
   }
   if (account.scopeType === "ORGANIZATION") {
     return "/org";

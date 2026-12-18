@@ -399,24 +399,74 @@ test(
         ),
       );
 
-      // 7. Least-privilege Platform Role & Platform Admin creation + self-suspension protection
-      const createRoleRes = await client.request("POST", "/api/v1/platform/roles", {
-        name: `Platform Billing Ops ${suffix}`,
-        permissionKeys: [
-          PERMISSIONS.PLATFORM_SUBSCRIPTIONS_MANAGE,
-          PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
-        ],
-      });
-      assert.equal(createRoleRes.status, 201);
-
+      // 7. Inline Platform Admin creation, strict RBAC (no bypasses), permission editing & self-suspension protection
       const createAdminRes = await client.request("POST", "/api/v1/platform/admins", {
         fullName: `Billing Ops ${suffix}`,
         username: `ops.admin.${suffix}`,
         password: "OpsAdmin#2026!",
-        roleId: createRoleRes.data.role.id,
+        roleName: `Platform Billing Ops ${suffix}`,
+        permissionKeys: [
+          PERMISSIONS.PLATFORM_BILLING_MANAGE,
+          PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+        ],
       });
       assert.equal(createAdminRes.status, 201);
       assert.equal(createAdminRes.data.admin.status, "ACTIVE");
+
+      const opsClient = new HttpSessionClient(baseUrl);
+      const opsLoginRes = await opsClient.request("POST", "/api/v1/auth/login", {
+        username: `ops.admin.${suffix}`,
+        password: "OpsAdmin#2026!",
+      });
+      assert.equal(opsLoginRes.status, 200);
+
+      // Must NOT bypass into config, audit, or admins using platform.organizations.view
+      const deniedConfigRes = await opsClient.request("GET", "/api/v1/platform/config");
+      assert.equal(deniedConfigRes.status, 403);
+      const deniedAuditRes = await opsClient.request("GET", "/api/v1/platform/audit");
+      assert.equal(deniedAuditRes.status, 403);
+      const deniedAdminsRes = await opsClient.request("GET", "/api/v1/platform/admins");
+      assert.equal(deniedAdminsRes.status, 403);
+      // Permitted billing endpoint succeeds
+      const allowedBillingRes = await opsClient.request(
+        "GET",
+        "/api/v1/saas/platform/organizations-billing",
+      );
+      assert.equal(allowedBillingRes.status, 200);
+
+      // Edit inline role name and permissions later
+      const updateAdminRes = await client.request(
+        "PATCH",
+        `/api/v1/platform/admins/${createAdminRes.data.admin.id}`,
+        {
+          fullName: `Billing & Audit Ops ${suffix}`,
+          roleName: `Billing + Audit Ops ${suffix}`,
+          permissionKeys: [
+            PERMISSIONS.PLATFORM_BILLING_MANAGE,
+            PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+            PERMISSIONS.PLATFORM_AUDIT_VIEW,
+          ],
+        },
+      );
+      assert.equal(updateAdminRes.status, 200);
+      assert.equal(
+        updateAdminRes.data.admin.accountRoles[0].role.name,
+        `Billing + Audit Ops ${suffix}`,
+      );
+
+      // Verified via /api/v1/auth/me after permission edit
+      const opsMeAfterRes = await opsClient.request("GET", "/api/v1/auth/me");
+      assert.equal(opsMeAfterRes.status, 200);
+      assert.ok(opsMeAfterRes.data.account.permissions.includes(PERMISSIONS.PLATFORM_AUDIT_VIEW));
+
+      // Creating a second admin with the same role label but different permissions must NOT 409
+      const duplicateRoleLabelRes = await client.request("POST", "/api/v1/platform/admins", {
+        fullName: `Second Billing Ops ${suffix}`,
+        password: "OpsAdmin2#2026!",
+        roleName: `Billing + Audit Ops ${suffix}`,
+        permissionKeys: [PERMISSIONS.PLATFORM_BILLING_VIEW],
+      });
+      assert.equal(duplicateRoleLabelRes.status, 201);
 
       const selfSuspendRes = await client.request(
         "PATCH",
@@ -424,6 +474,76 @@ test(
         { status: "SUSPENDED" },
       );
       assert.equal(selfSuspendRes.status, 409);
+
+      // 7b. Inline Organization Admin & Branch Admin creation + editing (while platform.* cannot be granted to school scopes)
+      const invalidOrgPermRes = await client.request("POST", "/api/v1/accounts", {
+        fullName: `Escalation Test ${suffix}`,
+        password: "ValidPassword#2026!",
+        scopeType: "ORGANIZATION",
+        organizationId: orgId,
+        roleName: "Invalid Role",
+        permissionKeys: [PERMISSIONS.PLATFORM_ADMINS_MANAGE],
+      });
+      assert.equal(invalidOrgPermRes.status, 400);
+
+      const createOrgFinanceRes = await client.request("POST", "/api/v1/accounts", {
+        fullName: `Org Finance ${suffix}`,
+        email: `finance.${suffix}@school.edu.ng`,
+        password: "OrgFinance#2026!",
+        scopeType: "ORGANIZATION",
+        organizationId: orgId,
+        roleName: "Finance Officer",
+        permissionKeys: [
+          PERMISSIONS.ORGANIZATION_VIEW,
+          PERMISSIONS.SUBSCRIPTION_VIEW,
+          PERMISSIONS.INVOICES_VIEW,
+        ],
+      });
+      assert.equal(createOrgFinanceRes.status, 201);
+      assert.equal(
+        createOrgFinanceRes.data.account.accountRoles[0].role.name,
+        "Finance Officer",
+      );
+
+      const editOrgFinanceRes = await client.request(
+        "PATCH",
+        `/api/v1/accounts/${createOrgFinanceRes.data.account.id}`,
+        {
+          fullName: `Lead Finance ${suffix}`,
+          roleName: "Head of Finance",
+          permissionKeys: [
+            PERMISSIONS.ORGANIZATION_VIEW,
+            PERMISSIONS.SUBSCRIPTION_VIEW,
+            PERMISSIONS.SUBSCRIPTION_MANAGE,
+            PERMISSIONS.INVOICES_VIEW,
+          ],
+        },
+      );
+      assert.equal(editOrgFinanceRes.status, 200);
+      assert.equal(editOrgFinanceRes.data.account.fullName, `Lead Finance ${suffix}`);
+      assert.equal(
+        editOrgFinanceRes.data.account.accountRoles[0].role.name,
+        "Head of Finance",
+      );
+
+      const createBranchRegRes = await client.request("POST", "/api/v1/accounts", {
+        fullName: `Branch Registrar ${suffix}`,
+        password: "Registrar#2026!",
+        scopeType: "BRANCH",
+        branchId,
+        roleName: "Admissions Registrar",
+        permissionKeys: [
+          PERMISSIONS.BRANCHES_VIEW,
+          PERMISSIONS.STUDENTS_VIEW,
+          PERMISSIONS.STUDENTS_CREATE,
+          PERMISSIONS.STUDENTS_ENROLL,
+        ],
+      });
+      assert.equal(createBranchRegRes.status, 201);
+      assert.equal(
+        createBranchRegRes.data.account.accountRoles[0].role.name,
+        "Admissions Registrar",
+      );
 
       // 8. Audit logs record failed login, config update, org creation, domain actions without leaking secrets
       const auditRes = await client.request(
@@ -442,6 +562,133 @@ test(
       );
       assert.equal(failedAuthAudit.status, 200);
       assert.ok(failedAuthAudit.data.events.length >= 1);
+
+      // 9. Self-service user profile editing + optional avatar upload, and organization logo + contact settings
+      const samplePngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+      const updateProfileRes = await client.request("PATCH", "/api/v1/auth/profile", {
+        fullName: `Updated Admin ${suffix}`,
+        email: `updated.${suffix}@bolxolve.com`,
+        phoneNumber: "+234 809 123 4567",
+      });
+      assert.equal(updateProfileRes.status, 200);
+      assert.equal(updateProfileRes.data.account.fullName, `Updated Admin ${suffix}`);
+      assert.equal(updateProfileRes.data.account.phoneNumber, "+234 809 123 4567");
+
+      const avatarRes = await client.request("POST", "/api/v1/auth/profile/avatar", {
+        mimeType: "image/png",
+        base64Data: samplePngBase64,
+      });
+      assert.equal(avatarRes.status, 200);
+      assert.ok(avatarRes.data.avatarUrl.startsWith("/api/v1/media/avatars/"));
+
+      const fetchAvatarRes = await fetch(`${baseUrl}${avatarRes.data.avatarUrl}`);
+      assert.equal(fetchAvatarRes.status, 200);
+      assert.equal(fetchAvatarRes.headers.get("content-type"), "image/png");
+
+      const logoRes = await client.request("POST", `/api/v1/organizations/${orgSlug}/logo`, {
+        mimeType: "image/png",
+        base64Data: samplePngBase64,
+      });
+      assert.equal(logoRes.status, 200);
+      assert.ok(logoRes.data.logoUrl.startsWith("/api/v1/media/logos/"));
+
+      const orgSettingsRes = await client.request("PATCH", `/api/v1/organizations/${orgSlug}`, {
+        contactEmail: `contact.${suffix}@school.edu.ng`,
+        city: "Lagos",
+        stateOrRegion: "Lagos State",
+      });
+      assert.equal(orgSettingsRes.status, 200);
+      assert.equal(orgSettingsRes.data.organization.billingProfile.city, "Lagos");
+
+      // 10. Organization Owner Overview aggregate metrics & Branch Head assignment
+      const ownerOverviewRes = await client.request(
+        "GET",
+        `/api/v1/organizations/${orgSlug}/owner-overview`,
+      );
+      assert.equal(ownerOverviewRes.status, 200);
+      assert.equal(ownerOverviewRes.data.organization.slug, orgSlug);
+      assert.ok(ownerOverviewRes.data.metrics.totalBranches >= 1);
+      assert.ok(Array.isArray(ownerOverviewRes.data.branches));
+      assert.ok(Array.isArray(ownerOverviewRes.data.recentActivity));
+
+      const assignTeacherHeadRes = await client.request("PUT", `/api/v1/branches/${branchId}/head`, {
+        accountId: createTeacherRes.data.account.id,
+      });
+      assert.equal(assignTeacherHeadRes.status, 422);
+
+      const assignHeadRes = await client.request("PUT", `/api/v1/branches/${branchId}/head`, {
+        accountId: createBranchRegRes.data.account.id,
+      });
+      assert.equal(assignHeadRes.status, 200);
+      assert.equal(assignHeadRes.data.branchHead.id, createBranchRegRes.data.account.id);
+
+      const ownerOverviewAfterHead = await client.request(
+        "GET",
+        `/api/v1/organizations/${orgSlug}/owner-overview`,
+      );
+      assert.equal(ownerOverviewAfterHead.status, 200);
+      const updatedBranch = ownerOverviewAfterHead.data.branches.find((b) => b.id === branchId);
+      assert.equal(updatedBranch.branchHead.id, createBranchRegRes.data.account.id);
+
+      // 11. Organization Owner cannot create another Organization Owner, but has full branch oversight & setup control
+      const blockedOrgOwnerCreate = await ownerClient.request("POST", "/api/v1/accounts", {
+        fullName: `Shadow Owner ${suffix}`,
+        roleName: "Organization Owner",
+        scopeType: "ORGANIZATION",
+        organizationId: orgId,
+        password: "ShadowOwner#2026!",
+        permissionKeys: [PERMISSIONS.ORGANIZATION_VIEW],
+      });
+      assert.equal(blockedOrgOwnerCreate.status, 403);
+
+      const blockedOrgOwnerRole = await ownerClient.request("POST", "/api/v1/access-control/roles", {
+        name: "Organization Owner",
+        scopeType: "ORGANIZATION",
+        organizationId: orgId,
+        permissionKeys: [PERMISSIONS.ORGANIZATION_VIEW],
+      });
+      assert.equal(blockedOrgOwnerRole.status, 403);
+
+      const orgClassRes = await ownerClient.request("POST", "/api/v1/academics/classes", {
+        branchId,
+        name: "SS 1 Science",
+        code: "SS1SCIENCE",
+      });
+      assert.equal(orgClassRes.status, 201);
+
+      const editClassRes = await ownerClient.request(
+        "PATCH",
+        `/api/v1/academics/classes/${orgClassRes.data.schoolClass.id}?branchId=${encodeURIComponent(branchId)}`,
+        { name: "SS 1 Science A", code: "SS1SCIENCEA" },
+      );
+      assert.equal(editClassRes.status, 200);
+      assert.equal(editClassRes.data.schoolClass.name, "SS 1 Science A");
+
+      const orgStudentRes = await ownerClient.request("POST", "/api/v1/students", {
+        branchId,
+        admissionNumber: `ORG-${suffix.slice(0, 6).toUpperCase()}`,
+        firstName: "Ngozi",
+        lastName: "Eze",
+      });
+      assert.equal(orgStudentRes.status, 201);
+
+      const editStudentRes = await ownerClient.request(
+        "PATCH",
+        `/api/v1/students/${orgStudentRes.data.student.id}?branchId=${encodeURIComponent(branchId)}`,
+        { firstName: "Ngozi-Updated" },
+      );
+      assert.equal(editStudentRes.status, 200);
+      assert.equal(editStudentRes.data.student.firstName, "Ngozi-Updated");
+
+      const orgTeacherRes = await ownerClient.request("POST", "/api/v1/teachers", {
+        branchId,
+        fullName: `Org Added Teacher ${suffix}`,
+        password: "TeacherPass#2026!",
+        roleNames: ["Class Teacher", "Subject Teacher"],
+      });
+      assert.equal(orgTeacherRes.status, 201);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       await disconnectPrisma();

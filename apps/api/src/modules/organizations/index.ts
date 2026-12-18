@@ -5,6 +5,7 @@ import {
   PERMISSIONS,
   updateOrganizationDomainSchema,
   updateOrganizationSchema,
+  uploadImageAssetSchema,
   verifyOrganizationDomainSchema,
 } from "@bolxolve/contracts";
 import {
@@ -27,8 +28,10 @@ import {
   getOrganizationBranchControlDetail,
   getOrganizationById,
   getOrganizationControlDirectory,
+  getOrganizationOwnerOverview,
   listOrganizations,
   updateOrganization,
+  uploadOrganizationLogo,
 } from "./organizations.service.js";
 
 const router = Router();
@@ -68,6 +71,23 @@ router.post(
       const input = createOrganizationSchema.parse(req.body);
       const created = await createOrganization(input, authReq.auth!.account);
       res.status(201).json(created);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/:id/owner-overview",
+  requirePermission(PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW, PERMISSIONS.ORGANIZATION_VIEW),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const overview = await getOrganizationOwnerOverview(
+        authReq.auth!.account,
+        String(req.params.id),
+      );
+      res.status(200).json(overview);
     } catch (error) {
       next(error);
     }
@@ -223,6 +243,25 @@ router.patch(
         req.ip,
       );
       res.status(200).json({ domain });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/:id/logo",
+  requirePermission(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE, PERMISSIONS.ORGANIZATION_UPDATE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = uploadImageAssetSchema.parse(req.body);
+      const result = await uploadOrganizationLogo(
+        authReq.auth!.account,
+        String(req.params.id),
+        input,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

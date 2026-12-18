@@ -5,6 +5,7 @@ import {
   type EnrollStudentDto,
   type RegisterStudentDto,
   type TransferPlacementDto,
+  type UpdateStudentDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
@@ -339,5 +340,39 @@ export async function withdrawStudentEnrollment(
     // Policy: Previously recorded TermEnrollmentCharge & BillingLedgerEntry rows are NOT auto-reversed.
     // Authorized Platform Admins issue manual BillingCredits when warranted.
     return { enrollment: updated };
+  });
+}
+
+export async function updateStudentProfile(
+  actor: AuthAccountDto,
+  studentId: string,
+  input: UpdateStudentDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.student.findFirst({
+    where: { id: studentId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+  }
+
+  return prisma.student.update({
+    where: { id: existing.id },
+    data: {
+      ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
+      ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
+      ...(input.middleName !== undefined ? { middleName: input.middleName } : {}),
+      ...(input.preferredName !== undefined ? { preferredName: input.preferredName } : {}),
+      ...(input.gender !== undefined ? { gender: input.gender } : {}),
+      ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.previousAdmissionReference !== undefined
+        ? { previousAdmissionReference: input.previousAdmissionReference }
+        : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    },
   });
 }

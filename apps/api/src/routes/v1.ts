@@ -2,6 +2,7 @@ import { Router } from "express";
 import { checkDatabaseHealth } from "@bolxolve/database";
 import { healthResponseSchema, type HealthResponseDto } from "@bolxolve/contracts";
 import { createModuleRegistry } from "../modules/index.js";
+import { readMediaImage } from "../modules/_shared/media-storage.js";
 import { resolveTenantContextByHost } from "../modules/organizations/organizations.service.js";
 
 export function createV1Router(): Router {
@@ -41,6 +42,21 @@ export function createV1Router(): Router {
         responsibility: mod.responsibility,
       })),
     });
+  });
+
+  router.get("/media/:category/:filename", async (req, res, next) => {
+    try {
+      const asset = await readMediaImage(
+        String(req.params.category),
+        String(req.params.filename),
+      );
+      res.setHeader("Content-Type", asset.mimeType);
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(200).send(asset.buffer);
+    } catch (error) {
+      next(error);
+    }
   });
 
   for (const mod of modules) {

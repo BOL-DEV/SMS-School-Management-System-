@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  assignBranchHeadSchema,
   createBranchSchema,
   PERMISSIONS,
   updateBranchSchema,
@@ -14,6 +15,7 @@ import {
 } from "../../middleware/auth.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
+  assignBranchHead,
   createBranchAtomic,
   getScopedBranchById,
   getScopedBranchSettings,
@@ -113,6 +115,29 @@ router.get(
 );
 
 router.put(
+  "/:branchId/head",
+  requirePermission(
+    PERMISSIONS.BRANCHES_UPDATE,
+    PERMISSIONS.ACCOUNTS_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = assignBranchHeadSchema.parse(req.body);
+      const result = await assignBranchHead(
+        authReq.auth!.account,
+        String(req.params.branchId),
+        input,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
   "/:branchId/settings",
   requirePermission(
     PERMISSIONS.BRANCH_SETTINGS_MANAGE,
@@ -129,6 +154,29 @@ router.put(
         input,
       );
       res.status(200).json({ settings });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/:branchId/head",
+  requirePermission(
+    PERMISSIONS.BRANCHES_UPDATE,
+    PERMISSIONS.ACCOUNTS_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = assignBranchHeadSchema.parse(req.body);
+      const result = await assignBranchHead(
+        authReq.auth!.account,
+        String(req.params.branchId),
+        input,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

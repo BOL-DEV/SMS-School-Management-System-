@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 
 export type BadgeTone = "success" | "warning" | "error" | "info" | "lime" | "neutral";
 
@@ -282,6 +282,75 @@ export function ModalDialog({
           </button>
         </div>
         <div className="p-5 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function InlineLoadingState({
+  label = "Loading...",
+}: {
+  label?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      className="p-6 space-y-4"
+    >
+      <div className="flex items-center gap-2.5 text-xs font-medium text-[var(--text-muted)]">
+        <Loader2 className="w-4 h-4 animate-spin text-[var(--text-primary)] shrink-0" />
+        <span>{label}</span>
+      </div>
+      <div className="space-y-2.5 animate-pulse">
+        <div className="h-3.5 w-2/3 rounded bg-[var(--bg-surface-container)]" />
+        <div className="h-3.5 w-1/2 rounded bg-[var(--bg-surface-container)]" />
+        <div className="h-3.5 w-5/6 rounded bg-[var(--bg-surface-container)]" />
+      </div>
+    </div>
+  );
+}
+
+export function PageLoadingState({
+  label = "Loading workspace...",
+  cards = 4,
+}: {
+  label?: string;
+  cards?: number;
+}) {
+  return (
+    <div role="status" aria-live="polite" aria-label={label} className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2 animate-pulse">
+          <div className="h-7 w-56 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)]" />
+          <div className="h-3.5 w-80 max-w-full rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]" />
+        </div>
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)]">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-primary)]" />
+          <span>{label}</span>
+        </div>
+      </div>
+
+      {cards > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+          {Array.from({ length: cards }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-28 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col justify-between"
+            >
+              <div className="h-3 w-24 rounded bg-[var(--bg-surface-container)]" />
+              <div className="h-7 w-16 rounded bg-[var(--bg-surface-container)]" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3 animate-pulse">
+        <div className="h-4 w-44 rounded bg-[var(--bg-surface-container)]" />
+        <div className="h-10 w-full rounded-[var(--radius-md)] bg-[var(--bg-surface-container)]" />
+        <div className="h-10 w-full rounded-[var(--radius-md)] bg-[var(--bg-surface-container)]" />
+        <div className="h-10 w-full rounded-[var(--radius-md)] bg-[var(--bg-surface-container)]" />
       </div>
     </div>
   );

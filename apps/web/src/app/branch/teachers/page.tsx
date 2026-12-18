@@ -7,6 +7,7 @@ import { BookOpen, CheckCircle2, Plus, Search, UserCheck, Users } from "lucide-r
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
+  InlineLoadingState,
   KpiCard,
   ModalDialog,
   PageHeader,
@@ -258,7 +259,7 @@ export default function BranchTeachersPage() {
       </section>
 
       {loading ? (
-        <p className="text-sm text-[var(--text-muted)]">Loading teachers...</p>
+        <InlineLoadingState label="Loading teachers..." />
       ) : (
         <div className="space-y-6">
           {/* Quick Assignment Forms Row */}
@@ -323,7 +324,12 @@ export default function BranchTeachersPage() {
                     ))}
                   </select>
                 </div>
-                <SecondaryButton type="submit">Assign Class Teacher</SecondaryButton>
+                <SecondaryButton
+                  type="submit"
+                  disabled={!ctaTeacherId || !ctaSessionId || !ctaClassId}
+                >
+                  Assign Class Teacher
+                </SecondaryButton>
               </form>
             </SectionCard>
 
@@ -356,7 +362,9 @@ export default function BranchTeachersPage() {
                     </option>
                   ))}
                 </select>
-                <SecondaryButton type="submit">Assign Subject Teacher</SecondaryButton>
+                <SecondaryButton type="submit" disabled={!stTeacherId || !stClassSubjectId}>
+                  Assign Subject Teacher
+                </SecondaryButton>
               </form>
             </SectionCard>
           </div>
@@ -480,7 +488,7 @@ export default function BranchTeachersPage() {
         title="Onboard Teacher Account"
         subtitle="Provisions an active teacher user account and TeacherProfile."
       >
-        <form onSubmit={handleCreateTeacher} className="space-y-4">
+        <form onSubmit={handleCreateTeacher} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">Full Name</label>
             <input
@@ -498,6 +506,7 @@ export default function BranchTeachersPage() {
               type="password"
               required
               minLength={8}
+              autoComplete="new-password"
               value={tempPass}
               onChange={(e) => setTempPass(e.target.value)}
               placeholder="Password"
@@ -526,7 +535,14 @@ export default function BranchTeachersPage() {
             <SecondaryButton type="button" onClick={() => setAddModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit">Create Teacher</PrimaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !fullName.trim() || tempPass.length < 8 || (!isClassTeacher && !isSubjectTeacher)
+              }
+            >
+              Create Teacher
+            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>
