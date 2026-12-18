@@ -21,6 +21,7 @@ import {
   getStudentDetail,
   listStudents,
   registerStudent,
+  reinstateStudentEnrollment,
   transferStudentPlacement,
   updateStudentProfile,
   withdrawStudentEnrollment,
@@ -119,7 +120,7 @@ router.post(
 
 router.post(
   "/enrollments/:enrollmentId/transfer",
-  requirePermission(PERMISSIONS.STUDENTS_UPDATE),
+  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -140,13 +141,41 @@ router.post(
 
 router.post(
   "/enrollments/:enrollmentId/withdraw",
-  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.STUDENTS_ENROLL),
+  requirePermission(
+    PERMISSIONS.STUDENTS_UPDATE,
+    PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
       withdrawEnrollmentSchema.parse(req.body ?? {});
       const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
       const result = await withdrawStudentEnrollment(
+        authReq.auth!.account,
+        String(req.params.enrollmentId),
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/enrollments/:enrollmentId/reinstate",
+  requirePermission(
+    PERMISSIONS.STUDENTS_UPDATE,
+    PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      withdrawEnrollmentSchema.parse(req.body ?? {});
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await reinstateStudentEnrollment(
         authReq.auth!.account,
         String(req.params.enrollmentId),
         branchId,

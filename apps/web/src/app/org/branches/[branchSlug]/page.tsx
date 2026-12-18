@@ -188,6 +188,15 @@ export default function OrganizationBranchDetailsPage() {
   const [enrollClassId, setEnrollClassId] = useState("");
   const [enrollDate, setEnrollDate] = useState(new Date().toISOString().slice(0, 10));
 
+  const [reassignStudentTarget, setReassignStudentTarget] = useState<{
+    enrollmentId: string;
+    fullName: string;
+    admissionNumber: string;
+    currentClassId: string;
+    currentClassName: string;
+  } | null>(null);
+  const [reassignStudentClassId, setReassignStudentClassId] = useState("");
+
   const [provisionPortalStudent, setProvisionPortalStudent] = useState<{
     id: string;
     fullName: string;
@@ -790,6 +799,35 @@ export default function OrganizationBranchDetailsPage() {
       await reload();
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to enroll student");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReassignStudentClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !reassignStudentTarget || !reassignStudentClassId) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/students/enrollments/${reassignStudentTarget.enrollmentId}/transfer?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            targetClassId: reassignStudentClassId,
+            effectiveDate: new Date().toISOString().slice(0, 10),
+            changeReason: "MANUAL_PLACEMENT",
+          }),
+        },
+      );
+      const nextName =
+        detail.schoolClasses.find((c) => c.id === reassignStudentClassId)?.name ?? "selected class";
+      feedback.success(`Reassigned ${reassignStudentTarget.fullName} to ${nextName}.`);
+      setReassignStudentTarget(null);
+      setReassignStudentClassId("");
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to reassign class");
     } finally {
       setSubmitting(false);
     }
@@ -2104,6 +2142,24 @@ export default function OrganizationBranchDetailsPage() {
                                   Edit
                                 </SecondaryButton>
                               )}
+                              {canUpdateStudent && latestEnr && latestEnr.status === "ACTIVE" && placement && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => {
+                                    setReassignStudentTarget({
+                                      enrollmentId: latestEnr.id,
+                                      fullName: `${st.lastName} ${st.firstName}`,
+                                      admissionNumber: st.admissionNumber,
+                                      currentClassId: placement.schoolClass.id,
+                                      currentClassName: placement.schoolClass.name,
+                                    });
+                                    setReassignStudentClassId("");
+                                  }}
+                                  className="py-1 px-2 text-[11px]"
+                                >
+                                  Reassign Class
+                                </SecondaryButton>
+                              )}
                               {canEnrollStudent &&
                                 academicSessions.length > 0 &&
                                 detail.schoolClasses.length > 0 && (
@@ -3337,6 +3393,51 @@ export default function OrganizationBranchDetailsPage() {
               disabled={submitting || !enrollSessionId || !enrollClassId || !enrollDate}
             >
               {submitting ? "Enrolling..." : "Confirm Enrollment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Reassign Student Class Modal */}
+      <ModalDialog
+        open={Boolean(reassignStudentTarget)}
+        onClose={() => setReassignStudentTarget(null)}
+        title="Reassign Student Class"
+        subtitle={
+          reassignStudentTarget
+            ? `${reassignStudentTarget.fullName} · ${reassignStudentTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleReassignStudentClass} className="space-y-4 text-xs">
+          <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
+            <span className="text-[var(--text-muted)]">Current Class</span>
+            <span className="font-semibold text-sm">{reassignStudentTarget?.currentClassName}</span>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">New Class</label>
+            <select
+              required
+              value={reassignStudentClassId}
+              onChange={(e) => setReassignStudentClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Select new class...</option>
+              {detail.schoolClasses
+                .filter((c) => c.id !== reassignStudentTarget?.currentClassId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setReassignStudentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || !reassignStudentClassId}>
+              {submitting ? "Reassigning..." : "Confirm Reassignment"}
             </PrimaryButton>
           </div>
         </form>

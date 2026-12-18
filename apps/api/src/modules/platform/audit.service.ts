@@ -41,6 +41,44 @@ export async function recordPlatformAudit(input: RecordPlatformAuditInput): Prom
   }
 }
 
+export async function recordBranchAudit(
+  actor: { id: string; username: string; organizationId?: string | null },
+  branchId: string,
+  params: {
+    actionType: string;
+    severity?: AuditSeverity;
+    targetType: string;
+    targetId?: string | null;
+    summary: string;
+    metadata?: Record<string, unknown> | null;
+  },
+): Promise<void> {
+  try {
+    let organizationId = actor.organizationId ?? null;
+    if (!organizationId) {
+      const branch = await getPrismaClient().branch.findUnique({
+        where: { id: branchId },
+        select: { organizationId: true },
+      });
+      organizationId = branch?.organizationId ?? null;
+    }
+    await recordPlatformAudit({
+      actorAccountId: actor.id,
+      actorUsername: actor.username,
+      organizationId,
+      branchId,
+      actionType: params.actionType,
+      severity: params.severity ?? "INFO",
+      targetType: params.targetType,
+      targetId: params.targetId ?? null,
+      summary: params.summary,
+      metadata: params.metadata ?? null,
+    });
+  } catch {
+    // Non-blocking audit logger must never fail primary operations
+  }
+}
+
 export async function listPlatformAuditLogs(filters: {
   actor?: string;
   organizationId?: string;

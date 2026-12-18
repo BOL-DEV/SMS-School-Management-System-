@@ -59,6 +59,7 @@ export type AppShellNavId =
   | "annual"
   | "promotions"
   | "reports"
+  | "branch-settings"
   | "student"
   | "login"
   | "profile"
@@ -95,7 +96,14 @@ interface NavEntry {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: "Platform Control" | "Overview" | "Organization" | "School" | "Academics" | "System";
+  group:
+    | "Overview"
+    | "Organization"
+    | "Operations"
+    | "Governance"
+    | "School"
+    | "Academics"
+    | "System";
   show: boolean;
 }
 
@@ -265,7 +273,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/platform",
       label: "Overview",
       icon: Activity,
-      group: "Platform Control",
+      group: "Overview",
       show: account?.scopeType === "PLATFORM" && hasPerm("platform.overview.view"),
     },
     {
@@ -273,7 +281,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/platform/organizations",
       label: "Organizations",
       icon: Building2,
-      group: "Platform Control",
+      group: "Operations",
       show:
         account?.scopeType === "PLATFORM" &&
         hasPerm("platform.organizations.view", "platform.organizations.manage"),
@@ -283,25 +291,17 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/platform/billing",
       label: "Billing & Revenue",
       icon: CreditCard,
-      group: "Platform Control",
+      group: "Operations",
       show:
         account?.scopeType === "PLATFORM" &&
         hasPerm("platform.billing.view", "platform.billing.manage"),
-    },
-    {
-      id: "platform-config",
-      href: "/platform/config",
-      label: "Platform Configuration",
-      icon: Settings,
-      group: "Platform Control",
-      show: account?.scopeType === "PLATFORM" && hasPerm("platform.config.manage"),
     },
     {
       id: "platform-audit",
       href: "/platform/audit",
       label: "Security & Audit",
       icon: ShieldAlert,
-      group: "Platform Control",
+      group: "Governance",
       show: account?.scopeType === "PLATFORM" && hasPerm("platform.audit.view"),
     },
     {
@@ -309,15 +309,23 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/platform/admins",
       label: "Platform Administrators",
       icon: Shield,
-      group: "Platform Control",
+      group: "Governance",
       show: account?.scopeType === "PLATFORM" && hasPerm("platform.admins.manage"),
+    },
+    {
+      id: "platform-config",
+      href: "/platform/config",
+      label: "Platform Configuration",
+      icon: Settings,
+      group: "System",
+      show: account?.scopeType === "PLATFORM" && hasPerm("platform.config.manage"),
     },
     {
       id: "org",
       href: "/org",
       label: "Overview",
       icon: LayoutDashboard,
-      group: "Organization",
+      group: "Overview",
       show: account?.scopeType === "ORGANIZATION",
     },
     {
@@ -345,7 +353,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/org/academics",
       label: "Academic Overview",
       icon: GraduationCap,
-      group: "Organization",
+      group: "Operations",
       show:
         account?.scopeType === "ORGANIZATION" &&
         hasPerm("organization.view", "branches.view"),
@@ -355,7 +363,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/org/billing",
       label: "Billing",
       icon: CreditCard,
-      group: "Organization",
+      group: "Operations",
       show:
         account?.scopeType === "ORGANIZATION" &&
         hasPerm("subscription.view", "invoices.view", "billing_profile.view"),
@@ -365,7 +373,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       href: "/org/settings",
       label: "Organization Settings",
       icon: Settings,
-      group: "Organization",
+      group: "System",
       show:
         account?.scopeType === "ORGANIZATION" &&
         hasPerm("organization.view", "organization.update", "domains.view", "domains.manage"),
@@ -373,7 +381,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "branch",
       href: "/branch",
-      label: "Branch Overview",
+      label: "Overview",
       icon: School,
       group: "Overview",
       show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canManageBranch,
@@ -401,7 +409,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "teachers",
       href: "/branch/teachers",
-      label: "Teachers & Assignments",
+      label: "Teachers",
       icon: Users,
       group: "School",
       show:
@@ -437,7 +445,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "results",
       href: "/branch/results",
-      label: "Results Console",
+      label: "Results",
       icon: Calculator,
       group: "Academics",
       show:
@@ -470,7 +478,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "reports",
       href: "/branch/reports",
-      label: "Reports & Portal",
+      label: "Reports",
       icon: FileText,
       group: "Academics",
       show:
@@ -483,6 +491,25 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           "reports.generate",
           "reports.publish",
           "portal.manage",
+        ),
+    },
+    {
+      id: "branch-settings",
+      href: "/branch/settings",
+      label: "Settings",
+      icon: Settings,
+      group: "System",
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm(
+          "branch_settings.manage",
+          "branches.update",
+          "accounts.view",
+          "accounts.create",
+          "accounts.update",
+          "roles.manage",
         ),
     },
     {
@@ -506,9 +533,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
   const navEntries = rawNavEntries.filter((item) => item.show);
 
   const groupedOrder: Array<NavEntry["group"]> = [
-    "Platform Control",
     "Overview",
     "Organization",
+    "Operations",
+    "Governance",
     "School",
     "Academics",
     "System",

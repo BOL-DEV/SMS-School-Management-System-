@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { CheckCircle2, GraduationCap, PauseCircle, Plus, Search, UserPlus } from "lucide-react";
+import {
+  ArrowLeftRight,
+  CheckCircle2,
+  GraduationCap,
+  PauseCircle,
+  Plus,
+  RotateCcw,
+  Search,
+  UserPlus,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -71,10 +80,23 @@ export default function BranchStudentsPage() {
   const [admNo, setAdmNo] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [prevRef, setPrevRef] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
-  const [armId, setArmId] = useState("");
+  const [reassignTarget, setReassignTarget] = useState<{
+    enrollmentId: string;
+    studentName: string;
+    admissionNumber: string;
+    currentClassId: string | null;
+    currentClassName: string;
+  } | null>(null);
+  const [reassignClassId, setReassignClassId] = useState("");
+  const [withdrawTarget, setWithdrawTarget] = useState<{
+    enrollmentId: string;
+    studentName: string;
+    admissionNumber: string;
+    sessionName: string;
+  } | null>(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   const refreshData = useCallback(async () => {
     const [stRes, sRes, cRes] = await Promise.all([
@@ -85,9 +107,7 @@ export default function BranchStudentsPage() {
     setStudents(stRes.students);
     setSessions(sRes.sessions);
     setClasses(cRes.classes);
-    if (!sessionId && sRes.sessions[0]) setSessionId(sRes.sessions[0].id);
-    if (!classId && cRes.classes[0]) setClassId(cRes.classes[0].id);
-  }, [sessionId, classId]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -108,6 +128,10 @@ export default function BranchStudentsPage() {
 
   const handleRegisterStudent = async (e: FormEvent) => {
     e.preventDefault();
+    if (!sessionId || !classId) {
+      setError("Select both an academic session and a class.");
+      return;
+    }
     setError(null);
     setNotice(null);
     try {
@@ -117,23 +141,19 @@ export default function BranchStudentsPage() {
           admissionNumber: admNo,
           firstName,
           lastName,
-          ...(prevRef ? { previousAdmissionReference: prevRef } : {}),
-          ...(sessionId && classId
-            ? {
-                initialEnrollment: {
-                  academicSessionId: sessionId,
-                  schoolClassId: classId,
-                  classArmId: armId || null,
-                  enrollmentDate: new Date().toISOString().slice(0, 10),
-                },
-              }
-            : {}),
+          initialEnrollment: {
+            academicSessionId: sessionId,
+            schoolClassId: classId,
+            classArmId: null,
+            enrollmentDate: new Date().toISOString().slice(0, 10),
+          },
         }),
       });
       setAdmNo("");
       setFirstName("");
       setLastName("");
-      setPrevRef("");
+      setSessionId("");
+      setClassId("");
       setAdmitModalOpen(false);
       setNotice("Student admitted and placed cleanly.");
       await refreshData();
@@ -142,27 +162,80 @@ export default function BranchStudentsPage() {
     }
   };
 
-  const handleWithdrawEnrollment = async (enrollmentId: string) => {
+  const handleReassignClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reassignTarget || !reassignClassId) return;
+    setSubmittingAction(true);
     setError(null);
     setNotice(null);
     try {
-      await apiFetch(`/api/v1/students/enrollments/${enrollmentId}/withdraw`, {
+      await apiFetch(`/api/v1/students/enrollments/${reassignTarget.enrollmentId}/transfer`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetClassId: reassignClassId,
+          effectiveDate: new Date().toISOString().slice(0, 10),
+          changeReason: "MANUAL_PLACEMENT",
+        }),
+      });
+      const targetClassName = classes.find((c) => c.id === reassignClassId)?.name ?? "new class";
+      setNotice(`Reassigned ${reassignTarget.studentName} to ${targetClassName}.`);
+      setReassignTarget(null);
+      setReassignClassId("");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to reassign student class");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleConfirmWithdraw = async () => {
+    if (!withdrawTarget) return;
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/students/enrollments/${withdrawTarget.enrollmentId}/withdraw`, {
         method: "POST",
         body: JSON.stringify({}),
       });
       setNotice(
-        "Student enrollment marked WITHDRAWN. Prior term billing charges remain preserved unless credited by Platform Admin.",
+        `${withdrawTarget.studentName} marked WITHDRAWN. Prior term records remain preserved; you can undo this anytime.`,
       );
+      setWithdrawTarget(null);
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to withdraw enrollment");
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  const selectedClass = classes.find((c) => c.id === classId);
+  const handleReinstateEnrollment = async (enrollmentId: string, studentName: string) => {
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/students/enrollments/${enrollmentId}/reinstate`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNotice(`Restored ${studentName} back to ACTIVE enrollment and previous class placement.`);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to undo withdrawal");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
   const activeStudents = students.filter((s) => s.status === "ACTIVE").length;
   const inactiveStudents = students.length - activeStudents;
   const enrolledCurrentCount = students.filter((s) => s.enrollments.length > 0).length;
+  const canReassignClass = Boolean(
+    account?.permissions.includes("students.update") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
 
   const filteredStudents = students.filter((st) => {
     const activePlacement = st.enrollments[0]?.classPlacements.find((p) => p.effectiveTo === null);
@@ -272,8 +345,7 @@ export default function BranchStudentsPage() {
                   <th className="px-5 py-3">Admission #</th>
                   <th className="px-5 py-3">Student Name</th>
                   <th className="px-5 py-3">Session</th>
-                  <th className="px-5 py-3">Current Placement</th>
-                  <th className="px-5 py-3">Transfer Ref</th>
+                  <th className="px-5 py-3">Current Class</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Action</th>
                 </tr>
@@ -302,24 +374,70 @@ export default function BranchStudentsPage() {
                             }`
                           : "Unplaced"}
                       </td>
-                      <td className="px-5 py-3.5 font-mono-tabular text-xs text-[var(--text-muted)]">
-                        {st.previousAdmissionReference ?? "—"}
-                      </td>
                       <td className="px-5 py-3.5">
                         <StatusBadge status={latestEnrollment?.status ?? st.status} dot>
                           {latestEnrollment ? `${st.status} · ${latestEnrollment.status}` : st.status}
                         </StatusBadge>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        {latestEnrollment && latestEnrollment.status === "ACTIVE" && (
-                          <SecondaryButton
-                            type="button"
-                            onClick={() => void handleWithdrawEnrollment(latestEnrollment.id)}
-                            className="py-1 px-2 text-[11px]"
-                          >
-                            Withdraw
-                          </SecondaryButton>
-                        )}
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {latestEnrollment &&
+                            latestEnrollment.status === "ACTIVE" &&
+                            activePlacement &&
+                            canReassignClass && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submittingAction}
+                                onClick={() => {
+                                  setReassignTarget({
+                                    enrollmentId: latestEnrollment.id,
+                                    studentName: `${st.lastName} ${st.firstName}`,
+                                    admissionNumber: st.admissionNumber,
+                                    currentClassId: activePlacement.schoolClass.id,
+                                    currentClassName: activePlacement.schoolClass.name,
+                                  });
+                                  setReassignClassId("");
+                                }}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <ArrowLeftRight className="w-3 h-3" />
+                                <span>Reassign Class</span>
+                              </SecondaryButton>
+                            )}
+                          {latestEnrollment && latestEnrollment.status === "ACTIVE" && (
+                            <SecondaryButton
+                              type="button"
+                              disabled={submittingAction}
+                              onClick={() =>
+                                setWithdrawTarget({
+                                  enrollmentId: latestEnrollment.id,
+                                  studentName: `${st.lastName} ${st.firstName}`,
+                                  admissionNumber: st.admissionNumber,
+                                  sessionName: latestEnrollment.academicSession.name,
+                                })
+                              }
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              Withdraw
+                            </SecondaryButton>
+                          )}
+                          {latestEnrollment && latestEnrollment.status === "WITHDRAWN" && (
+                            <SecondaryButton
+                              type="button"
+                              disabled={submittingAction}
+                              onClick={() =>
+                                void handleReinstateEnrollment(
+                                  latestEnrollment.id,
+                                  `${st.lastName} ${st.firstName}`,
+                                )
+                              }
+                              className="py-1 px-2 text-[11px]"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Undo Withdraw</span>
+                            </SecondaryButton>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -344,9 +462,9 @@ export default function BranchStudentsPage() {
         open={admitModalOpen}
         onClose={() => setAdmitModalOpen(false)}
         title="Admit & Place Student"
-        subtitle="Creates a branch-scoped student profile with optional initial session placement."
+        subtitle="Creates a branch-scoped student profile and places them into an academic session and class."
       >
-        <form onSubmit={handleRegisterStudent} className="space-y-4">
+        <form onSubmit={handleRegisterStudent} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">Admission Number</label>
             <input
@@ -382,25 +500,16 @@ export default function BranchStudentsPage() {
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Previous Branch Ref (Optional)</label>
-            <input
-              type="text"
-              value={prevRef}
-              onChange={(e) => setPrevRef(e.target.value)}
-              placeholder="Transfer reference if migrating from another branch"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
-            />
-          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Initial Session</label>
+              <label className="text-xs font-semibold">Academic Session</label>
               <select
+                required
                 value={sessionId}
                 onChange={(e) => setSessionId(e.target.value)}
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
-                <option value="">No initial enrollment</option>
+                <option value="">Select session...</option>
                 {sessions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -409,15 +518,17 @@ export default function BranchStudentsPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Initial Class</label>
+              <label className="text-xs font-semibold">Class</label>
               <select
+                required
                 value={classId}
-                onChange={(e) => {
-                  setClassId(e.target.value);
-                  setArmId("");
-                }}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                onChange={(e) => setClassId(e.target.value)}
+                disabled={!sessionId}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-50"
               >
+                <option value="">
+                  {sessionId ? "Select class..." : "Select session first"}
+                </option>
                 {classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -426,35 +537,97 @@ export default function BranchStudentsPage() {
               </select>
             </div>
           </div>
-          {selectedClass && selectedClass.arms.length > 0 && (
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Class Arm (Optional)</label>
-              <select
-                value={armId}
-                onChange={(e) => setArmId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              >
-                <option value="">No specific arm</option>
-                {selectedClass.arms.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setAdmitModalOpen(false)}>
               Cancel
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={!admNo.trim() || !firstName.trim() || !lastName.trim()}
+              disabled={!admNo.trim() || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
             >
               Admit Student
             </PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(reassignTarget)}
+        onClose={() => setReassignTarget(null)}
+        title="Reassign Student Class"
+        subtitle={
+          reassignTarget
+            ? `${reassignTarget.studentName} · ${reassignTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleReassignClass} className="space-y-4 text-xs">
+          <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
+            <span className="text-[var(--text-muted)]">Current Class</span>
+            <span className="font-semibold text-sm">{reassignTarget?.currentClassName}</span>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">New Class</label>
+            <select
+              required
+              value={reassignClassId}
+              onChange={(e) => setReassignClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Select new class...</option>
+              {classes
+                .filter((c) => c.id !== reassignTarget?.currentClassId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setReassignTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submittingAction || !reassignClassId}>
+              {submittingAction ? "Reassigning..." : "Confirm Reassignment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(withdrawTarget)}
+        onClose={() => setWithdrawTarget(null)}
+        title="Withdraw Student Enrollment"
+        subtitle={
+          withdrawTarget
+            ? `${withdrawTarget.studentName} · ${withdrawTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Use <strong>Withdraw</strong> when a student leaves or transfers out during{" "}
+            <strong>{withdrawTarget?.sessionName}</strong>. This closes their active class
+            placement while preserving all academic results and billing history.
+          </p>
+          <p className="text-[var(--text-muted)]">
+            If this was done by mistake, you can restore their active enrollment and class placement
+            anytime using <strong>Undo Withdraw</strong>.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setWithdrawTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={submittingAction}
+              onClick={() => void handleConfirmWithdraw()}
+            >
+              {submittingAction ? "Withdrawing..." : "Confirm Withdraw"}
+            </PrimaryButton>
+          </div>
+        </div>
       </ModalDialog>
     </AppShell>
   );

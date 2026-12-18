@@ -13,6 +13,7 @@ import { hashPassword } from "../../security/password.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { allocateUniqueUsername } from "../../security/username.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
+import { recordBranchAudit } from "../platform/audit.service.js";
 
 export async function listTeachers(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -65,7 +66,7 @@ export async function createTeacherWithAccount(
   const prisma = getPrismaClient();
   const passwordHash = await hashPassword(input.password);
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     let roles = await tx.role.findMany({
       where: {
         branchId,
@@ -137,6 +138,15 @@ export async function createTeacherWithAccount(
 
     return { account, teacherProfile: profile, roles };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "TEACHER_CREATED",
+    targetType: "TEACHER",
+    targetId: created.teacherProfile.id,
+    summary: `Onboarded teacher ${created.account.fullName} (@${created.account.username})`,
+  });
+
+  return created;
 }
 
 export async function getTeacherWorkspace(actor: AuthAccountDto) {
@@ -333,7 +343,7 @@ export async function assignClassTeacher(
     );
   }
 
-  return prisma.classTeacherAssignment.create({
+  const created = await prisma.classTeacherAssignment.create({
     data: {
       branchId,
       teacherProfileId: input.teacherProfileId,
@@ -350,6 +360,15 @@ export async function assignClassTeacher(
       academicSession: { select: { id: true, name: true } },
     },
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "CLASS_TEACHER_ASSIGNED",
+    targetType: "CLASS_TEACHER_ASSIGNMENT",
+    targetId: created.id,
+    summary: `Assigned ${teacher.account.fullName} as Class Teacher for ${created.schoolClass.name} (${created.academicSession.name})`,
+  });
+
+  return created;
 }
 
 export async function endClassTeacherAssignment(
@@ -472,7 +491,7 @@ export async function assignSubjectTeacher(
     );
   }
 
-  return prisma.teachingAssignment.create({
+  const created = await prisma.teachingAssignment.create({
     data: {
       branchId,
       teacherProfileId: input.teacherProfileId,
@@ -493,6 +512,15 @@ export async function assignSubjectTeacher(
       classArm: { select: { id: true, name: true } },
     },
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "SUBJECT_TEACHER_ASSIGNED",
+    targetType: "TEACHING_ASSIGNMENT",
+    targetId: created.id,
+    summary: `Assigned ${teacher.account.fullName} to ${created.classSubject.schoolClass.name} ${created.classSubject.subject.name}`,
+  });
+
+  return created;
 }
 
 export async function endTeachingAssignment(
@@ -559,7 +587,7 @@ export async function reviewTeachingRequest(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const reqRecord = await tx.teachingAssignmentRequest.findFirst({
       where: { id: requestId, branchId },
       include: {

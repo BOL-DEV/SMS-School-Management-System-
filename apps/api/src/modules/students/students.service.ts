@@ -10,6 +10,7 @@ import {
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
+import { recordBranchAudit } from "../platform/audit.service.js";
 import { syncAllActiveTermsForEnrollmentTx } from "../saas/billing.service.js";
 
 function subtractOneDayUtc(date: Date): Date {
@@ -139,7 +140,7 @@ export async function registerStudent(actor: AuthAccountDto, input: RegisterStud
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const student = await tx.student.create({
       data: {
         branchId,
@@ -189,6 +190,15 @@ export async function registerStudent(actor: AuthAccountDto, input: RegisterStud
 
     return { student, enrollment, placement };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_REGISTERED",
+    targetType: "STUDENT",
+    targetId: created.student.id,
+    summary: `Registered student ${created.student.firstName} ${created.student.lastName} (${created.student.admissionNumber})`,
+  });
+
+  return created;
 }
 
 export async function enrollExistingStudent(
@@ -209,7 +219,7 @@ export async function enrollExistingStudent(
   }
 
   const enrollDate = parseIsoDateUtc(input.enrollmentDate);
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const enrollment = await tx.studentEnrollment.create({
       data: {
         branchId,
@@ -248,14 +258,38 @@ export async function transferStudentPlacement(
   const effectiveDate = parseIsoDateUtc(input.effectiveDate);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
-    const current = await tx.studentClassPlacement.findFirst({
-      where: {
-        branchId,
-        studentEnrollmentId: enrollmentId,
-        effectiveTo: null,
-      },
-    });
+  const result = await prisma.$transaction(async (tx) => {
+    const [current, targetClass] = await Promise.all([
+      tx.studentClassPlacement.findFirst({
+        where: {
+          branchId,
+          studentEnrollmentId: enrollmentId,
+          effectiveTo: null,
+        },
+        include: {
+          schoolClass: { select: { id: true, name: true } },
+          studentEnrollment: {
+            select: {
+              id: true,
+              status: true,
+              student: {
+                select: { id: true, firstName: true, lastName: true, admissionNumber: true },
+              },
+            },
+          },
+          _count: {
+            select: {
+              subjectResults: true,
+              promotionRecordsAsSource: true,
+            },
+          },
+        },
+      }),
+      tx.schoolClass.findFirst({
+        where: { id: input.targetClassId, branchId },
+        select: { id: true, name: true, code: true },
+      }),
+    ]);
 
     if (!current) {
       throw new ApiHttpError(
@@ -264,13 +298,55 @@ export async function transferStudentPlacement(
         "No active open class placement found for this enrollment",
       );
     }
-
-    if (effectiveDate <= current.effectiveFrom) {
+    if (current.studentEnrollment.status !== "ACTIVE") {
       throw new ApiHttpError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        "Transfer effectiveDate must be strictly after the current placement start date",
+        409,
+        ERROR_CODES.CONFLICT,
+        "Only ACTIVE student enrollments can be reassigned to another class",
       );
+    }
+    if (!targetClass) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target class not found in this branch");
+    }
+
+    const nextArmId = input.targetClassArmId ?? null;
+    if (current.schoolClassId === targetClass.id && current.classArmId === nextArmId) {
+      throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Student is already placed in that class");
+    }
+
+    // Same-day or retroactive mistake correction when no results/promotions are bound to the placement
+    if (effectiveDate <= current.effectiveFrom) {
+      if (
+        current._count.subjectResults > 0 ||
+        current._count.promotionRecordsAsSource > 0
+      ) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          "Current class placement already has academic records; choose a transfer date after the placement start date",
+        );
+      }
+
+      const updatedPlacement = await tx.studentClassPlacement.update({
+        where: { id: current.id },
+        data: {
+          schoolClassId: targetClass.id,
+          classArmId: nextArmId,
+          changeReason: input.changeReason,
+          recordedByAccountId: actor.id,
+        },
+        include: {
+          schoolClass: { select: { id: true, name: true, code: true } },
+          classArm: { select: { id: true, name: true, code: true } },
+        },
+      });
+
+      return {
+        closedPlacement: null,
+        newPlacement: updatedPlacement,
+        student: current.studentEnrollment.student,
+        previousClassName: current.schoolClass.name,
+      };
     }
 
     const previousEffectiveTo = subtractOneDayUtc(effectiveDate);
@@ -284,8 +360,8 @@ export async function transferStudentPlacement(
       data: {
         branchId,
         studentEnrollmentId: enrollmentId,
-        schoolClassId: input.targetClassId,
-        classArmId: input.targetClassArmId ?? null,
+        schoolClassId: targetClass.id,
+        classArmId: nextArmId,
         effectiveFrom: effectiveDate,
         changeReason: input.changeReason,
         recordedByAccountId: actor.id,
@@ -296,8 +372,25 @@ export async function transferStudentPlacement(
       },
     });
 
-    return { closedPlacement: closed, newPlacement: created };
+    return {
+      closedPlacement: closed,
+      newPlacement: created,
+      student: current.studentEnrollment.student,
+      previousClassName: current.schoolClass.name,
+    };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_CLASS_REASSIGNED",
+    targetType: "STUDENT_ENROLLMENT",
+    targetId: enrollmentId,
+    summary: `Reassigned ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber}) from ${result.previousClassName} to ${result.newPlacement.schoolClass.name}`,
+  });
+
+  return {
+    closedPlacement: result.closedPlacement,
+    newPlacement: result.newPlacement,
+  };
 }
 
 export async function withdrawStudentEnrollment(
@@ -308,20 +401,28 @@ export async function withdrawStudentEnrollment(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const enrollment = await tx.studentEnrollment.findFirst({
       where: { id: enrollmentId, branchId },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+        academicSession: { select: { name: true } },
+      },
     });
     if (!enrollment) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
     }
     if (enrollment.status === "WITHDRAWN") {
-      return { enrollment };
+      return { enrollment, alreadyWithdrawn: true };
     }
 
     const updated = await tx.studentEnrollment.update({
       where: { id: enrollment.id },
       data: { status: "WITHDRAWN" },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+        academicSession: { select: { name: true } },
+      },
     });
 
     const today = parseIsoDateUtc(new Date().toISOString().slice(0, 10));
@@ -339,8 +440,93 @@ export async function withdrawStudentEnrollment(
 
     // Policy: Previously recorded TermEnrollmentCharge & BillingLedgerEntry rows are NOT auto-reversed.
     // Authorized Platform Admins issue manual BillingCredits when warranted.
-    return { enrollment: updated };
+    return { enrollment: updated, alreadyWithdrawn: false };
   });
+
+  if (!result.alreadyWithdrawn) {
+    await recordBranchAudit(actor, branchId, {
+      actionType: "STUDENT_WITHDRAWN",
+      severity: "WARNING",
+      targetType: "STUDENT_ENROLLMENT",
+      targetId: result.enrollment.id,
+      summary: `Withdrew ${result.enrollment.student.firstName} ${result.enrollment.student.lastName} (${result.enrollment.student.admissionNumber}) from ${result.enrollment.academicSession.name}`,
+    });
+  }
+
+  return { enrollment: result.enrollment };
+}
+
+export async function reinstateStudentEnrollment(
+  actor: AuthAccountDto,
+  enrollmentId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const result = await prisma.$transaction(async (tx) => {
+    const enrollment = await tx.studentEnrollment.findFirst({
+      where: { id: enrollmentId, branchId },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+        academicSession: { select: { name: true } },
+      },
+    });
+    if (!enrollment) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
+    }
+    if (enrollment.status === "ACTIVE") {
+      return { enrollment, placement: null, alreadyActive: true };
+    }
+    if (enrollment.status !== "WITHDRAWN") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Only WITHDRAWN enrollments can be reinstated (current status: ${enrollment.status})`,
+      );
+    }
+
+    const updated = await tx.studentEnrollment.update({
+      where: { id: enrollment.id },
+      data: { status: "ACTIVE" },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+        academicSession: { select: { name: true } },
+      },
+    });
+
+    let activePlacement = await tx.studentClassPlacement.findFirst({
+      where: { branchId, studentEnrollmentId: enrollment.id, effectiveTo: null },
+    });
+
+    if (!activePlacement) {
+      const latestClosedPlacement = await tx.studentClassPlacement.findFirst({
+        where: { branchId, studentEnrollmentId: enrollment.id },
+        orderBy: [{ createdAt: "desc" }],
+      });
+      if (latestClosedPlacement) {
+        activePlacement = await tx.studentClassPlacement.update({
+          where: { id: latestClosedPlacement.id },
+          data: { effectiveTo: null },
+        });
+      }
+    }
+
+    await syncAllActiveTermsForEnrollmentTx(tx, updated.id, actor.id);
+
+    return { enrollment: updated, placement: activePlacement, alreadyActive: false };
+  });
+
+  if (!result.alreadyActive) {
+    await recordBranchAudit(actor, branchId, {
+      actionType: "STUDENT_REINSTATED",
+      targetType: "STUDENT_ENROLLMENT",
+      targetId: result.enrollment.id,
+      summary: `Reinstated ${result.enrollment.student.firstName} ${result.enrollment.student.lastName} (${result.enrollment.student.admissionNumber}) in ${result.enrollment.academicSession.name}`,
+    });
+  }
+
+  return { enrollment: result.enrollment, placement: result.placement };
 }
 
 export async function updateStudentProfile(

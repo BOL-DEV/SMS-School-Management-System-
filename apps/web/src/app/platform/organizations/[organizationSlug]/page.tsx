@@ -319,56 +319,61 @@ export default function PlatformOrganizationWorkspacePage() {
     }
   }, []);
 
-  const loadOrganizationDetail = useCallback(async () => {
-    if (!organizationSlug) return;
-    const [orgRes, dirRes, billingRes, pricingRes, domainRes, activityRes] = await Promise.all([
-      apiFetch<{ organization: PlatformOrganizationDetail }>(
-        `/api/v1/organizations/${encodeURIComponent(organizationSlug)}`,
-      ),
-      apiFetch<{
-        accounts: OrganizationControlAccount[];
-        roles: OrganizationControlRole[];
-      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/control-directory`),
-      apiFetch<DetailedOrgBillingDto>(
-        `/api/v1/saas/platform/organizations/${encodeURIComponent(organizationSlug)}/billing`,
-      ).catch(() => null),
-      apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing").catch(() => null),
-      apiFetch<{
-        defaultSubdomain: string;
-        allowCustomDomains: boolean;
-        domains: OrganizationDomainDto[];
-      }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
-        defaultSubdomain: "",
-        allowCustomDomains: false,
-        domains: [],
-      })),
-      apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
-        `/api/v1/organizations/${encodeURIComponent(organizationSlug)}/branch-activity?pageSize=100`,
-      ).catch(() => ({ activities: [] })),
-    ]);
+  const loadOrganizationDetail = useCallback(
+    async (options: { syncSettingsForm?: boolean } = {}) => {
+      if (!organizationSlug) return;
+      const [orgRes, dirRes, billingRes, pricingRes, domainRes, activityRes] = await Promise.all([
+        apiFetch<{ organization: PlatformOrganizationDetail }>(
+          `/api/v1/organizations/${encodeURIComponent(organizationSlug)}`,
+        ),
+        apiFetch<{
+          accounts: OrganizationControlAccount[];
+          roles: OrganizationControlRole[];
+        }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/control-directory`),
+        apiFetch<DetailedOrgBillingDto>(
+          `/api/v1/saas/platform/organizations/${encodeURIComponent(organizationSlug)}/billing`,
+        ).catch(() => null),
+        apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing").catch(() => null),
+        apiFetch<{
+          defaultSubdomain: string;
+          allowCustomDomains: boolean;
+          domains: OrganizationDomainDto[];
+        }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
+          defaultSubdomain: "",
+          allowCustomDomains: false,
+          domains: [],
+        })),
+        apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
+          `/api/v1/organizations/${encodeURIComponent(organizationSlug)}/branch-activity?pageSize=100`,
+        ).catch(() => ({ activities: [] })),
+      ]);
 
-    setOrg(orgRes.organization);
-    setEditName(orgRes.organization.name);
-    setEditSlug(orgRes.organization.slug);
-    setEditLogoUrl(orgRes.organization.logoUrl);
-    setEditContactEmail(orgRes.organization.billingProfile?.billingEmail ?? "");
-    setEditContactPhone(orgRes.organization.billingProfile?.billingPhone ?? "");
-    setEditStreetAddress(orgRes.organization.billingProfile?.streetAddress ?? "");
-    setEditCity(orgRes.organization.billingProfile?.city ?? "");
-    setEditStateOrRegion(orgRes.organization.billingProfile?.stateOrRegion ?? "");
-    setEditStatus(orgRes.organization.status);
-    setDirectoryAccounts(dirRes.accounts);
-    setOrgRoles(dirRes.roles);
-    setBilling(billingRes);
-    setPricingOverview(pricingRes);
-    setDefaultSubdomain(domainRes.defaultSubdomain);
-    setAllowCustomDomains(domainRes.allowCustomDomains);
-    setDomains(domainRes.domains);
-    setBranchActivities(activityRes.activities);
-    if (billingRes?.periods[0]) {
-      setCreditPeriodId(billingRes.periods[0].id);
-    }
-  }, [organizationSlug]);
+      setOrg(orgRes.organization);
+      setEditLogoUrl(orgRes.organization.logoUrl);
+      if (options.syncSettingsForm) {
+        setEditName(orgRes.organization.name);
+        setEditSlug(orgRes.organization.slug);
+        setEditContactEmail(orgRes.organization.billingProfile?.billingEmail ?? "");
+        setEditContactPhone(orgRes.organization.billingProfile?.billingPhone ?? "");
+        setEditStreetAddress(orgRes.organization.billingProfile?.streetAddress ?? "");
+        setEditCity(orgRes.organization.billingProfile?.city ?? "");
+        setEditStateOrRegion(orgRes.organization.billingProfile?.stateOrRegion ?? "");
+        setEditStatus(orgRes.organization.status);
+      }
+      setDirectoryAccounts(dirRes.accounts);
+      setOrgRoles(dirRes.roles);
+      setBilling(billingRes);
+      setPricingOverview(pricingRes);
+      setDefaultSubdomain(domainRes.defaultSubdomain);
+      setAllowCustomDomains(domainRes.allowCustomDomains);
+      setDomains(domainRes.domains);
+      setBranchActivities(activityRes.activities);
+      if (billingRes?.periods[0]) {
+        setCreditPeriodId(billingRes.periods[0].id);
+      }
+    },
+    [organizationSlug],
+  );
 
   useEffect(() => {
     let active = true;
@@ -380,7 +385,7 @@ export default function PlatformOrganizationWorkspacePage() {
           return;
         }
         setAccount(res.account);
-        await loadOrganizationDetail();
+        await loadOrganizationDetail({ syncSettingsForm: true });
       })
       .catch((err) => {
         if (!active) return;
@@ -474,7 +479,7 @@ export default function PlatformOrganizationWorkspacePage() {
       if (res.organization.slug !== organizationSlug) {
         router.replace(`/platform/organizations/${res.organization.slug}?tab=settings`);
       } else {
-        await loadOrganizationDetail();
+        await loadOrganizationDetail({ syncSettingsForm: true });
       }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update organization");

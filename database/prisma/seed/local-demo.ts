@@ -42,6 +42,15 @@ async function ensureRole(
     });
   }
   const perms = await prisma.permission.findMany({ where: { key: { in: permKeys } } });
+  const permIds = perms.map((p) => p.id);
+  if (name === "Branch Head" || name === "Platform Super Admin") {
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: role.id,
+        permissionId: { notIn: permIds },
+      },
+    });
+  }
   for (const perm of perms) {
     await prisma.rolePermission.upsert({
       where: { roleId_permissionId: { roleId: role.id, permissionId: perm.id } },
@@ -136,7 +145,14 @@ try {
       !k.startsWith("subscription.") &&
       !k.startsWith("billing_profile.") &&
       !k.startsWith("invoices.") &&
-      k !== PERMISSIONS.PORTAL_SELF_ACCESS,
+      k !== PERMISSIONS.PORTAL_SELF_ACCESS &&
+      k !== PERMISSIONS.RESULTS_ENTER &&
+      k !== PERMISSIONS.RESULTS_SUBMIT &&
+      k !== PERMISSIONS.RESULTS_SYNC_ROSTER &&
+      k !== PERMISSIONS.RESULTS_REVIEW &&
+      k !== PERMISSIONS.TEACHING_REQUESTS_SUBMIT &&
+      k !== PERMISSIONS.TEACHING_REQUESTS_REVIEW &&
+      k !== PERMISSIONS.STUDENTS_PROMOTE,
   );
   const teacherPerms = [
     PERMISSIONS.STUDENTS_VIEW,

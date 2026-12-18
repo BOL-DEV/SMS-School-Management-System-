@@ -153,6 +153,14 @@ export default function PlatformBranchDetailPage() {
     admissionNumber: string;
   } | null>(null);
   const [provisionPortalPwd, setProvisionPortalPwd] = useState("");
+  const [reassignStudentTarget, setReassignStudentTarget] = useState<{
+    enrollmentId: string;
+    fullName: string;
+    admissionNumber: string;
+    currentClassId: string;
+    currentClassName: string;
+  } | null>(null);
+  const [reassignStudentClassId, setReassignStudentClassId] = useState("");
 
   // Create Class modal
   const [createClassOpen, setCreateClassOpen] = useState(false);
@@ -853,6 +861,37 @@ export default function PlatformBranchDetailPage() {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to provision student portal account",
       );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleReassignStudentClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detail || !reassignStudentTarget || !reassignStudentClassId) return;
+    setActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(
+        `/api/v1/students/enrollments/${reassignStudentTarget.enrollmentId}/transfer?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            targetClassId: reassignStudentClassId,
+            effectiveDate: new Date().toISOString().slice(0, 10),
+            changeReason: "MANUAL_PLACEMENT",
+          }),
+        },
+      );
+      const nextName =
+        detail.schoolClasses.find((c) => c.id === reassignStudentClassId)?.name ?? "selected class";
+      setNotice(`Reassigned ${reassignStudentTarget.fullName} to ${nextName}.`);
+      setReassignStudentTarget(null);
+      setReassignStudentClassId("");
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to reassign student class");
     } finally {
       setActionBusy(false);
     }
@@ -1733,51 +1772,71 @@ export default function PlatformBranchDetailPage() {
                               )}
                             </td>
                             <td className="px-5 py-3 text-right">
-                              {portalAcc ? (
-                                <div className="inline-flex gap-1.5">
+                              <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                {latest && latest.status === "ACTIVE" && placement && (
                                   <SecondaryButton
                                     type="button"
-                                    onClick={() =>
-                                      void handleToggleAccountStatus(
-                                        portalAcc.id,
-                                        `${st.firstName} ${st.lastName}`,
-                                        portalAcc.status,
-                                      )
-                                    }
+                                    onClick={() => {
+                                      setReassignStudentTarget({
+                                        enrollmentId: latest.id,
+                                        fullName: `${st.lastName} ${st.firstName}`,
+                                        admissionNumber: st.admissionNumber,
+                                        currentClassId: placement.schoolClass.id,
+                                        currentClassName: placement.schoolClass.name,
+                                      });
+                                      setReassignStudentClassId("");
+                                    }}
                                     className="py-1 px-2 text-[11px]"
                                   >
-                                    {portalAcc.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                                    Reassign Class
                                   </SecondaryButton>
+                                )}
+                                {portalAcc ? (
+                                  <>
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() =>
+                                        void handleToggleAccountStatus(
+                                          portalAcc.id,
+                                          `${st.firstName} ${st.lastName}`,
+                                          portalAcc.status,
+                                        )
+                                      }
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      {portalAcc.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                                    </SecondaryButton>
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() =>
+                                        setResetTarget({
+                                          id: portalAcc.id,
+                                          fullName: `${st.firstName} ${st.lastName}`,
+                                          username: portalAcc.username,
+                                        })
+                                      }
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      Reset Pwd
+                                    </SecondaryButton>
+                                  </>
+                                ) : (
                                   <SecondaryButton
                                     type="button"
                                     onClick={() =>
-                                      setResetTarget({
-                                        id: portalAcc.id,
-                                        fullName: `${st.firstName} ${st.lastName}`,
-                                        username: portalAcc.username,
+                                      setProvisionPortalStudent({
+                                        id: st.id,
+                                        fullName: `${st.lastName} ${st.firstName}`,
+                                        admissionNumber: st.admissionNumber,
                                       })
                                     }
                                     className="py-1 px-2 text-[11px]"
                                   >
-                                    Reset Pwd
+                                    <Plus className="w-3 h-3" />
+                                    <span>Create Portal</span>
                                   </SecondaryButton>
-                                </div>
-                              ) : (
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() =>
-                                    setProvisionPortalStudent({
-                                      id: st.id,
-                                      fullName: `${st.lastName} ${st.firstName}`,
-                                      admissionNumber: st.admissionNumber,
-                                    })
-                                  }
-                                  className="py-1 px-2 text-[11px]"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  <span>Create Portal</span>
-                                </SecondaryButton>
-                              )}
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2700,6 +2759,51 @@ export default function PlatformBranchDetailPage() {
               }
             >
               {actionBusy ? "Registering..." : "Register Student"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Reassign Student Class Modal */}
+      <ModalDialog
+        open={Boolean(reassignStudentTarget)}
+        onClose={() => setReassignStudentTarget(null)}
+        title="Reassign Student Class"
+        subtitle={
+          reassignStudentTarget
+            ? `${reassignStudentTarget.fullName} · ${reassignStudentTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleReassignStudentClass} className="space-y-4 text-xs">
+          <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
+            <span className="text-[var(--text-muted)]">Current Class</span>
+            <span className="font-semibold text-sm">{reassignStudentTarget?.currentClassName}</span>
+          </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">New Class</label>
+            <select
+              required
+              value={reassignStudentClassId}
+              onChange={(e) => setReassignStudentClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Select new class...</option>
+              {(detail?.schoolClasses ?? [])
+                .filter((c) => c.id !== reassignStudentTarget?.currentClassId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setReassignStudentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={actionBusy || !reassignStudentClassId}>
+              {actionBusy ? "Reassigning..." : "Confirm Reassignment"}
             </PrimaryButton>
           </div>
         </form>

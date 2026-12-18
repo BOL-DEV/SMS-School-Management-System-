@@ -278,7 +278,7 @@ export async function updateScopedBranchSettings(
   const branch = await getScopedBranchById(actor, branchId);
   const prisma = getPrismaClient();
 
-  return prisma.branchSettings.update({
+  const updated = await prisma.branchSettings.update({
     where: { branchId: branch.id },
     data: {
       ...(input.resultEntryMode !== undefined ? { resultEntryMode: input.resultEntryMode } : {}),
@@ -298,6 +298,194 @@ export async function updateScopedBranchSettings(
         : {}),
     },
   });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: branch.organizationId,
+    branchId: branch.id,
+    actionType: "BRANCH_SETTINGS_UPDATED",
+    severity: "INFO",
+    targetType: "BRANCH_SETTINGS",
+    targetId: branch.id,
+    summary: `Updated branch result policy (${updated.resultEntryMode} · ${updated.approvalMode}) for ${branch.name}`,
+  });
+
+  return updated;
+}
+
+function mapBranchActivityCategory(actionType: string): string {
+  if (actionType.startsWith("STUDENT_")) return "Students";
+  if (actionType.startsWith("TEACHER_") || actionType.includes("TEACHING")) return "Teachers";
+  if (actionType.startsWith("RESULT_") || actionType.startsWith("REPORT_")) return "Results";
+  if (actionType.startsWith("ACADEMIC_") || actionType.startsWith("CLASS_") || actionType.startsWith("SUBJECT_")) {
+    return "Academics";
+  }
+  return "Branch";
+}
+
+export async function getScopedBranchOverview(
+  actor: AuthAccountDto,
+  branchId: string,
+  filters: { academicSessionId?: string; academicTermId?: string } = {},
+) {
+  const branch = await getScopedBranchById(actor, branchId);
+  const prisma = getPrismaClient();
+
+  const [studentCount, teacherCount, classCount, sessions, recentLogs] = await Promise.all([
+    prisma.student.count({ where: { branchId: branch.id, status: "ACTIVE" } }),
+    prisma.teacherProfile.count({ where: { branchId: branch.id, employmentStatus: "ACTIVE" } }),
+    prisma.schoolClass.count({ where: { branchId: branch.id, status: "ACTIVE" } }),
+    prisma.academicSession.findMany({
+      where: { branchId: branch.id },
+      orderBy: [{ status: "asc" }, { startDate: "desc" }],
+      include: {
+        terms: {
+          orderBy: { sequenceNumber: "asc" },
+          select: { id: true, name: true, sequenceNumber: true, status: true },
+        },
+      },
+    }),
+    prisma.platformAuditLog.findMany({
+      where: { branchId: branch.id },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: {
+        id: true,
+        actionType: true,
+        severity: true,
+        summary: true,
+        actorUsername: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const activeSession = sessions.find((s) => s.status === "ACTIVE") ?? sessions[0] ?? null;
+  const selectedSession =
+    (filters.academicSessionId
+      ? sessions.find((s) => s.id === filters.academicSessionId)
+      : null) ?? activeSession;
+
+  const activeTermForSession =
+    selectedSession?.terms.find((t) => t.status === "ACTIVE") ?? selectedSession?.terms[0] ?? null;
+  const selectedTerm =
+    (filters.academicTermId && selectedSession
+      ? selectedSession.terms.find((t) => t.id === filters.academicTermId)
+      : null) ?? activeTermForSession;
+
+  const [sheets, classSubjects] = await Promise.all([
+    prisma.resultSheet.findMany({
+      where: {
+        branchId: branch.id,
+        ...(selectedTerm ? { academicTermId: selectedTerm.id } : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        classSubject: {
+          select: {
+            schoolClass: { select: { name: true } },
+            subject: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    selectedSession
+      ? prisma.classSubject.findMany({
+          where: {
+            branchId: branch.id,
+            academicSessionId: selectedSession.id,
+            status: "ACTIVE",
+          },
+          select: {
+            id: true,
+            schoolClass: { select: { id: true, name: true } },
+            subject: { select: { name: true } },
+            teachingAssignments: {
+              where: { status: "ACTIVE" },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const awaitingBranchHeadApprovalCount = sheets.filter(
+    (s) => s.status === "UNDER_BRANCH_REVIEW",
+  ).length;
+  const awaitingClassTeacherReviewCount = sheets.filter(
+    (s) => s.status === "UNDER_CLASS_TEACHER_REVIEW",
+  ).length;
+  const approvedReadyToPublishCount = sheets.filter((s) => s.status === "APPROVED").length;
+  const incompleteSheetsCount = sheets.filter(
+    (s) => s.status === "DRAFT" || s.status === "RETURNED_FOR_CORRECTION" || s.status === "REOPENED",
+  ).length;
+  const publishedSheetsCount = sheets.filter((s) => s.status === "PUBLISHED").length;
+
+  const unassignedClassSubjects = classSubjects.filter((cs) => cs.teachingAssignments.length === 0);
+  const unassignedClassNames = Array.from(
+    new Set(unassignedClassSubjects.map((cs) => cs.schoolClass.name)),
+  );
+
+  return {
+    branch: {
+      id: branch.id,
+      name: branch.name,
+      code: branch.code,
+      slug: branch.slug,
+      status: branch.status,
+      settings: branch.branchSettings,
+    },
+    selectedSessionId: selectedSession?.id ?? null,
+    selectedTermId: selectedTerm?.id ?? null,
+    sessions: sessions.map((s) => ({
+      id: s.id,
+      name: s.name,
+      status: s.status,
+      terms: s.terms,
+    })),
+    counts: {
+      students: studentCount,
+      teachers: teacherCount,
+      classes: classCount,
+      awaitingReview: awaitingBranchHeadApprovalCount + awaitingClassTeacherReviewCount,
+      publishedSheets: publishedSheetsCount,
+      incompleteSheets: incompleteSheetsCount,
+      totalSheets: sheets.length,
+    },
+    attention: {
+      noActiveSession: !activeSession,
+      awaitingBranchHeadApprovalCount,
+      awaitingClassTeacherReviewCount,
+      approvedReadyToPublishCount,
+      incompleteSheetsCount,
+      incompleteClassNames: Array.from(
+        new Set(
+          sheets
+            .filter(
+              (s) =>
+                s.status === "DRAFT" ||
+                s.status === "RETURNED_FOR_CORRECTION" ||
+                s.status === "REOPENED",
+            )
+            .map((s) => s.classSubject.schoolClass.name),
+        ),
+      ),
+      unassignedSubjectsCount: unassignedClassSubjects.length,
+      unassignedClassNames,
+    },
+    recentActivity: recentLogs.map((log) => ({
+      id: log.id,
+      actionType: log.actionType,
+      category: mapBranchActivityCategory(log.actionType),
+      summary: log.summary,
+      actorUsername: log.actorUsername,
+      severity: log.severity,
+      createdAt: log.createdAt,
+    })),
+  };
 }
 
 export async function assignBranchHead(

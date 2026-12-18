@@ -13,6 +13,7 @@ import {
 } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
+import { recordBranchAudit } from "../platform/audit.service.js";
 
 const EDITABLE_SHEET_STATUSES = new Set([
   "DRAFT",
@@ -749,7 +750,7 @@ export async function submitResultSheet(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const submitted = await prisma.$transaction(async (tx) => {
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       include: {
@@ -866,6 +867,19 @@ export async function submitResultSheet(
 
     return { sheet: updatedSheet, submission, selfReviewRouted };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType:
+      submitted.sheet.status === "PUBLISHED" ? "RESULT_SHEET_PUBLISHED" : "RESULT_SHEET_SUBMITTED",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary:
+      submitted.sheet.status === "PUBLISHED"
+        ? "Submitted and directly published result sheet"
+        : "Submitted subject scores for verification",
+  });
+
+  return submitted;
 }
 
 export async function reviewAsClassTeacher(
@@ -878,7 +892,7 @@ export async function reviewAsClassTeacher(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const reviewed = await prisma.$transaction(async (tx) => {
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       include: {
@@ -962,6 +976,25 @@ export async function reviewAsClassTeacher(
     });
     return { sheet: updated, review };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType:
+      reviewed.sheet.status === "PUBLISHED"
+        ? "RESULT_SHEET_PUBLISHED"
+        : decision === "APPROVED"
+          ? "RESULT_SHEET_REVIEWED"
+          : "RESULT_SHEET_RETURNED",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary:
+      reviewed.sheet.status === "PUBLISHED"
+        ? "Class Teacher verified and published result sheet"
+        : decision === "APPROVED"
+          ? "Class Teacher verified result sheet for Branch approval"
+          : "Class Teacher returned result sheet for correction",
+  });
+
+  return reviewed;
 }
 
 export async function decideAsBranchApprover(
@@ -975,7 +1008,7 @@ export async function decideAsBranchApprover(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       include: {
@@ -1059,6 +1092,25 @@ export async function decideAsBranchApprover(
     });
     return { sheet: updated, review };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType:
+      outcome.sheet.status === "PUBLISHED"
+        ? "RESULT_SHEET_PUBLISHED"
+        : decision === "APPROVED"
+          ? "RESULT_SHEET_APPROVED"
+          : "RESULT_SHEET_RETURNED",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary:
+      outcome.sheet.status === "PUBLISHED"
+        ? "Approved and published result sheet"
+        : decision === "APPROVED"
+          ? "Approved result sheet for publication"
+          : "Returned result sheet for correction",
+  });
+
+  return outcome;
 }
 
 export async function publishApprovedResultSheet(
@@ -1069,7 +1121,7 @@ export async function publishApprovedResultSheet(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const published = await prisma.$transaction(async (tx) => {
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       select: { id: true, status: true },
@@ -1084,6 +1136,15 @@ export async function publishApprovedResultSheet(
 
     return publishSheetVersionAtomic(tx, sheet.id, actor.id, "PUBLISHED");
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "RESULT_SHEET_PUBLISHED",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary: `Published approved result sheet (version ${published.sheet.currentVersion})`,
+  });
+
+  return published;
 }
 
 export async function reopenPublishedResultSheet(
@@ -1095,7 +1156,7 @@ export async function reopenPublishedResultSheet(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  return prisma.$transaction(async (tx) => {
+  const reopened = await prisma.$transaction(async (tx) => {
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
     });
@@ -1122,4 +1183,14 @@ export async function reopenPublishedResultSheet(
 
     return { sheet: updated };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "RESULT_SHEET_REOPENED",
+    severity: "WARNING",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary: `Reopened published result sheet for correction: ${reason}`,
+  });
+
+  return reopened;
 }
