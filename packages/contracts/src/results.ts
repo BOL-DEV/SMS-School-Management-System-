@@ -10,6 +10,13 @@ export const initializeResultSheetSchema = z.object({
 });
 export type InitializeResultSheetDto = z.infer<typeof initializeResultSheetSchema>;
 
+export const openOrEnsureResultSheetSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  classSubjectId: z.string().uuid(),
+  academicTermId: z.string().uuid().optional(),
+});
+export type OpenOrEnsureResultSheetDto = z.infer<typeof openOrEnsureResultSheetSchema>;
+
 export const scoreEntryInputSchema = z
   .object({
     studentSubjectResultId: z.string().uuid(),

@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   finalizeAnnualResultSchema,
   initializeResultSheetSchema,
+  openOrEnsureResultSheetSchema,
   PERMISSIONS,
   releaseCumulativeSchema,
   reopenResultSheetSchema,
@@ -29,6 +30,7 @@ import {
   getResultSheetDetail,
   initializeResultSheet,
   listResultSheets,
+  openOrEnsureResultSheet,
   publishApprovedResultSheet,
   reopenPublishedResultSheet,
   reviewAsClassTeacher,
@@ -69,6 +71,26 @@ router.get("/sheets/:sheetId", requirePermission(PERMISSIONS.RESULTS_VIEW), asyn
     next(error);
   }
 });
+
+router.post(
+  "/sheets/open",
+  requirePermission(
+    PERMISSIONS.RESULTS_ENTER,
+    PERMISSIONS.RESULTS_VIEW,
+    PERMISSIONS.ASSESSMENT_CONFIGURE,
+    PERMISSIONS.RESULTS_APPROVE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = openOrEnsureResultSheetSchema.parse(req.body);
+      const sheet = await openOrEnsureResultSheet(authReq.auth!.account, input);
+      res.status(200).json({ sheet });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/sheets/initialize",

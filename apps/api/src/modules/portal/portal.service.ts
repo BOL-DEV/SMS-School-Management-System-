@@ -63,6 +63,18 @@ export async function provisionStudentPortalAccount(
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
     }
 
+    const existingPortal = await tx.studentPortalAccount.findUnique({
+      where: { studentId: student.id },
+      select: { id: true },
+    });
+    if (existingPortal) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "This student already has a Student Portal account",
+      );
+    }
+
     const portalRole = await tx.role.findFirst({
       where: {
         branchId,
@@ -163,11 +175,11 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
     include: {
       academicSession: { select: { id: true, name: true, status: true } },
       classPlacements: {
-        where: { effectiveTo: null },
         include: {
           schoolClass: { select: { id: true, name: true } },
           classArm: { select: { id: true, name: true } },
         },
+        orderBy: { effectiveFrom: "desc" },
         take: 1,
       },
     },
@@ -261,6 +273,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
           }`
         : null,
       publishedTermResults: publishedTermResults.map((r) => ({
+        academicTermId: r.resultSheet.academicTerm.id,
         termName: r.resultSheet.academicTerm.name,
         termSequence: r.resultSheet.academicTerm.sequenceNumber,
         subjectName: r.resultSheet.classSubject.subject.name,

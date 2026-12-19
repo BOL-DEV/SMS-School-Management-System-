@@ -426,6 +426,115 @@ export async function resolveSubjectResultException(
   });
 }
 
+export async function finalizeAnnualResultForEnrollmentTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    branchId: string;
+    studentEnrollmentId: string;
+    academicSessionId: string;
+    actorAccountId: string;
+    gradingScaleId?: string;
+    reason?: string;
+    studentLabel?: string;
+  },
+) {
+  const computed = await computeCumulativeForEnrollment(
+    tx,
+    params.branchId,
+    params.studentEnrollmentId,
+    undefined,
+    params.gradingScaleId,
+  );
+  const label = params.studentLabel ?? params.studentEnrollmentId;
+
+  if (
+    computed.calculation.eligibleSubjectCount === 0 ||
+    computed.calculation.overallAverageUnrounded === null ||
+    computed.calculation.overallAverageDisplay === null
+  ) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      `${label} has no eligible published subjects to compute annual results.`,
+    );
+  }
+
+  const activeExisting = await tx.annualResult.findFirst({
+    where: {
+      branchId: params.branchId,
+      studentEnrollmentId: params.studentEnrollmentId,
+      status: { in: ["FINALIZED", "NEEDS_RECALCULATION"] },
+    },
+    orderBy: { versionNumber: "desc" },
+  });
+
+  const latestAny = await tx.annualResult.findFirst({
+    where: { studentEnrollmentId: params.studentEnrollmentId },
+    orderBy: { versionNumber: "desc" },
+    select: { versionNumber: true },
+  });
+
+  if (activeExisting) {
+    await tx.annualResult.update({
+      where: { id: activeExisting.id },
+      data: { status: "SUPERSEDED" },
+    });
+  }
+
+  const annual = await tx.annualResult.create({
+    data: {
+      branchId: params.branchId,
+      studentEnrollmentId: params.studentEnrollmentId,
+      academicSessionId: params.academicSessionId,
+      versionNumber: (latestAny?.versionNumber ?? 0) + 1,
+      status: "FINALIZED",
+      overallAverageUnrounded: computed.calculation.overallAverageUnrounded,
+      overallAverageDisplay: computed.calculation.overallAverageDisplay,
+      gradingScaleId: computed.gradingScaleId,
+      gradeLabel: computed.calculation.gradeLabel,
+      gradeRemark: computed.calculation.gradeRemark,
+      calculationPolicyVersion: CALCULATION_POLICY_VERSION,
+      sourceResultSheetVersionIds: computed.sourceResultSheetVersionIds,
+      finalizedByAccountId: params.actorAccountId,
+      supersedesId: activeExisting?.id ?? null,
+      reason:
+        params.reason ??
+        (activeExisting ? "Recalculated annual result" : "Automatic annual calculation"),
+    },
+  });
+
+  for (const subj of computed.calculation.subjects) {
+    if (
+      subj.status === "EXCLUDED" ||
+      subj.averageUnrounded === null ||
+      subj.averageDisplay === null
+    ) {
+      continue;
+    }
+    await tx.annualResultSubject.create({
+      data: {
+        branchId: params.branchId,
+        annualResultId: annual.id,
+        classSubjectId: subj.classSubjectId,
+        subjectNameSnapshot: subj.subjectName,
+        subjectCodeSnapshot: subj.subjectCode,
+        termBreakdown: (computed.termBreakdownBySubject.get(subj.classSubjectId) ??
+          []) as unknown as Prisma.InputJsonValue,
+        eligibleTermCount: subj.eligibleTermCount,
+        cumulativeAverageUnrounded: subj.averageUnrounded,
+        cumulativeAverageDisplay: subj.averageDisplay,
+        gradeLabel: subj.gradeLabel,
+        gradeRemark: subj.gradeRemark,
+      },
+    });
+  }
+
+  return tx.annualResult.findUniqueOrThrow({
+    where: { id: annual.id },
+    include: { subjects: true },
+  });
+}
+
 export async function finalizeAnnualResults(
   actor: AuthAccountDto,
   input: FinalizeAnnualResultDto,
@@ -442,7 +551,9 @@ export async function finalizeAnnualResults(
           ? { id: { in: input.studentEnrollmentIds } }
           : {}),
       },
-      select: { id: true },
+      include: {
+        student: { select: { admissionNumber: true, firstName: true, lastName: true } },
+      },
     });
 
     if (enrollments.length === 0) {
@@ -456,105 +567,14 @@ export async function finalizeAnnualResults(
     const finalizedRecords = [];
 
     for (const enroll of enrollments) {
-      const computed = await computeCumulativeForEnrollment(
-        tx,
+      const fullAnnual = await finalizeAnnualResultForEnrollmentTx(tx, {
         branchId,
-        enroll.id,
-        undefined,
-        input.gradingScaleId,
-      );
-
-      if (computed.calculation.hasUnresolvedEntries) {
-        throw new ApiHttpError(
-          422,
-          ERROR_CODES.CONSTRAINT_VIOLATION,
-          `Enrollment ${enroll.id} still has unresolved ABSENT or MISSING entries; resolve exceptions before annual finalization`,
-        );
-      }
-
-      if (
-        computed.calculation.eligibleSubjectCount === 0 ||
-        computed.calculation.overallAverageUnrounded === null ||
-        computed.calculation.overallAverageDisplay === null
-      ) {
-        throw new ApiHttpError(
-          422,
-          ERROR_CODES.CONSTRAINT_VIOLATION,
-          `Enrollment ${enroll.id} has no eligible published subjects to finalize`,
-        );
-      }
-
-      const activeExisting = await tx.annualResult.findFirst({
-        where: {
-          branchId,
-          studentEnrollmentId: enroll.id,
-          status: { in: ["FINALIZED", "NEEDS_RECALCULATION"] },
-        },
-        orderBy: { versionNumber: "desc" },
-      });
-
-      const latestAny = await tx.annualResult.findFirst({
-        where: { studentEnrollmentId: enroll.id },
-        orderBy: { versionNumber: "desc" },
-        select: { versionNumber: true },
-      });
-
-      if (activeExisting) {
-        await tx.annualResult.update({
-          where: { id: activeExisting.id },
-          data: { status: "SUPERSEDED" },
-        });
-      }
-
-      const annual = await tx.annualResult.create({
-        data: {
-          branchId,
-          studentEnrollmentId: enroll.id,
-          academicSessionId: input.academicSessionId,
-          versionNumber: (latestAny?.versionNumber ?? 0) + 1,
-          status: "FINALIZED",
-          overallAverageUnrounded: computed.calculation.overallAverageUnrounded,
-          overallAverageDisplay: computed.calculation.overallAverageDisplay,
-          gradingScaleId: computed.gradingScaleId,
-          gradeLabel: computed.calculation.gradeLabel,
-          gradeRemark: computed.calculation.gradeRemark,
-          calculationPolicyVersion: CALCULATION_POLICY_VERSION,
-          sourceResultSheetVersionIds: computed.sourceResultSheetVersionIds,
-          finalizedByAccountId: actor.id,
-          supersedesId: activeExisting?.id ?? null,
-          reason: input.reason ?? (activeExisting ? "Recalculated annual result" : "Initial finalization"),
-        },
-      });
-
-      for (const subj of computed.calculation.subjects) {
-        if (
-          subj.status === "EXCLUDED" ||
-          subj.averageUnrounded === null ||
-          subj.averageDisplay === null
-        ) {
-          continue;
-        }
-        await tx.annualResultSubject.create({
-          data: {
-            branchId,
-            annualResultId: annual.id,
-            classSubjectId: subj.classSubjectId,
-            subjectNameSnapshot: subj.subjectName,
-            subjectCodeSnapshot: subj.subjectCode,
-            termBreakdown: (computed.termBreakdownBySubject.get(subj.classSubjectId) ??
-              []) as unknown as Prisma.InputJsonValue,
-            eligibleTermCount: subj.eligibleTermCount,
-            cumulativeAverageUnrounded: subj.averageUnrounded,
-            cumulativeAverageDisplay: subj.averageDisplay,
-            gradeLabel: subj.gradeLabel,
-            gradeRemark: subj.gradeRemark,
-          },
-        });
-      }
-
-      const fullAnnual = await tx.annualResult.findUniqueOrThrow({
-        where: { id: annual.id },
-        include: { subjects: true },
+        studentEnrollmentId: enroll.id,
+        academicSessionId: input.academicSessionId,
+        actorAccountId: actor.id,
+        gradingScaleId: input.gradingScaleId,
+        reason: input.reason,
+        studentLabel: `${enroll.student.firstName} ${enroll.student.lastName} (${enroll.student.admissionNumber})`,
       });
       finalizedRecords.push(fullAnnual);
     }

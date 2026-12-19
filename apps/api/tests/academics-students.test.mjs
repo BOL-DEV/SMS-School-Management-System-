@@ -63,19 +63,36 @@ test(
 
       const term1 = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
         name: "First Term",
-        sequenceNumber: 1,
         startDate: "2026-09-01",
         endDate: "2026-12-18",
+        isPromotionTerm: true,
       });
       assert.equal(term1.status, 201);
+      assert.equal(term1.data.term.sequenceNumber, 1);
+
+      const term2 = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
+        name: "Second Term",
+        startDate: "2027-01-10",
+        endDate: "2027-04-10",
+      });
+      assert.equal(term2.status, 201);
+      assert.equal(term2.data.term.sequenceNumber, 2);
+
+      // Adding a later Promotion Term automatically reassigns the session promotion flag without conflict
       const term3 = await head.request("POST", `/api/v1/academics/sessions/${s1Id}/terms`, {
         name: "Third Term",
-        sequenceNumber: 3,
         startDate: "2027-04-20",
         endDate: "2027-07-25",
         isPromotionTerm: true,
       });
       assert.equal(term3.status, 201);
+      assert.equal(term3.data.term.sequenceNumber, 3);
+      assert.equal(term3.data.term.isPromotionTerm, true);
+      const refreshedTerm1 = await prisma.academicTerm.findUniqueOrThrow({
+        where: { id: term1.data.term.id },
+        select: { isPromotionTerm: true },
+      });
+      assert.equal(refreshedTerm1.isPromotionTerm, false);
 
       // 3. Classes (with optional arms & armless class) + Subjects + Offerings
       const jss1 = await head.request("POST", "/api/v1/academics/classes", {

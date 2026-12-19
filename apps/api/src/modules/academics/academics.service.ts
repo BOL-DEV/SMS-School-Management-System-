@@ -441,32 +441,55 @@ export async function createSessionTerm(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
   }
 
-  const conflictingTerm = await prisma.academicTerm.findFirst({
-    where: {
-      academicSessionId: session.id,
-      OR: [{ name: input.name }, { sequenceNumber: input.sequenceNumber }],
-    },
-    select: { name: true, sequenceNumber: true },
-  });
-  if (conflictingTerm) {
-    const reason =
-      conflictingTerm.name === input.name
-        ? `A term named "${input.name}" already exists in this session.`
-        : `Sequence #${input.sequenceNumber} is already used by "${conflictingTerm.name}" in this session.`;
-    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, reason);
-  }
+  const createdTerm = await prisma.$transaction(async (tx) => {
+    const agg = await tx.academicTerm.aggregate({
+      where: { academicSessionId: session.id },
+      _max: { sequenceNumber: true },
+    });
+    const nextSequenceNumber = input.sequenceNumber ?? (agg._max.sequenceNumber ?? 0) + 1;
 
-  const createdTerm = await prisma.academicTerm.create({
-    data: {
-      branchId,
-      academicSessionId: session.id,
-      name: input.name,
-      sequenceNumber: input.sequenceNumber,
-      startDate,
-      endDate,
-      isPromotionTerm: input.isPromotionTerm,
-      status: "DRAFT",
-    },
+    if (nextSequenceNumber > 12) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "An academic session can have at most 12 terms.",
+      );
+    }
+
+    const conflictingTerm = await tx.academicTerm.findFirst({
+      where: {
+        academicSessionId: session.id,
+        OR: [{ name: input.name }, { sequenceNumber: nextSequenceNumber }],
+      },
+      select: { name: true, sequenceNumber: true },
+    });
+    if (conflictingTerm) {
+      const reason =
+        conflictingTerm.name === input.name
+          ? `A term named "${input.name}" already exists in this session.`
+          : `Sequence #${nextSequenceNumber} is already used by "${conflictingTerm.name}" in this session.`;
+      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, reason);
+    }
+
+    if (input.isPromotionTerm) {
+      await tx.academicTerm.updateMany({
+        where: { academicSessionId: session.id, isPromotionTerm: true },
+        data: { isPromotionTerm: false },
+      });
+    }
+
+    return tx.academicTerm.create({
+      data: {
+        branchId,
+        academicSessionId: session.id,
+        name: input.name,
+        sequenceNumber: nextSequenceNumber,
+        startDate,
+        endDate,
+        isPromotionTerm: input.isPromotionTerm,
+        status: "DRAFT",
+      },
+    });
   });
 
   await recordAcademicAudit(actor, branchId, {
@@ -493,6 +516,13 @@ export async function updateSessionTerm(
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
+  }
+  if (existing.status === "COMPLETED") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      "Completed academic terms cannot be edited.",
+    );
   }
 
   const nextStart = input.startDate ? parseIsoDateUtc(input.startDate) : existing.startDate;
@@ -528,15 +558,28 @@ export async function updateSessionTerm(
     }
   }
 
-  const updatedTerm = await prisma.academicTerm.update({
-    where: { id: existing.id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.sequenceNumber !== undefined ? { sequenceNumber: input.sequenceNumber } : {}),
-      ...(input.startDate !== undefined ? { startDate: nextStart } : {}),
-      ...(input.endDate !== undefined ? { endDate: nextEnd } : {}),
-      ...(input.isPromotionTerm !== undefined ? { isPromotionTerm: input.isPromotionTerm } : {}),
-    },
+  const updatedTerm = await prisma.$transaction(async (tx) => {
+    if (input.isPromotionTerm === true) {
+      await tx.academicTerm.updateMany({
+        where: {
+          academicSessionId: existing.academicSessionId,
+          isPromotionTerm: true,
+          id: { not: existing.id },
+        },
+        data: { isPromotionTerm: false },
+      });
+    }
+
+    return tx.academicTerm.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.sequenceNumber !== undefined ? { sequenceNumber: input.sequenceNumber } : {}),
+        ...(input.startDate !== undefined ? { startDate: nextStart } : {}),
+        ...(input.endDate !== undefined ? { endDate: nextEnd } : {}),
+        ...(input.isPromotionTerm !== undefined ? { isPromotionTerm: input.isPromotionTerm } : {}),
+      },
+    });
   });
 
   await recordAcademicAudit(actor, branchId, {
@@ -563,6 +606,13 @@ export async function setTermStatus(
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
+  }
+  if (existing.status === "COMPLETED" && status === "ACTIVE") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      "Completed academic terms cannot be re-activated.",
+    );
   }
 
   const updated = await prisma.$transaction(async (tx) => {

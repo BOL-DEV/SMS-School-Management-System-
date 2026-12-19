@@ -149,30 +149,43 @@ test(
       });
       await ctClient.request("POST", `/api/v1/results/sheets/${mathInit.data.sheet.id}/submit`, {});
 
-      // Create & activate Report Template
-      const tmplRes = await head.request("POST", "/api/v1/reports/templates", {
-        name: "Default Terminal Report",
-      });
-      assert.equal(tmplRes.status, 201);
-      const tmplVerId = tmplRes.data.version.id;
-      await head.request(
-        "POST",
-        `/api/v1/reports/templates/${tmplRes.data.template.id}/versions/${tmplVerId}/activate`,
-        {},
-      );
-
-      // SO-05 Incomplete Subject Gate: batch generation MUST fail (422) listing missing ENG
+      // Full batch generation fails (422) while ENG is still unpublished,
+      // while Class Teacher can still release partial available results via /class-release!
       const blockedBatch = await head.request("POST", "/api/v1/reports/batches", {
         reportScope: "TERM",
         academicTermId: term1.id,
         schoolClassId: jss1.id,
-        templateVersionId: tmplVerId,
         autoPublish: false,
       });
       assert.equal(blockedBatch.status, 422);
       assert.match(blockedBatch.data.error.message, /ENG/);
 
-      // Now publish English too (Student A = 90, Student B = 60)
+      const partialRelease = await ctClient.request("POST", "/api/v1/reports/class-release", {
+        academicTermId: term1.id,
+        schoolClassId: jss1.id,
+      });
+      assert.equal(partialRelease.status, 201);
+      assert.equal(partialRelease.data.cards.length, 2);
+
+      // Provision Student A & Student B portal logins BEFORE publishing final English subject
+      // so publishing English auto-releases Term Report Cards and notifies students!
+      const portARes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuAId,
+        password: "StudentA#2026",
+      });
+      const portBRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuBId,
+        password: "StudentB#2026",
+      });
+      assert.equal(portARes.status, 201);
+      assert.equal(portBRes.status, 201);
+      const dupPortRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuAId,
+        password: "StudentA#2026",
+      });
+      assert.equal(dupPortRes.status, 409);
+
+      // Now publish English too (Student A = 90, Student B = 60) -> auto-generates & publishes TERM report cards!
       const engStruct = (
         await head.request("POST", "/api/v1/assessments/structures", {
           classSubjectId: csEng.id,
@@ -204,18 +217,6 @@ test(
         body: "Consistent term focus.",
       });
 
-      // Provision Student A & Student B portal logins BEFORE publishing report cards so notifications fire
-      const portARes = await head.request("POST", "/api/v1/portal/accounts/provision", {
-        studentId: stuAId,
-        password: "StudentA#2026",
-      });
-      const portBRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
-        studentId: stuBId,
-        password: "StudentB#2026",
-      });
-      assert.equal(portARes.status, 201);
-      assert.equal(portBRes.status, 201);
-
       const stuAClient = new HttpSessionClient(baseUrl);
       await stuAClient.request("POST", "/api/v1/auth/login", {
         username: portARes.data.account.username,
@@ -240,35 +241,26 @@ test(
         200,
       );
 
-      // Generate & publish TERM report cards + FINALIZE annual + generate ANNUAL report cards!
-      const termBatch = await head.request("POST", "/api/v1/reports/batches", {
-        reportScope: "TERM",
-        academicTermId: term1.id,
-        schoolClassId: jss1.id,
-        templateVersionId: tmplVerId,
-        autoPublish: true,
-      });
-      assert.equal(termBatch.status, 201);
-      assert.equal(termBatch.data.cards.length, 2);
-
-      await head.request("POST", "/api/v1/results/annual/finalize", {
-        academicSessionId: s1.id,
-      });
+      // Also generate ANNUAL report cards (auto-finalizes AnnualResult under the hood)
       const annualBatch = await head.request("POST", "/api/v1/reports/batches", {
         reportScope: "ANNUAL",
         academicSessionId: s1.id,
         schoolClassId: jss1.id,
-        templateVersionId: tmplVerId,
         autoPublish: true,
       });
       assert.equal(annualBatch.status, 201);
       assert.equal(annualBatch.data.cards.length, 2);
+      const termCardsList = (await head.request("GET", "/api/v1/reports/cards")).data.cards;
+      const stuBCard = termCardsList.find(
+        (c) => c.studentEnrollmentId !== enrollAId && c.reportScope === "TERM" && c.status === "PUBLISHED",
+      );
 
-      // Student A sees own published Term + Cumulative + Annual + Report Cards, and receives InAppNotifications!
+      // Student A sees own published Term + Annual + Report Cards (TERM auto-released + ANNUAL), and receives InAppNotifications!
       const stuOverview = await stuAClient.request("GET", "/api/v1/portal/me/overview");
       assert.equal(stuOverview.status, 200);
       assert.equal(stuOverview.data.student.id, stuAId);
       assert.equal(stuOverview.data.enrollments[0].publishedTermResults.length, 2);
+      assert.ok(stuOverview.data.enrollments[0].publishedTermResults[0].academicTermId);
       assert.equal(stuOverview.data.enrollments[0].annualResult.overallAverageDisplay, 85);
       assert.equal(stuOverview.data.enrollments[0].publishedReportCards.length, 2);
 
@@ -292,7 +284,6 @@ test(
       const pdfText = await pdfHttpRes.text();
       assert.ok(pdfText.startsWith("%PDF-1.4"));
 
-      const stuBCard = termBatch.data.cards.find((c) => c.studentEnrollmentId !== enrollAId);
       assert.ok(stuBCard);
       const crossStudentAttempt = await stuAClient.request(
         "GET",

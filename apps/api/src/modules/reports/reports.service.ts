@@ -1,7 +1,9 @@
 import { getPrismaClient, type Prisma } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AuthAccountDto,
+  type ClassReleaseReportDto,
   type CreateReportTemplateDto,
   type GenerateReportBatchDto,
   type UpsertReportCommentDto,
@@ -10,7 +12,10 @@ import { CALCULATION_POLICY_VERSION, roundHalfUp2dp } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { createInAppNotification } from "../notifications/notifications.service.js";
-import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
+import {
+  computeCumulativeForEnrollment,
+  finalizeAnnualResultForEnrollmentTx,
+} from "../results/cumulative.service.js";
 import {
   buildReportCardPdfBuffer,
   createSignedReportDownloadPath,
@@ -186,11 +191,74 @@ async function publishCardTx(
   return published;
 }
 
-export async function generateReportBatch(actor: AuthAccountDto, input: GenerateReportBatchDto) {
+async function resolveOrProvisionActiveTemplateVersionTx(
+  tx: Prisma.TransactionClient,
+  branchId: string,
+  actorId: string,
+  requestedTemplateVersionId?: string,
+) {
+  if (requestedTemplateVersionId) {
+    const explicitVer = await tx.reportCardTemplateVersion.findFirst({
+      where: { id: requestedTemplateVersionId, branchId },
+      select: { id: true, status: true, definition: true },
+    });
+    if (!explicitVer || explicitVer.status !== "ACTIVE") {
+      throw new ApiHttpError(
+        422,
+        ERROR_CODES.CONSTRAINT_VIOLATION,
+        "Report generation requires an ACTIVE template version in this branch",
+      );
+    }
+    return explicitVer;
+  }
+
+  const existingActive = await tx.reportCardTemplateVersion.findFirst({
+    where: { branchId, status: "ACTIVE" },
+    orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+    select: { id: true, status: true, definition: true },
+  });
+  if (existingActive) {
+    return existingActive;
+  }
+
+  const defaultDefinition = {
+    showAttendanceSection: false,
+    showComments: true,
+    showGradingScaleLegend: true,
+  };
+  const template = await tx.reportCardTemplate.create({
+    data: {
+      branchId,
+      name: "Standard Term & Annual Report",
+      description: "Auto-provisioned branch standard report card template",
+      createdByAccountId: actorId,
+    },
+  });
+  return tx.reportCardTemplateVersion.create({
+    data: {
+      branchId,
+      templateId: template.id,
+      versionNumber: 1,
+      definition: defaultDefinition as Prisma.InputJsonValue,
+      status: "ACTIVE",
+      activatedAt: new Date(),
+      createdByAccountId: actorId,
+    },
+    select: { id: true, status: true, definition: true },
+  });
+}
+
+export async function generateReportBatch(
+  actor: AuthAccountDto,
+  input: GenerateReportBatchDto,
+  options?: { forcePublish?: boolean },
+) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
 
-  const shouldPublish = input.autoPublish && actor.permissions.includes("reports.publish");
+  const shouldPublish =
+    Boolean(options?.forcePublish) ||
+    (input.autoPublish && actor.permissions.includes("reports.publish"));
 
   const prepared = await prisma.$transaction(async (tx) => {
     const branch = await tx.branch.findUniqueOrThrow({
@@ -198,17 +266,12 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
       include: { organization: { select: { id: true, name: true } } },
     });
 
-    const tmplVer = await tx.reportCardTemplateVersion.findFirst({
-      where: { id: input.templateVersionId, branchId },
-      select: { id: true, status: true, definition: true },
-    });
-    if (!tmplVer || tmplVer.status !== "ACTIVE") {
-      throw new ApiHttpError(
-        422,
-        ERROR_CODES.CONSTRAINT_VIOLATION,
-        "Report generation requires an ACTIVE template version in this branch",
-      );
-    }
+    const tmplVer = await resolveOrProvisionActiveTemplateVersionTx(
+      tx,
+      branchId,
+      actor.id,
+      input.templateVersionId,
+    );
 
     let resolvedSessionId = input.academicSessionId ?? null;
     let termRecord = null;
@@ -269,6 +332,39 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "No enrolled students found for target class");
     }
 
+    if (input.reportScope === "TERM" && termRecord) {
+      const publishedSheets = await tx.resultSheet.findMany({
+        where: {
+          branchId,
+          academicTermId: termRecord.id,
+          classSubjectId: { in: offeredSubjects.map((o) => o.id) },
+          status: "PUBLISHED",
+        },
+        select: { classSubjectId: true },
+      });
+      const publishedCsIds = new Set(publishedSheets.map((s) => s.classSubjectId));
+      const missingSubjectCodes = offeredSubjects
+        .filter((o) => !publishedCsIds.has(o.id))
+        .map((o) => o.subject.code);
+
+      if (!input.allowPartial && missingSubjectCodes.length > 0) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          `Cannot generate full report card batch; unpublished subject(s): ${missingSubjectCodes.join(", ")}`,
+          { incompleteSubjects: missingSubjectCodes },
+        );
+      }
+
+      if (input.allowPartial && publishedCsIds.size === 0) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Publish at least one subject result sheet before releasing partial results to students.",
+        );
+      }
+    }
+
     const batch = await tx.reportCardGenerationBatch.create({
       data: {
         branchId,
@@ -292,8 +388,6 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
       const student = enrollment.student;
 
       if (input.reportScope === "TERM" && termRecord) {
-        // SO-05 Incomplete Subject Gate: every offered ClassSubject must have a PUBLISHED term sheet
-        // where this student is SCORED, EXEMPTED, or NOT_APPLICABLE (never MISSING or ABSENT).
         const subjectRows = await tx.studentSubjectResult.findMany({
           where: {
             branchId,
@@ -311,30 +405,6 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
             },
           },
         });
-
-        const byCsId = new Map(subjectRows.map((r) => [r.resultSheet.classSubjectId, r]));
-        const incompleteSubjects: string[] = [];
-
-        for (const offered of offeredSubjects) {
-          const row = byCsId.get(offered.id);
-          if (
-            !row ||
-            (row.subjectTermStatus !== "SCORED" &&
-              row.subjectTermStatus !== "EXEMPTED" &&
-              row.subjectTermStatus !== "NOT_APPLICABLE")
-          ) {
-            incompleteSubjects.push(offered.subject.code);
-          }
-        }
-
-        if (incompleteSubjects.length > 0) {
-          throw new ApiHttpError(
-            422,
-            ERROR_CODES.CONSTRAINT_VIOLATION,
-            `Cannot generate report card for ${student.admissionNumber}; incomplete or unresolved subject(s): ${incompleteSubjects.join(", ")}`,
-            { studentId: student.id, incompleteSubjects },
-          );
-        }
 
         const cum = await computeCumulativeForEnrollment(
           tx,
@@ -434,8 +504,8 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
         const publishedCard = shouldPublish ? await publishCardTx(tx, card.id, actor.id) : card;
         generatedCards.push({ card: publishedCard, storageKey, pdfLines });
       } else {
-        // ANNUAL Report Card requires a FINALIZED AnnualResult
-        const annual = await tx.annualResult.findFirst({
+        // Auto-compute / refresh AnnualResult beneath the hood when generating ANNUAL report cards
+        let annual = await tx.annualResult.findFirst({
           where: {
             branchId,
             studentEnrollmentId: enrollment.id,
@@ -445,11 +515,13 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
           include: { subjects: true },
         });
         if (!annual) {
-          throw new ApiHttpError(
-            422,
-            ERROR_CODES.CONSTRAINT_VIOLATION,
-            `Cannot generate ANNUAL report card for ${student.admissionNumber}: finalize AnnualResult first.`,
-          );
+          annual = await finalizeAnnualResultForEnrollmentTx(tx, {
+            branchId,
+            studentEnrollmentId: enrollment.id,
+            academicSessionId: resolvedSessionId,
+            actorAccountId: actor.id,
+            studentLabel: `${student.firstName} ${student.lastName} (${student.admissionNumber})`,
+          });
         }
 
         const latestCard = await tx.generatedReportCard.findFirst({
@@ -556,6 +628,126 @@ export async function generateReportBatch(actor: AuthAccountDto, input: Generate
   return { batch: prepared.batch, cards: finalCards };
 }
 
+export async function triggerClassPartialReportRelease(
+  actor: AuthAccountDto,
+  input: ClassReleaseReportDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  const canBranchGenerate =
+    actor.permissions.includes(PERMISSIONS.REPORTS_GENERATE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+
+  if (!canBranchGenerate) {
+    const term = await prisma.academicTerm.findFirst({
+      where: { id: input.academicTermId, branchId },
+      select: { academicSessionId: true, startDate: true, endDate: true },
+    });
+    if (!term) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found");
+    }
+    const cta = await prisma.classTeacherAssignment.findFirst({
+      where: {
+        branchId,
+        schoolClassId: input.schoolClassId,
+        academicSessionId: term.academicSessionId,
+        status: "ACTIVE",
+        teacherProfile: { accountId: actor.id },
+        effectiveFrom: { lte: term.endDate },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: term.startDate } }],
+      },
+      select: { id: true },
+    });
+    if (!cta) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only an assigned Class Teacher or Branch Administrator can release partial class results.",
+      );
+    }
+  }
+
+  return generateReportBatch(
+    actor,
+    {
+      branchId,
+      reportScope: "TERM",
+      academicTermId: input.academicTermId,
+      schoolClassId: input.schoolClassId,
+      classArmId: input.classArmId,
+      allowPartial: true,
+      autoPublish: true,
+    },
+    { forcePublish: true },
+  );
+}
+
+export async function tryAutoReleaseClassTermReports(
+  actor: AuthAccountDto,
+  sheetId: string,
+) {
+  const prisma = getPrismaClient();
+  const sheet = await prisma.resultSheet.findUnique({
+    where: { id: sheetId },
+    include: {
+      classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+    },
+  });
+  if (!sheet || sheet.status !== "PUBLISHED") return null;
+
+  const offeredSubjects = await prisma.classSubject.findMany({
+    where: {
+      branchId: sheet.branchId,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      academicSessionId: sheet.classSubject.academicSessionId,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  if (offeredSubjects.length === 0) return null;
+
+  const publishedSheets = await prisma.resultSheet.findMany({
+    where: {
+      branchId: sheet.branchId,
+      academicTermId: sheet.academicTermId,
+      classSubjectId: { in: offeredSubjects.map((o) => o.id) },
+      status: "PUBLISHED",
+    },
+    select: { classSubjectId: true },
+  });
+  const publishedSet = new Set(publishedSheets.map((s) => s.classSubjectId));
+  if (publishedSet.size < offeredSubjects.length) {
+    return null;
+  }
+
+  const activePlacement = await prisma.studentClassPlacement.findFirst({
+    where: {
+      branchId: sheet.branchId,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      ...(sheet.classArmId ? { classArmId: sheet.classArmId } : {}),
+      effectiveTo: null,
+      studentEnrollment: { academicSessionId: sheet.classSubject.academicSessionId },
+    },
+    select: { id: true },
+  });
+  if (!activePlacement) return null;
+
+  return generateReportBatch(
+    actor,
+    {
+      branchId: sheet.branchId,
+      reportScope: "TERM",
+      academicTermId: sheet.academicTermId,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      classArmId: sheet.classArmId,
+      allowPartial: false,
+      autoPublish: true,
+    },
+    { forcePublish: true },
+  );
+}
+
 export async function listReportCards(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
@@ -566,6 +758,11 @@ export async function listReportCards(actor: AuthAccountDto, requestedBranchId?:
       studentEnrollment: {
         include: {
           student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
+          classPlacements: {
+            where: { effectiveTo: null },
+            include: { schoolClass: { select: { id: true, name: true } } },
+            take: 1,
+          },
         },
       },
       academicTerm: { select: { id: true, name: true } },

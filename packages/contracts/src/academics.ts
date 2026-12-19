@@ -29,7 +29,7 @@ export const activateSessionSchema = z.object({
 
 export const createAcademicTermSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  sequenceNumber: z.number().int().min(1).max(12),
+  sequenceNumber: z.number().int().min(1).max(12).optional(),
   startDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format"),
   endDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format"),
   isPromotionTerm: z.boolean().default(false),

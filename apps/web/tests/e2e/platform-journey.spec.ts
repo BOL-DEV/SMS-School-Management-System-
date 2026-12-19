@@ -152,7 +152,6 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
     "/branch/teachers",
     "/branch/assessments",
     "/branch/results",
-    "/branch/annual",
     "/branch/reports",
   ]) {
     await page.goto(route);

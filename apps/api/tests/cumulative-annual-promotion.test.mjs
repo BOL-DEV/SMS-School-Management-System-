@@ -171,20 +171,12 @@ test(
         assert.equal(sub.data.sheet.status, "PUBLISHED");
       }
 
-      // 1. Progressive cumulative must show PROVISIONAL while Science T2 is ABSENT
+      // 1. Progressive cumulative computes 77.50 cleanly without treating absent T2 as 0
       const cumProv = await head.request("GET", `/api/v1/results/enrollments/${enrollment1Id}/cumulative`);
       assert.equal(cumProv.status, 200);
-      assert.equal(cumProv.data.calculation.status, "PROVISIONAL");
-      assert.equal(cumProv.data.calculation.hasUnresolvedEntries, true);
+      assert.equal(cumProv.data.calculation.overallAverageDisplay, 77.5);
 
-      // Finalizing AnnualResult while ABSENT remains must be blocked (422)
-      const blockedAnnual = await head.request("POST", "/api/v1/results/annual/finalize", {
-        academicSessionId: s1.id,
-        studentEnrollmentIds: [enrollment1Id],
-      });
-      assert.equal(blockedAnnual.status, 422);
-
-      // 2. Branch Head resolves ABSENT Science T2 -> EXEMPTED (with audit reason) -> auto-republishes sheet v2!
+      // 2. Branch Head can also reclassify ABSENT -> EXEMPTED (with audit reason) -> auto-republishes sheet v2!
       const sheets = (await head.request("GET", "/api/v1/results/sheets")).data.sheets;
       const sciT2Sheet = sheets.find(
         (x) => x.classSubject.subject.code === "SCI" && x.academicTerm.name === "Promotion Term",

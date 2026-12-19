@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { CheckCircle2, Download, FileText, Globe, ShieldCheck, UserPlus } from "lucide-react";
+import { Ban, CheckCircle2, Download, FileText, Globe, Search, XCircle } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
   InlineLoadingState,
   KpiCard,
+  ModalDialog,
   PageHeader,
   PrimaryButton,
   SectionCard,
@@ -20,27 +21,27 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
-interface TemplateRow {
-  id: string;
-  name: string;
-  versions: Array<{ id: string; versionNumber: number; status: string }>;
-}
-
 interface ReportCardRow {
   id: string;
   reportScope: "TERM" | "ANNUAL";
   versionNumber: number;
   status: string;
   fileName: string | null;
+  academicTerm?: { id: string; name: string } | null;
+  academicSession?: { id: string; name: string } | null;
   studentEnrollment: {
     student: { admissionNumber: string; firstName: string; lastName: string };
+    classPlacements?: Array<{
+      schoolClass: { id: string; name: string };
+    }>;
   };
 }
 
 interface SessionItem {
   id: string;
   name: string;
-  terms: Array<{ id: string; name: string }>;
+  status: string;
+  terms: Array<{ id: string; name: string; status: string }>;
 }
 
 interface ClassItem {
@@ -48,58 +49,42 @@ interface ClassItem {
   name: string;
 }
 
-interface StudentItem {
-  id: string;
-  admissionNumber: string;
-  firstName: string;
-  lastName: string;
-}
-
 export default function BranchReportsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
-  const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [cards, setCards] = useState<ReportCardRow[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [students, setStudents] = useState<StudentItem[]>([]);
   const [portalEnabled, setPortalEnabled] = useState(false);
 
-  const [tmplName, setTmplName] = useState("");
   const [scope, setScope] = useState<"TERM" | "ANNUAL">("TERM");
   const [sessionId, setSessionId] = useState("");
   const [termId, setTermId] = useState("");
   const [classId, setClassId] = useState("");
-  const [templateVerId, setTemplateVerId] = useState("");
-  const [portalStudentId, setPortalStudentId] = useState("");
-  const [portalTempPass, setPortalTempPass] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"ALL" | "TERM" | "ANNUAL">("ALL");
+  const [classFilter, setClassFilter] = useState("ALL");
+
+  const [revokeTarget, setRevokeTarget] = useState<ReportCardRow | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const { setError, setNotice } = useFeedback();
 
   const refreshData = useCallback(async () => {
-    const [tRes, cRes, sRes, clRes, stRes, psRes] = await Promise.all([
-      apiFetch<{ templates: TemplateRow[] }>("/api/v1/reports/templates"),
+    const [cRes, sRes, clRes, psRes] = await Promise.all([
       apiFetch<{ cards: ReportCardRow[] }>("/api/v1/reports/cards"),
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
-      apiFetch<{ students: StudentItem[] }>("/api/v1/students"),
       apiFetch<{ settings: { portalEnabled: boolean } }>("/api/v1/portal/settings"),
     ]);
-    setTemplates(tRes.templates);
     setCards(cRes.cards);
     setSessions(sRes.sessions);
     setClasses(clRes.classes);
-    setStudents(stRes.students);
     setPortalEnabled(psRes.settings.portalEnabled);
-
-    const activeVer = tRes.templates.flatMap((t) => t.versions).find((v) => v.status === "ACTIVE");
-    if (!templateVerId && activeVer) setTemplateVerId(activeVer.id);
-    if (!sessionId && sRes.sessions[0]) setSessionId(sRes.sessions[0].id);
-    if (!termId && sRes.sessions[0]?.terms[0]) setTermId(sRes.sessions[0].terms[0].id);
-    if (!classId && clRes.classes[0]) setClassId(clRes.classes[0].id);
-    if (!portalStudentId && stRes.students[0]) setPortalStudentId(stRes.students[0].id);
-  }, [templateVerId, sessionId, termId, classId, portalStudentId]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -118,31 +103,9 @@ export default function BranchReportsPage() {
     };
   }, [router, refreshData]);
 
-  const handleCreateTemplate = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await apiFetch<{ template: { id: string }; version: { id: string } }>(
-        "/api/v1/reports/templates",
-        {
-          method: "POST",
-          body: JSON.stringify({ name: tmplName }),
-        },
-      );
-      await apiFetch(
-        `/api/v1/reports/templates/${created.template.id}/versions/${created.version.id}/activate`,
-        { method: "POST" },
-      );
-      setNotice("Report template created & activated.");
-      await refreshData();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create template");
-    }
-  };
-
   const handleGenerateBatch = async (e: FormEvent) => {
     e.preventDefault();
+    setSubmitting(true);
     setError(null);
     setNotice(null);
     try {
@@ -150,9 +113,8 @@ export default function BranchReportsPage() {
         method: "POST",
         body: JSON.stringify({
           reportScope: scope,
-          ...(scope === "TERM" ? { academicTermId: termId } : { academicSessionId: sessionId }),
+          ...(scope === "TERM" ? { academicTermId: termId, allowPartial: true } : { academicSessionId: sessionId }),
           schoolClassId: classId,
-          templateVersionId: templateVerId,
           autoPublish: true,
         }),
       });
@@ -160,6 +122,8 @@ export default function BranchReportsPage() {
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Batch generation blocked");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -172,28 +136,9 @@ export default function BranchReportsPage() {
         body: JSON.stringify({ portalEnabled: next }),
       });
       setPortalEnabled(next);
-      setNotice(`Student Portal is now ${next ? "ENABLED" : "DISABLED"}.`);
+      setNotice(`Student Portal is now ${next ? "OPEN" : "CLOSED"}.`);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update portal settings");
-    }
-  };
-
-  const handleProvisionStudentPortal = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiFetch<{ account: { username: string } }>("/api/v1/portal/accounts/provision", {
-        method: "POST",
-        body: JSON.stringify({
-          studentId: portalStudentId,
-          password: portalTempPass,
-        }),
-      });
-      setPortalTempPass("");
-      setNotice(`Provisioned Student Portal account @${res.account.username}`);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Provisioning failed");
     }
   };
 
@@ -209,96 +154,116 @@ export default function BranchReportsPage() {
     }
   };
 
-  const activeVersions = templates.flatMap((t) =>
-    t.versions
-      .filter((v) => v.status === "ACTIVE")
-      .map((v) => ({ id: v.id, label: `${t.name} v${v.versionNumber}` })),
+  const handleRevokeCard = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!revokeTarget) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/reports/cards/${revokeTarget.id}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({ reason: revokeReason.trim() }),
+      });
+      setNotice(
+        `Revoked ${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}'s report card (v${revokeTarget.versionNumber}).`,
+      );
+      setRevokeTarget(null);
+      setRevokeReason("");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to revoke report card");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const allTerms = sessions.flatMap((s) =>
+    s.terms.map((t) => ({ id: t.id, label: `${s.name} · ${t.name}` })),
   );
-  const allTerms = sessions.flatMap((s) => s.terms);
   const publishedCards = cards.filter((c) => c.status === "PUBLISHED").length;
-  const cardsPagination = usePagination(cards, 10);
+  const revokedOrSuperseded = cards.filter(
+    (c) => c.status === "REVOKED" || c.status === "SUPERSEDED",
+  ).length;
+  const canRevoke = Boolean(account?.permissions.includes("reports.revoke"));
+
+  const filteredCards = cards.filter((c) => {
+    const stu = c.studentEnrollment.student;
+    const fullName = `${stu.lastName} ${stu.firstName}`.toLowerCase();
+    const matchesSearch =
+      !search.trim() ||
+      fullName.includes(search.toLowerCase()) ||
+      stu.admissionNumber.toLowerCase().includes(search.toLowerCase());
+    const matchesScope = scopeFilter === "ALL" || c.reportScope === scopeFilter;
+    const cardClassId = c.studentEnrollment.classPlacements?.[0]?.schoolClass.id ?? "";
+    const matchesClass = classFilter === "ALL" || cardClassId === classFilter;
+    return matchesSearch && matchesScope && matchesClass;
+  });
+
+  const cardsPagination = usePagination(filteredCards, 10);
 
   return (
     <AppShell activeNav="reports" account={account}>
       <PageHeader
-        breadcrumbs={[account?.branchName ?? "Branch", "Report Cards & Portal"]}
-        title="Report Cards & Student Portal Control"
-        subtitle="Create versioned PDF templates, publish class batches, toggle self-service portal access, and provision student accounts."
+        breadcrumbs={[account?.branchName ?? "Branch", "Report Cards"]}
+        title="Report Cards"
+        subtitle="Generate published term and annual PDF report cards per class and control student portal release."
         meta={
           <StatusBadge status={portalEnabled ? "ACTIVE" : "SUSPENDED"} dot>
-            Student Portal: {portalEnabled ? "ENABLED" : "DISABLED"}
+            Student Portal: {portalEnabled ? "OPEN" : "CLOSED"}
           </StatusBadge>
         }
         actions={
           <SecondaryButton type="button" onClick={() => void handleTogglePortal()}>
             <Globe className="w-3.5 h-3.5" />
-            <span>{portalEnabled ? "Disable Student Portal" : "Enable Student Portal"}</span>
+            <span>{portalEnabled ? "Close Student Portal" : "Open Student Portal"}</span>
           </SecondaryButton>
         }
       />
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
-          label="Report Templates"
-          value={templates.length}
-          subtext={`${activeVersions.length} active version(s)`}
+          label="Generated Report Cards"
+          value={cards.length}
+          subtext="Total PDF snapshots"
           icon={<FileText className="w-4 h-4" />}
         />
         <KpiCard
-          label="Generated Report Cards"
-          value={cards.length}
-          subtext={`${publishedCards} published PDFs`}
+          label="Published PDFs"
+          value={publishedCards}
+          subtext="Visible on Student Portal"
           icon={<CheckCircle2 className="w-4 h-4" />}
           tone="success"
         />
         <KpiCard
-          label="Portal Gate"
-          value={portalEnabled ? "OPEN" : "CLOSED"}
-          icon={<Globe className="w-4 h-4" />}
-          tone={portalEnabled ? "success" : "warning"}
+          label="Revoked / Superseded"
+          value={revokedOrSuperseded}
+          subtext="Replaced or withdrawn"
+          icon={<XCircle className="w-4 h-4" />}
         />
         <KpiCard
-          label="Branch Students"
-          value={students.length}
-          subtext="Eligible for portal onboarding"
-          icon={<ShieldCheck className="w-4 h-4" />}
-          tone="info"
+          label="Student Portal Gate"
+          value={portalEnabled ? "OPEN" : "CLOSED"}
+          subtext="Manage student logins in Students"
+          icon={<Globe className="w-4 h-4" />}
+          tone={portalEnabled ? "success" : "warning"}
         />
       </section>
 
       {loading ? (
-        <InlineLoadingState label="Loading reports & portal setup..." />
+        <InlineLoadingState label="Loading report cards..." />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <SectionCard title="1. Report Card Template">
-              <form onSubmit={handleCreateTemplate} autoComplete="off" className="space-y-3">
-                <input
-                  type="text"
-                  required
-                  value={tmplName}
-                  onChange={(e) => setTmplName(e.target.value)}
-                  placeholder="e.g. Standard Term & Annual Report"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-                <SecondaryButton type="submit" disabled={!tmplName.trim()} className="w-full">
-                  Create &amp; Activate Template
-                </SecondaryButton>
-                <div className="pt-2 space-y-1 text-xs text-[var(--text-muted)]">
-                  {activeVersions.map((v) => (
-                    <div
-                      key={v.id}
-                      className="px-2.5 py-1.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] font-mono-tabular"
-                    >
-                      {v.label}
-                    </div>
-                  ))}
-                </div>
-              </form>
-            </SectionCard>
-
-            <SectionCard title="2. Generate Batch Report Cards">
-              <form onSubmit={handleGenerateBatch} className="space-y-3">
+          <SectionCard
+            title="Release Partial or Annual Report Cards"
+            description="Term report cards publish automatically once every offered subject in a class is published. Use this control to release available Term results early or publish Annual PDFs."
+          >
+            <form
+              onSubmit={handleGenerateBatch}
+              className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+            >
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Report Scope</label>
                 <select
                   value={scope}
                   onChange={(e) => setScope(e.target.value as "TERM" | "ANNUAL")}
@@ -307,24 +272,34 @@ export default function BranchReportsPage() {
                   <option value="TERM">Term Report Card</option>
                   <option value="ANNUAL">Annual Report Card</option>
                 </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">
+                  {scope === "TERM" ? "Academic Term" : "Academic Session"}
+                </label>
                 {scope === "TERM" ? (
                   <select
+                    required
                     value={termId}
                     onChange={(e) => setTermId(e.target.value)}
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   >
+                    <option value="">Select term...</option>
                     {allTerms.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {t.label}
                       </option>
                     ))}
                   </select>
                 ) : (
                   <select
+                    required
                     value={sessionId}
                     onChange={(e) => setSessionId(e.target.value)}
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   >
+                    <option value="">Select session...</option>
                     {sessions.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -332,85 +307,82 @@ export default function BranchReportsPage() {
                     ))}
                   </select>
                 )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Class</label>
                 <select
+                  required
                   value={classId}
                   onChange={(e) => setClassId(e.target.value)}
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 >
+                  <option value="">Select class...</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <PrimaryButton
+                type="submit"
+                disabled={
+                  submitting || (scope === "TERM" ? !termId : !sessionId) || !classId
+                }
+                className="w-full"
+              >
+                {submitting ? "Generating PDFs..." : "Generate & Publish PDFs"}
+              </PrimaryButton>
+            </form>
+          </SectionCard>
+
+          <SectionCard
+            title={`Issued Report Cards (${filteredCards.length})`}
+            noPadding
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-56">
+                  <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search student or admission #..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                  />
+                </div>
                 <select
-                  value={templateVerId}
-                  onChange={(e) => setTemplateVerId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  value={scopeFilter}
+                  onChange={(e) => setScopeFilter(e.target.value as "ALL" | "TERM" | "ANNUAL")}
+                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
                 >
-                  {activeVersions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
+                  <option value="ALL">Scope: All</option>
+                  <option value="TERM">Term</option>
+                  <option value="ANNUAL">Annual</option>
+                </select>
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  <option value="ALL">Class: All</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
-                <PrimaryButton
-                  type="submit"
-                  disabled={
-                    (scope === "TERM" ? !termId : !sessionId) || !classId || !templateVerId
-                  }
-                  className="w-full"
-                >
-                  Generate &amp; Publish PDFs
-                </PrimaryButton>
-              </form>
-            </SectionCard>
-
-            <SectionCard
-              title="3. Provision Student Login"
-              actions={<UserPlus className="w-4 h-4 text-[var(--text-muted)]" />}
-            >
-              <form onSubmit={handleProvisionStudentPortal} className="space-y-3">
-                <select
-                  required
-                  value={portalStudentId}
-                  onChange={(e) => setPortalStudentId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.lastName} {s.firstName} ({s.admissionNumber})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={portalTempPass}
-                  onChange={(e) => setPortalTempPass(e.target.value)}
-                  placeholder="Password (min 8 chars)"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-                <SecondaryButton
-                  type="submit"
-                  disabled={!portalStudentId || portalTempPass.length < 8}
-                  className="w-full"
-                >
-                  Issue Student Portal Account
-                </SecondaryButton>
-              </form>
-            </SectionCard>
-          </div>
-
-          <SectionCard title={`Issued Report Cards (${cards.length})`} noPadding>
-            {cards.length === 0 ? (
+              </div>
+            }
+          >
+            {filteredCards.length === 0 ? (
               <div className="p-6">
                 <EmptyState
                   icon={<FileText className="w-5 h-5" />}
-                  title="No report cards generated yet"
-                  description="Publish term or annual results first, then run a batch generation above."
+                  title="No matching report cards"
+                  description="Publish class subject results first, then generate and publish report card PDFs above."
                 />
               </div>
             ) : (
@@ -419,47 +391,72 @@ export default function BranchReportsPage() {
                   <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     <tr>
                       <th className="px-5 py-3">Student</th>
+                      <th className="px-5 py-3">Class</th>
+                      <th className="px-5 py-3">Period</th>
                       <th className="px-5 py-3">Scope</th>
                       <th className="px-5 py-3">Version</th>
                       <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3">PDF Artifact</th>
-                      <th className="px-5 py-3 text-right">Download</th>
+                      <th className="px-5 py-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {cardsPagination.paginatedItems.map((c) => (
-                      <tr key={c.id} className="hover:bg-[var(--bg-surface-container)]/50">
-                        <td className="px-5 py-3.5 font-semibold">
-                          {c.studentEnrollment.student.lastName},{" "}
-                          {c.studentEnrollment.student.firstName}
-                          <span className="ml-2 text-xs font-mono-tabular font-normal text-[var(--text-muted)]">
-                            ({c.studentEnrollment.student.admissionNumber})
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 font-mono-tabular text-xs">{c.reportScope}</td>
-                        <td className="px-5 py-3.5 font-mono-tabular text-xs">
-                          v{c.versionNumber}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <StatusBadge status={c.status} dot>
-                            {c.status}
-                          </StatusBadge>
-                        </td>
-                        <td className="px-5 py-3.5 text-xs font-mono-tabular text-[var(--text-muted)]">
-                          {c.fileName ?? "—"}
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <SecondaryButton
-                            type="button"
-                            onClick={() => void handleDownloadCard(c.id)}
-                            className="py-1 px-2.5 text-[11px]"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>Signed PDF</span>
-                          </SecondaryButton>
-                        </td>
-                      </tr>
-                    ))}
+                    {cardsPagination.paginatedItems.map((c) => {
+                      const className =
+                        c.studentEnrollment.classPlacements?.[0]?.schoolClass.name ?? "—";
+                      const periodLabel =
+                        c.reportScope === "TERM"
+                          ? (c.academicTerm?.name ?? c.academicSession?.name ?? "—")
+                          : (c.academicSession?.name ?? "—");
+                      return (
+                        <tr key={c.id} className="hover:bg-[var(--bg-surface-container)]/50">
+                          <td className="px-5 py-3.5 font-semibold">
+                            {c.studentEnrollment.student.lastName}{" "}
+                            {c.studentEnrollment.student.firstName}
+                            <span className="ml-2 text-xs font-mono-tabular font-normal text-[var(--text-muted)]">
+                              {c.studentEnrollment.student.admissionNumber}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-xs">{className}</td>
+                          <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
+                            {periodLabel}
+                          </td>
+                          <td className="px-5 py-3.5 font-mono-tabular text-xs">{c.reportScope}</td>
+                          <td className="px-5 py-3.5 font-mono-tabular text-xs">
+                            v{c.versionNumber}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <StatusBadge status={c.status} dot>
+                              {c.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => void handleDownloadCard(c.id)}
+                                className="py-1 px-2.5 text-[11px]"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>PDF</span>
+                              </SecondaryButton>
+                              {canRevoke && c.status === "PUBLISHED" && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => {
+                                    setRevokeTarget(c);
+                                    setRevokeReason("");
+                                  }}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  <span>Revoke</span>
+                                </SecondaryButton>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -477,6 +474,44 @@ export default function BranchReportsPage() {
           </SectionCard>
         </div>
       )}
+
+      <ModalDialog
+        open={Boolean(revokeTarget)}
+        onClose={() => setRevokeTarget(null)}
+        title="Revoke Published Report Card"
+        subtitle={
+          revokeTarget
+            ? `${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName} · v${revokeTarget.versionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleRevokeCard} className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Revoking removes this PDF from the Student Portal while keeping a permanent audit trail.
+            Re-generate a new batch later to publish an updated version.
+          </p>
+          <div className="space-y-1">
+            <label className="font-semibold block">Reason for Revocation</label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              placeholder="e.g. Result sheet reopened for score correction"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setRevokeTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || revokeReason.trim().length < 3}>
+              {submitting ? "Revoking..." : "Confirm Revoke"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
     </AppShell>
   );
 }

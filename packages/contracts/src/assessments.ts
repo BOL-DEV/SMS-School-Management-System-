@@ -11,7 +11,9 @@ export const gradingBandInputSchema = z.object({
 export const createGradingScaleSchema = z.object({
   branchId: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(100),
-  version: z.number().int().min(1).default(1),
+  version: z.number().int().min(1).optional(),
+  activateImmediately: z.boolean().default(false),
+  exclusive: z.boolean().default(false),
   bands: z.array(gradingBandInputSchema).min(1),
 });
 export type CreateGradingScaleDto = z.infer<typeof createGradingScaleSchema>;
@@ -33,3 +35,15 @@ export const createAssessmentStructureSchema = z.object({
   components: z.array(assessmentComponentInputSchema).min(1),
 });
 export type CreateAssessmentStructureDto = z.infer<typeof createAssessmentStructureSchema>;
+
+export const applyBranchStandardAssessmentSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  academicTermId: z.string().uuid(),
+  gradingScaleId: z.string().uuid(),
+  name: z.string().trim().max(100).optional(),
+  components: z.array(assessmentComponentInputSchema).min(1).max(10),
+  classSubjectIds: z.array(z.string().uuid()).min(1).optional(),
+});
+export type ApplyBranchStandardAssessmentDto = z.infer<
+  typeof applyBranchStandardAssessmentSchema
+>;

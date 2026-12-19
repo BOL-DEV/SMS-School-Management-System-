@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   GraduationCap,
+  KeyRound,
   PauseCircle,
   Plus,
   RotateCcw,
@@ -37,6 +38,12 @@ interface StudentRow {
   lastName: string;
   previousAdmissionReference: string | null;
   status: string;
+  portalAccount?: {
+    id: string;
+    accountId: string;
+    deactivatedAt: string | null;
+    account: { id: string; username: string; status: string };
+  } | null;
   enrollments: Array<{
     id: string;
     status: string;
@@ -96,6 +103,14 @@ export default function BranchStudentsPage() {
     admissionNumber: string;
     sessionName: string;
   } | null>(null);
+  const [portalTarget, setPortalTarget] = useState<{
+    studentId: string;
+    studentName: string;
+    admissionNumber: string;
+    existingAccountId?: string;
+    existingUsername?: string;
+  } | null>(null);
+  const [portalPassword, setPortalPassword] = useState("");
   const [submittingAction, setSubmittingAction] = useState(false);
 
   const refreshData = useCallback(async () => {
@@ -229,11 +244,55 @@ export default function BranchStudentsPage() {
     }
   };
 
+  const handleSavePortalLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!portalTarget) return;
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (portalTarget.existingAccountId) {
+        await apiFetch(`/api/v1/accounts/${portalTarget.existingAccountId}/reset-password`, {
+          method: "POST",
+          body: JSON.stringify({ password: portalPassword }),
+        });
+        setNotice(`Reset Student Portal password for @${portalTarget.existingUsername}.`);
+      } else {
+        const res = await apiFetch<{ account: { username: string } }>(
+          "/api/v1/portal/accounts/provision",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              studentId: portalTarget.studentId,
+              password: portalPassword,
+            }),
+          },
+        );
+        setNotice(`Enabled Student Portal login @${res.account.username} for ${portalTarget.studentName}.`);
+      }
+      setPortalTarget(null);
+      setPortalPassword("");
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update student login");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
   const activeStudents = students.filter((s) => s.status === "ACTIVE").length;
   const inactiveStudents = students.length - activeStudents;
   const enrolledCurrentCount = students.filter((s) => s.enrollments.length > 0).length;
   const canReassignClass = Boolean(
     account?.permissions.includes("students.update") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canManagePortal = Boolean(
+    account?.permissions.includes("portal.manage") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canResetPortalPassword = Boolean(
+    account?.permissions.includes("accounts.update") ||
       account?.permissions.includes("platform.organizations.manage"),
   );
 
@@ -346,6 +405,7 @@ export default function BranchStudentsPage() {
                   <th className="px-5 py-3">Student Name</th>
                   <th className="px-5 py-3">Session</th>
                   <th className="px-5 py-3">Current Class</th>
+                  <th className="px-5 py-3">Portal Login</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Action</th>
                 </tr>
@@ -374,6 +434,15 @@ export default function BranchStudentsPage() {
                             }`
                           : "Unplaced"}
                       </td>
+                      <td className="px-5 py-3.5 text-xs">
+                        {st.portalAccount && !st.portalAccount.deactivatedAt ? (
+                          <span className="font-mono-tabular text-emerald-500">
+                            @{st.portalAccount.account.username}
+                          </span>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">Not enabled</span>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5">
                         <StatusBadge status={latestEnrollment?.status ?? st.status} dot>
                           {latestEnrollment ? `${st.status} · ${latestEnrollment.status}` : st.status}
@@ -381,6 +450,47 @@ export default function BranchStudentsPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {(!st.portalAccount || st.portalAccount.deactivatedAt) &&
+                            canManagePortal && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submittingAction}
+                                onClick={() => {
+                                  setPortalTarget({
+                                    studentId: st.id,
+                                    studentName: `${st.lastName} ${st.firstName}`,
+                                    admissionNumber: st.admissionNumber,
+                                  });
+                                  setPortalPassword("");
+                                }}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>Create Login</span>
+                              </SecondaryButton>
+                            )}
+                          {st.portalAccount &&
+                            !st.portalAccount.deactivatedAt &&
+                            canResetPortalPassword && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submittingAction}
+                                onClick={() => {
+                                  setPortalTarget({
+                                    studentId: st.id,
+                                    studentName: `${st.lastName} ${st.firstName}`,
+                                    admissionNumber: st.admissionNumber,
+                                    existingAccountId: st.portalAccount!.account.id,
+                                    existingUsername: st.portalAccount!.account.username,
+                                  });
+                                  setPortalPassword("");
+                                }}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>Reset Password</span>
+                              </SecondaryButton>
+                            )}
                           {latestEnrollment &&
                             latestEnrollment.status === "ACTIVE" &&
                             activePlacement &&
@@ -590,6 +700,68 @@ export default function BranchStudentsPage() {
             </SecondaryButton>
             <PrimaryButton type="submit" disabled={submittingAction || !reassignClassId}>
               {submittingAction ? "Reassigning..." : "Confirm Reassignment"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(portalTarget)}
+        onClose={() => setPortalTarget(null)}
+        title={
+          portalTarget?.existingAccountId
+            ? "Reset Student Portal Password"
+            : "Create Student Portal Login"
+        }
+        subtitle={
+          portalTarget
+            ? `${portalTarget.studentName} · ${portalTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleSavePortalLogin} autoComplete="off" className="space-y-4 text-xs">
+          {portalTarget?.existingUsername ? (
+            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
+              <span className="text-[var(--text-muted)]">Portal Username</span>
+              <span className="font-mono-tabular font-semibold text-sm">
+                @{portalTarget.existingUsername}
+              </span>
+            </div>
+          ) : (
+            <p className="text-[var(--text-muted)] leading-relaxed">
+              A username will be generated automatically for{" "}
+              <strong>{portalTarget?.studentName}</strong> so they can sign in to view published
+              results and download report cards.
+            </p>
+          )}
+          <div className="space-y-1">
+            <label className="font-semibold block">
+              {portalTarget?.existingAccountId ? "New Password" : "Password"}
+            </label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={portalPassword}
+              onChange={(e) => setPortalPassword(e.target.value)}
+              placeholder="Password (min 8 chars)"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setPortalTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submittingAction || portalPassword.length < 8}
+            >
+              {submittingAction
+                ? "Saving..."
+                : portalTarget?.existingAccountId
+                  ? "Reset Password"
+                  : "Create Login"}
             </PrimaryButton>
           </div>
         </form>

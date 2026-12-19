@@ -3,44 +3,137 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { Award, CheckCircle2, ClipboardCheck, Layers, Sliders } from "lucide-react";
+import { Award, CheckCircle2, ClipboardCheck, Layers, Plus, Sliders, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
+  EmptyState,
   InlineLoadingState,
   KpiCard,
   PageHeader,
   PrimaryButton,
   SectionCard,
   StatusBadge,
+  TablePagination,
+  usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+
+interface GradingBandRow {
+  gradeLabel: string;
+  minPercentage: string;
+  maxPercentage: string;
+  remark?: string | null;
+}
 
 interface GradingScaleRow {
   id: string;
   name: string;
   version: number;
   status: string;
-  bands: Array<{ gradeLabel: string; minPercentage: string; maxPercentage: string }>;
+  bands: GradingBandRow[];
 }
 
 interface StructureRow {
   id: string;
   status: string;
-  classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm: { name: string };
+  name: string | null;
+  gradingScale: { id: string; name: string; version: number };
+  classSubject: {
+    id: string;
+    schoolClass: { name: string };
+    subject: { name: string; code: string };
+  };
+  academicTerm: { id: string; name: string; sequenceNumber: number };
   components: Array<{ id: string; code: string; name: string; maxScore: string }>;
 }
 
 interface ClassSubjectOption {
   id: string;
+  academicSessionId: string;
   schoolClass: { name: string };
   subject: { name: string; code: string };
 }
 
 interface SessionItem {
   id: string;
-  terms: Array<{ id: string; name: string }>;
+  name: string;
+  status: string;
+  terms: Array<{
+    id: string;
+    name: string;
+    sequenceNumber: number;
+    status: string;
+    academicSessionId?: string;
+  }>;
+}
+
+interface EditableBand {
+  gradeLabel: string;
+  minPercentage: string;
+  maxPercentage: string;
+  remark: string;
+}
+
+interface EditableComponent {
+  name: string;
+  code: string;
+  maxScore: string;
+}
+
+const PRESET_AF_BANDS: EditableBand[] = [
+  { gradeLabel: "A", minPercentage: "70", maxPercentage: "100", remark: "Excellent" },
+  { gradeLabel: "B", minPercentage: "60", maxPercentage: "69.99", remark: "Very Good" },
+  { gradeLabel: "C", minPercentage: "50", maxPercentage: "59.99", remark: "Credit" },
+  { gradeLabel: "D", minPercentage: "45", maxPercentage: "49.99", remark: "Pass" },
+  { gradeLabel: "E", minPercentage: "40", maxPercentage: "44.99", remark: "Fair" },
+  { gradeLabel: "F", minPercentage: "0", maxPercentage: "39.99", remark: "Fail" },
+];
+
+const PRESET_WAEC_BANDS: EditableBand[] = [
+  { gradeLabel: "A1", minPercentage: "75", maxPercentage: "100", remark: "Distinction" },
+  { gradeLabel: "B2", minPercentage: "70", maxPercentage: "74.99", remark: "Very Good" },
+  { gradeLabel: "B3", minPercentage: "65", maxPercentage: "69.99", remark: "Good" },
+  { gradeLabel: "C4", minPercentage: "60", maxPercentage: "64.99", remark: "Credit" },
+  { gradeLabel: "C5", minPercentage: "55", maxPercentage: "59.99", remark: "Credit" },
+  { gradeLabel: "C6", minPercentage: "50", maxPercentage: "54.99", remark: "Credit" },
+  { gradeLabel: "D7", minPercentage: "45", maxPercentage: "49.99", remark: "Pass" },
+  { gradeLabel: "E8", minPercentage: "40", maxPercentage: "44.99", remark: "Pass" },
+  { gradeLabel: "F9", minPercentage: "0", maxPercentage: "39.99", remark: "Fail" },
+];
+
+const PRESET_1CA_EXAM: EditableComponent[] = [
+  { name: "Continuous Assessment", code: "CA", maxScore: "30" },
+  { name: "Examination", code: "EXAM", maxScore: "70" },
+];
+
+const PRESET_2CA_EXAM: EditableComponent[] = [
+  { name: "First CA", code: "CA1", maxScore: "15" },
+  { name: "Second CA", code: "CA2", maxScore: "15" },
+  { name: "Examination", code: "EXAM", maxScore: "70" },
+];
+
+function deriveComponentCode(name: string, index: number): string {
+  const cleaned = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "");
+  return cleaned.slice(0, 12) || `COMP${index + 1}`;
+}
+
+function detectSystemFromScale(scale: GradingScaleRow): "AF" | "A1F9" {
+  const upperName = scale.name.toUpperCase();
+  if (upperName.includes("A1") || scale.bands.some((b) => b.gradeLabel.toUpperCase() === "A1")) {
+    return "A1F9";
+  }
+  return "AF";
+}
+
+function formatScaleDisplayName(scale: { name: string }): string {
+  const upper = scale.name.toUpperCase();
+  if (upper.includes("A1")) return "A1–F9 Grading System";
+  if (upper.includes("A-F") || upper.includes("A–F")) return "A–F Grading System";
+  return scale.name;
 }
 
 export default function BranchAssessmentsPage() {
@@ -50,14 +143,20 @@ export default function BranchAssessmentsPage() {
   const [structures, setStructures] = useState<StructureRow[]>([]);
   const [classSubjects, setClassSubjects] = useState<ClassSubjectOption[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [scaleName, setScaleName] = useState("");
-  const [csId, setCsId] = useState("");
-  const [termId, setTermId] = useState("");
-  const [scaleId, setScaleId] = useState("");
-  const [caMax, setCaMax] = useState("");
-  const [examMax, setExamMax] = useState("");
   const [loading, setLoading] = useState(true);
+  const [initializedDefaults, setInitializedDefaults] = useState(false);
+  const [submittingScale, setSubmittingScale] = useState(false);
+  const [submittingStandard, setSubmittingStandard] = useState(false);
   const { setError, setNotice } = useFeedback();
+
+  // Branch Grading Scale builder state
+  const [scaleSystem, setScaleSystem] = useState<"AF" | "A1F9">("AF");
+  const [bands, setBands] = useState<EditableBand[]>(PRESET_AF_BANDS);
+
+  // Branch Term Assessment Standard state
+  const [assessmentLayout, setAssessmentLayout] = useState<"1CA" | "2CA">("1CA");
+  const [components, setComponents] = useState<EditableComponent[]>(PRESET_1CA_EXAM);
+  const [coverageTermFilter, setCoverageTermFilter] = useState("ALL");
 
   const refreshData = useCallback(async () => {
     const [gsRes, stRes, csRes, sessRes] = await Promise.all([
@@ -70,10 +169,46 @@ export default function BranchAssessmentsPage() {
     setStructures(stRes.structures);
     setClassSubjects(csRes.classSubjects);
     setSessions(sessRes.sessions);
-    if (!scaleId && gsRes.gradingScales[0]) setScaleId(gsRes.gradingScales[0].id);
-    if (!csId && csRes.classSubjects[0]) setCsId(csRes.classSubjects[0].id);
-    if (!termId && sessRes.sessions[0]?.terms[0]) setTermId(sessRes.sessions[0].terms[0].id);
-  }, [scaleId, csId, termId]);
+
+    if (!initializedDefaults) {
+      const currentActiveScale = gsRes.gradingScales.find((s) => s.status === "ACTIVE");
+      if (currentActiveScale && currentActiveScale.bands.length > 0) {
+        setScaleSystem(detectSystemFromScale(currentActiveScale));
+        setBands(
+          currentActiveScale.bands.map((b) => ({
+            gradeLabel: b.gradeLabel,
+            minPercentage: String(Number(b.minPercentage)),
+            maxPercentage: String(Number(b.maxPercentage)),
+            remark: b.remark ?? "",
+          })),
+        );
+      }
+
+      const activeSessTerms = sessRes.sessions
+        .filter((s) => s.status === "ACTIVE")
+        .flatMap((s) => s.terms);
+      const currentActiveTerm =
+        activeSessTerms.find((t) => t.status === "ACTIVE") ??
+        sessRes.sessions.flatMap((s) => s.terms).find((t) => t.status === "ACTIVE");
+      if (currentActiveTerm) {
+        setCoverageTermFilter(currentActiveTerm.id);
+        const existingForTerm = stRes.structures.find(
+          (st) => st.academicTerm.id === currentActiveTerm.id && st.components.length > 0,
+        );
+        if (existingForTerm) {
+          setAssessmentLayout(existingForTerm.components.length >= 3 ? "2CA" : "1CA");
+          setComponents(
+            existingForTerm.components.map((c) => ({
+              name: c.name,
+              code: c.code,
+              maxScore: String(Number(c.maxScore)),
+            })),
+          );
+        }
+      }
+      setInitializedDefaults(true);
+    }
+  }, [initializedDefaults]);
 
   useEffect(() => {
     let active = true;
@@ -92,263 +227,643 @@ export default function BranchAssessmentsPage() {
     };
   }, [router, refreshData]);
 
-  const handleCreateDefaultScale = async (e: FormEvent) => {
+  const handleBandChange = (idx: number, field: keyof EditableBand, value: string) => {
+    setBands((prev) => prev.map((b, i) => (i === idx ? { ...b, [field]: value } : b)));
+  };
+
+  const handleAddBand = () => {
+    setBands((prev) => [
+      ...prev,
+      { gradeLabel: "", minPercentage: "", maxPercentage: "", remark: "" },
+    ]);
+  };
+
+  const handleRemoveBand = (idx: number) => {
+    if (bands.length <= 1) return;
+    setBands((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveActiveScale = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
+
+    const parsedBands = bands.map((b, idx) => ({
+      gradeLabel: b.gradeLabel.trim(),
+      minPercentage: Number(b.minPercentage),
+      maxPercentage: Number(b.maxPercentage),
+      remark: b.remark.trim() || undefined,
+      displayOrder: idx + 1,
+    }));
+
+    if (
+      parsedBands.some(
+        (b) => !b.gradeLabel || Number.isNaN(b.minPercentage) || Number.isNaN(b.maxPercentage),
+      )
+    ) {
+      setError("Complete every grade band's label, min percentage, and max percentage.");
+      return;
+    }
+
+    const internalName = scaleSystem === "AF" ? "A-F Standard" : "A1-F9 Standard";
+    setSubmittingScale(true);
     try {
-      const created = await apiFetch<{ gradingScale: GradingScaleRow }>(
+      const res = await apiFetch<{ gradingScale: GradingScaleRow }>(
         "/api/v1/assessments/grading-scales",
         {
           method: "POST",
           body: JSON.stringify({
-            name: scaleName,
-            version: scales.length + 1,
-            bands: [
-              { minPercentage: 70, maxPercentage: 100, gradeLabel: "A", remark: "Excellent", displayOrder: 1 },
-              { minPercentage: 60, maxPercentage: 69.99, gradeLabel: "B", remark: "Very Good", displayOrder: 2 },
-              { minPercentage: 50, maxPercentage: 59.99, gradeLabel: "C", remark: "Credit", displayOrder: 3 },
-              { minPercentage: 45, maxPercentage: 49.99, gradeLabel: "D", remark: "Pass", displayOrder: 4 },
-              { minPercentage: 0, maxPercentage: 44.99, gradeLabel: "F", remark: "Fail", displayOrder: 5 },
-            ],
+            name: internalName,
+            activateImmediately: true,
+            exclusive: true,
+            bands: parsedBands,
           }),
         },
       );
-      await apiFetch(`/api/v1/assessments/grading-scales/${created.gradingScale.id}/activate`, {
-        method: "POST",
-      });
-      setNotice(`Grading scale "${created.gradingScale.name}" created & activated.`);
+      setNotice(
+        `${formatScaleDisplayName(res.gradingScale)} saved and activated for this branch.`,
+      );
       await refreshData();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create grading scale");
+      setError(err instanceof ApiClientError ? err.message : "Failed to save grading scale");
+    } finally {
+      setSubmittingScale(false);
     }
   };
 
-  const handleCreateStructure = async (e: FormEvent) => {
+  const handleComponentChange = (idx: number, field: keyof EditableComponent, value: string) => {
+    setComponents((prev) =>
+      prev.map((c, i) => {
+        if (i !== idx) return c;
+        if (field === "name") {
+          const prevAuto = deriveComponentCode(c.name, i);
+          const shouldSyncCode = !c.code || c.code === prevAuto;
+          return {
+            ...c,
+            name: value,
+            code: shouldSyncCode ? deriveComponentCode(value, i) : c.code,
+          };
+        }
+        return {
+          ...c,
+          [field]: field === "code" ? value.toUpperCase().replace(/[^A-Z0-9_]/g, "") : value,
+        };
+      }),
+    );
+  };
+
+  const handleAddComponent = () => {
+    if (components.length >= 10) return;
+    const nextIdx = components.length + 1;
+    setComponents((prev) => [...prev, { name: "", code: `CA${nextIdx}`, maxScore: "" }]);
+  };
+
+  const handleRemoveComponent = (idx: number) => {
+    if (components.length <= 1) return;
+    setComponents((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const allTerms = sessions.flatMap((s) =>
+    s.terms.map((t) => ({
+      ...t,
+      sessionId: s.id,
+      sessionName: s.name,
+      sessionStatus: s.status,
+    })),
+  );
+  const activeTerm =
+    allTerms.find((t) => t.sessionStatus === "ACTIVE" && t.status === "ACTIVE") ??
+    allTerms.find((t) => t.status === "ACTIVE") ??
+    null;
+  const activeScale = scales.find((s) => s.status === "ACTIVE") ?? null;
+
+  const handleApplyBranchStandard = async (e: FormEvent) => {
     e.preventDefault();
+    if (!activeTerm || !activeScale) return;
     setError(null);
     setNotice(null);
+
+    const parsedComponents = components.map((c, idx) => ({
+      name: c.name.trim(),
+      code: (c.code.trim() || deriveComponentCode(c.name, idx)).toUpperCase(),
+      maxScore: Number(c.maxScore),
+      displayOrder: idx + 1,
+      isRequired: true,
+    }));
+
+    if (
+      parsedComponents.some(
+        (c) => !c.name || !c.code || Number.isNaN(c.maxScore) || c.maxScore <= 0,
+      )
+    ) {
+      setError("Complete every assessment component name, code, and positive max score.");
+      return;
+    }
+
+    setSubmittingStandard(true);
     try {
-      const created = await apiFetch<{ structure: StructureRow }>(
-        "/api/v1/assessments/structures",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            classSubjectId: csId,
-            academicTermId: termId,
-            gradingScaleId: scaleId,
-            components: [
-              { name: "Continuous Assessment", code: "CA", maxScore: Number(caMax), displayOrder: 1 },
-              { name: "Examination", code: "EXAM", maxScore: Number(examMax), displayOrder: 2 },
-            ],
-          }),
-        },
-      );
-      await apiFetch(`/api/v1/assessments/structures/${created.structure.id}/activate`, {
+      const res = await apiFetch<{
+        createdCount: number;
+        updatedCount: number;
+        skippedLockedCount: number;
+        totalTargeted: number;
+      }>("/api/v1/assessments/structures/apply-branch-standard", {
         method: "POST",
+        body: JSON.stringify({
+          academicTermId: activeTerm.id,
+          gradingScaleId: activeScale.id,
+          components: parsedComponents,
+        }),
       });
-      setNotice("Assessment structure created & activated.");
+      setCoverageTermFilter(activeTerm.id);
+      setNotice(
+        `Applied branch standard to ${res.totalTargeted} subject(s) in ${activeTerm.name}: ${res.createdCount} created, ${res.updatedCount} updated${
+          res.skippedLockedCount > 0 ? `, ${res.skippedLockedCount} locked/in-use skipped` : ""
+        }.`,
+      );
       await refreshData();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create structure");
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to apply branch assessment standard",
+      );
+    } finally {
+      setSubmittingStandard(false);
     }
   };
 
-  const allTerms = sessions.flatMap((s) => s.terms);
-  const activeScales = scales.filter((s) => s.status === "ACTIVE").length;
-  const activeStructures = structures.filter((s) => s.status === "ACTIVE").length;
-  const totalCheck = (caMax ? Number(caMax) : 0) + (examMax ? Number(examMax) : 0);
+  const termSessionSubjects = activeTerm
+    ? classSubjects.filter((cs) => cs.academicSessionId === activeTerm.sessionId)
+    : [];
+  const activeTermStructures = activeTerm
+    ? structures.filter((st) => st.academicTerm.id === activeTerm.id)
+    : [];
+  const unlockedEditableCount = termSessionSubjects.filter((cs) => {
+    const existing = activeTermStructures.find((st) => st.classSubject.id === cs.id);
+    return !existing || existing.status !== "LOCKED";
+  }).length;
+
+  const activeStructuresCount = structures.filter((s) => s.status === "ACTIVE").length;
+  const lockedStructuresCount = structures.filter((s) => s.status === "LOCKED").length;
+  const totalCheck = components.reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0);
+  const roundedTotalCheck = Math.round(totalCheck * 100) / 100;
+
+  const visibleStructures =
+    coverageTermFilter === "ALL"
+      ? structures
+      : structures.filter((st) => st.academicTerm.id === coverageTermFilter);
+  const coveragePagination = usePagination(visibleStructures, 10);
 
   return (
     <AppShell activeNav="assessments" account={account}>
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Grading & Assessments"]}
-        title="Grading Scales & Assessment Structures"
-        subtitle="Define versioned grade bands and CA + Exam assessment component structures summing to 100."
+        title="Branch Grading & Assessment Standard"
+        subtitle="Select your branch grading system and configure CA + Exam weights for the active term."
         meta={<StatusBadge tone="lime">UNROUNDED GRADING RULE</StatusBadge>}
       />
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Grading Scales" value={scales.length} icon={<Award className="w-4 h-4" />} />
         <KpiCard
-          label="Active Scales"
-          value={activeScales}
-          icon={<CheckCircle2 className="w-4 h-4" />}
-          tone="success"
+          label="Active Grading System"
+          value={activeScale ? formatScaleDisplayName(activeScale) : "Not Set"}
+          subtext={activeScale ? `${activeScale.bands.length} active grade bands` : "Select A–F or A1–F9 below"}
+          icon={<Award className="w-4 h-4" />}
+          tone={activeScale ? "success" : "warning"}
         />
         <KpiCard
-          label="Assessment Structures"
-          value={structures.length}
-          icon={<ClipboardCheck className="w-4 h-4" />}
+          label="Active Term Coverage"
+          value={
+            activeTerm
+              ? `${activeTermStructures.length} / ${termSessionSubjects.length}`
+              : "No Active Term"
+          }
+          subtext={activeTerm ? `${activeTerm.sessionName} · ${activeTerm.name}` : "Activate a term first"}
+          icon={<CheckCircle2 className="w-4 h-4" />}
           tone="info"
         />
         <KpiCard
           label="Active Structures"
-          value={activeStructures}
+          value={activeStructuresCount}
+          subtext="Ready for score entry"
+          icon={<ClipboardCheck className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Locked Structures"
+          value={lockedStructuresCount}
+          subtext="Preserved after submissions"
           icon={<Layers className="w-4 h-4" />}
         />
       </section>
 
       {loading ? (
-        <InlineLoadingState label="Loading assessments..." />
+        <InlineLoadingState label="Loading branch grading & assessments..." />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <SectionCard
-            title="Create & Activate Grading Scale"
-            description="Provisions A/B/C/D/F bands evaluated against unrounded internal percentages."
-          >
-            <form onSubmit={handleCreateDefaultScale} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Scale Name</label>
-                <input
-                  type="text"
-                  required
-                  value={scaleName}
-                  onChange={(e) => setScaleName(e.target.value)}
-                  placeholder="e.g. Standard 5-Grade Scale"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-              </div>
-              <PrimaryButton type="submit" disabled={!scaleName.trim()}>
-                Create Standard 5-Grade Scale
-              </PrimaryButton>
-
-              <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
-                {scales.map((s) => (
-                  <div
-                    key={s.id}
-                    className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-semibold">
-                        {s.name} (v{s.version})
-                      </span>
-                      <p className="font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                        {s.bands.map((b) => `${b.gradeLabel}:${b.minPercentage}-${b.maxPercentage}`).join(" | ")}
-                      </p>
-                    </div>
-                    <StatusBadge status={s.status} dot>
-                      {s.status}
-                    </StatusBadge>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {/* 1. Branch Grading Scale */}
+            <SectionCard
+              title="1. Branch Grading System"
+              description="Choose A–F or A1–F9, customize percentage ranges if needed, and save as your active branch scale."
+              actions={
+                activeScale ? (
+                  <StatusBadge status="ACTIVE" dot>
+                    {formatScaleDisplayName(activeScale)}
+                  </StatusBadge>
+                ) : (
+                  <StatusBadge tone="warning">Not Activated</StatusBadge>
+                )
+              }
+            >
+              <form onSubmit={handleSaveActiveScale} className="space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <label className="font-semibold block">Choose Grading System</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScaleSystem("AF");
+                        setBands(PRESET_AF_BANDS);
+                      }}
+                      className={`px-3 py-2 rounded-[var(--radius-md)] text-xs font-semibold border transition-colors ${
+                        scaleSystem === "AF"
+                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] border-[var(--brand-primary)]"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+                      }`}
+                    >
+                      A – F (6 Grades)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScaleSystem("A1F9");
+                        setBands(PRESET_WAEC_BANDS);
+                      }}
+                      className={`px-3 py-2 rounded-[var(--radius-md)] text-xs font-semibold border transition-colors ${
+                        scaleSystem === "A1F9"
+                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] border-[var(--brand-primary)]"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+                      }`}
+                    >
+                      A1 – F9 (9 Grades)
+                    </button>
                   </div>
-                ))}
-              </div>
-            </form>
-          </SectionCard>
+                </div>
 
-          <SectionCard
-            title="Create Term Assessment Structure"
-            description="Bind a Class-Subject, Term, and active Grading Scale (components must total 100)."
-            actions={<Sliders className="w-4 h-4 text-[var(--text-muted)]" />}
-          >
-            <form onSubmit={handleCreateStructure} className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Class &amp; Subject</label>
-                <select
-                  required
-                  value={csId}
-                  onChange={(e) => setCsId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  {classSubjects.map((cs) => (
-                    <option key={cs.id} value={cs.id}>
-                      {cs.schoolClass.name} · {cs.subject.code} ({cs.subject.name})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Academic Term</label>
-                  <select
-                    required
-                    value={termId}
-                    onChange={(e) => setTermId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    {allTerms.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Grading Scale</label>
-                  <select
-                    required
-                    value={scaleId}
-                    onChange={(e) => setScaleId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    {scales.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} v{s.version}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">CA Max Score</label>
-                  <input
-                    type="number"
-                    required
-                    value={caMax}
-                    onChange={(e) => setCaMax(e.target.value)}
-                    placeholder="30"
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Exam Max Score</label>
-                  <input
-                    type="number"
-                    required
-                    value={examMax}
-                    onChange={(e) => setExamMax(e.target.value)}
-                    placeholder="70"
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-between text-xs pt-1">
-                <span className="text-[var(--text-muted)]">Combined Total</span>
-                <StatusBadge tone={totalCheck === 100 ? "success" : "warning"}>
-                  {totalCheck} / 100
-                </StatusBadge>
-              </div>
-              <PrimaryButton
-                type="submit"
-                disabled={!csId || !termId || !scaleId || totalCheck !== 100}
-                className="w-full"
-              >
-                Create &amp; Activate Structure
-              </PrimaryButton>
-            </form>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold">Grade Bands ({bands.length})</label>
+                    <button
+                      type="button"
+                      onClick={handleAddBand}
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--brand-primary-ink)] dark:text-[var(--brand-primary)] hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Grade Band</span>
+                    </button>
+                  </div>
 
-            <div className="space-y-2 mt-4 pt-4 border-t border-[var(--border-subtle)]">
-              {structures.map((st) => (
-                <div
-                  key={st.id}
-                  className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 flex items-center justify-between gap-2 text-xs"
+                  <div className="space-y-2">
+                    {bands.map((band, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 gap-2 items-center p-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40"
+                      >
+                        <input
+                          type="text"
+                          required
+                          maxLength={20}
+                          value={band.gradeLabel}
+                          onChange={(e) => handleBandChange(idx, "gradeLabel", e.target.value)}
+                          placeholder="Grade"
+                          aria-label={`Grade label row ${idx + 1}`}
+                          className="col-span-3 px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold"
+                        />
+                        <input
+                          type="number"
+                          required
+                          step="0.01"
+                          min={0}
+                          max={100}
+                          value={band.minPercentage}
+                          onChange={(e) => handleBandChange(idx, "minPercentage", e.target.value)}
+                          placeholder="Min %"
+                          aria-label={`Min percentage row ${idx + 1}`}
+                          className="col-span-2 px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+                        />
+                        <input
+                          type="number"
+                          required
+                          step="0.01"
+                          min={0}
+                          max={100}
+                          value={band.maxPercentage}
+                          onChange={(e) => handleBandChange(idx, "maxPercentage", e.target.value)}
+                          placeholder="Max %"
+                          aria-label={`Max percentage row ${idx + 1}`}
+                          className="col-span-2 px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+                        />
+                        <input
+                          type="text"
+                          maxLength={150}
+                          value={band.remark}
+                          onChange={(e) => handleBandChange(idx, "remark", e.target.value)}
+                          placeholder="Remark (Optional)"
+                          aria-label={`Remark row ${idx + 1}`}
+                          className="col-span-4 px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={bands.length <= 1}
+                          onClick={() => handleRemoveBand(idx)}
+                          aria-label={`Remove band row ${idx + 1}`}
+                          className="col-span-1 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-error)] disabled:opacity-30"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <PrimaryButton
+                  type="submit"
+                  disabled={submittingScale || bands.length === 0}
+                  className="w-full"
                 >
-                  <div>
-                    <span className="font-semibold">
-                      {st.classSubject.schoolClass.name} {st.classSubject.subject.code} ·{" "}
-                      {st.academicTerm.name}
+                  {submittingScale
+                    ? "Saving Grading System..."
+                    : `Use ${scaleSystem === "AF" ? "A – F" : "A1 – F9"} as Branch Grading System`}
+                </PrimaryButton>
+              </form>
+            </SectionCard>
+
+            {/* 2. Branch Assessment Rule (Active Term + Active Scale only) */}
+            <SectionCard
+              title="2. Active Term Assessment Rule"
+              description="Configure CA & Exam weights totaling 100 and apply across every subject in the active term."
+              actions={<Sliders className="w-4 h-4 text-[var(--text-muted)]" />}
+            >
+              <form onSubmit={handleApplyBranchStandard} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                      Active Term
                     </span>
-                    <p className="font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                      {st.components.map((c) => `${c.code}:${c.maxScore}`).join(" + ")}
-                    </p>
+                    {activeTerm ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate">
+                          {activeTerm.sessionName} · {activeTerm.name}
+                        </span>
+                        <StatusBadge status="ACTIVE" dot>
+                          ACTIVE
+                        </StatusBadge>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-[var(--status-warning)] font-medium">
+                        No active term — activate one in Classes &amp; Academics.
+                      </span>
+                    )}
                   </div>
-                  <StatusBadge status={st.status} dot>
-                    {st.status}
+
+                  <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                      Active Grading System
+                    </span>
+                    {activeScale ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate">
+                          {formatScaleDisplayName(activeScale)}
+                        </span>
+                        <StatusBadge status="ACTIVE" dot>
+                          ACTIVE
+                        </StatusBadge>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-[var(--status-warning)] font-medium">
+                        Not set — choose A–F or A1–F9 on the left first.
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-semibold block">Assessment Structure</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssessmentLayout("1CA");
+                        setComponents(PRESET_1CA_EXAM);
+                      }}
+                      className={`px-3 py-2 rounded-[var(--radius-md)] text-xs font-semibold border transition-colors ${
+                        assessmentLayout === "1CA"
+                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] border-[var(--brand-primary)]"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+                      }`}
+                    >
+                      1 CA + Exam
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssessmentLayout("2CA");
+                        setComponents(PRESET_2CA_EXAM);
+                      }}
+                      className={`px-3 py-2 rounded-[var(--radius-md)] text-xs font-semibold border transition-colors ${
+                        assessmentLayout === "2CA"
+                          ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] border-[var(--brand-primary)]"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+                      }`}
+                    >
+                      2 CAs + Exam
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold">
+                      Assessment Components ({components.length})
+                    </label>
+                    {components.length < 10 && (
+                      <button
+                        type="button"
+                        onClick={handleAddComponent}
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--brand-primary-ink)] dark:text-[var(--brand-primary)] hover:underline"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Component</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    {components.map((comp, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 gap-2 items-center p-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40"
+                      >
+                        <input
+                          type="text"
+                          required
+                          maxLength={100}
+                          value={comp.name}
+                          onChange={(e) => handleComponentChange(idx, "name", e.target.value)}
+                          placeholder="Name (e.g. First CA)"
+                          aria-label={`Component name row ${idx + 1}`}
+                          className="col-span-6 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                        />
+                        <input
+                          type="text"
+                          required
+                          maxLength={40}
+                          value={comp.code}
+                          onChange={(e) => handleComponentChange(idx, "code", e.target.value)}
+                          placeholder="Code"
+                          aria-label={`Component code row ${idx + 1}`}
+                          className="col-span-3 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular uppercase"
+                        />
+                        <input
+                          type="number"
+                          required
+                          step="0.5"
+                          min={0.5}
+                          max={100}
+                          value={comp.maxScore}
+                          onChange={(e) => handleComponentChange(idx, "maxScore", e.target.value)}
+                          placeholder="Max"
+                          aria-label={`Component max score row ${idx + 1}`}
+                          className="col-span-2 px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+                        />
+                        <button
+                          type="button"
+                          disabled={components.length <= 1}
+                          onClick={() => handleRemoveComponent(idx)}
+                          aria-label={`Remove component row ${idx + 1}`}
+                          className="col-span-1 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-error)] disabled:opacity-30"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[var(--text-muted)] font-medium">Combined Total</span>
+                  <StatusBadge tone={roundedTotalCheck === 100 ? "success" : "warning"}>
+                    {roundedTotalCheck} / 100
                   </StatusBadge>
                 </div>
-              ))}
-            </div>
+
+                {activeTerm && (
+                  <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    Applies to all active subjects in{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      {activeTerm.sessionName} · {activeTerm.name}
+                    </strong>{" "}
+                    ({termSessionSubjects.length} subject(s) in session; {unlockedEditableCount}{" "}
+                    editable,{" "}
+                    {Math.max(0, termSessionSubjects.length - unlockedEditableCount)} locked).
+                  </div>
+                )}
+
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    submittingStandard ||
+                    !activeTerm ||
+                    !activeScale ||
+                    roundedTotalCheck !== 100 ||
+                    termSessionSubjects.length === 0
+                  }
+                  className="w-full"
+                >
+                  {submittingStandard
+                    ? "Applying to Term Subjects..."
+                    : "Apply Branch Standard to Active Term"}
+                </PrimaryButton>
+              </form>
+            </SectionCard>
+          </div>
+
+          <SectionCard
+            title={`Term Assessment Coverage (${visibleStructures.length})`}
+            description="Assessment components and grading system bound to branch subjects."
+            noPadding
+            actions={
+              <select
+                value={coverageTermFilter}
+                onChange={(e) => setCoverageTermFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+              >
+                <option value="ALL">Term: All</option>
+                {allTerms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.sessionName} · {t.name}
+                  </option>
+                ))}
+              </select>
+            }
+          >
+            {visibleStructures.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  icon={<ClipboardCheck className="w-5 h-5" />}
+                  title="No assessment rules applied for this term yet"
+                  description="Choose A–F or A1–F9 on the left, then apply your CA + Exam weights to the active term."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Class &amp; Subject</th>
+                      <th className="px-5 py-3">Term</th>
+                      <th className="px-5 py-3">Components</th>
+                      <th className="px-5 py-3">Grading System</th>
+                      <th className="px-5 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {coveragePagination.paginatedItems.map((st) => (
+                      <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
+                        <td className="px-5 py-3">
+                          <span className="font-semibold">
+                            {st.classSubject.schoolClass.name} · {st.classSubject.subject.name}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
+                          {st.academicTerm.name}
+                        </td>
+                        <td className="px-5 py-3 text-xs font-mono-tabular">
+                          {st.components.map((c) => `${c.code}:${c.maxScore}`).join(" + ")}
+                        </td>
+                        <td className="px-5 py-3 text-xs">
+                          {formatScaleDisplayName(st.gradingScale)}
+                        </td>
+                        <td className="px-5 py-3">
+                          <StatusBadge status={st.status} dot>
+                            {st.status}
+                          </StatusBadge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <TablePagination
+              page={coveragePagination.page}
+              pageSize={coveragePagination.pageSize}
+              totalItems={coveragePagination.totalItems}
+              totalPages={coveragePagination.totalPages}
+              startItem={coveragePagination.startItem}
+              endItem={coveragePagination.endItem}
+              onPageChange={coveragePagination.setPage}
+              onPageSizeChange={coveragePagination.setPageSize}
+            />
           </SectionCard>
         </div>
       )}

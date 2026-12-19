@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  applyBranchStandardAssessmentSchema,
   createAssessmentStructureSchema,
   createGradingScaleSchema,
   PERMISSIONS,
@@ -14,6 +15,8 @@ import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js"
 import {
   activateAssessmentStructure,
   activateGradingScale,
+  applyBranchStandardAssessment,
+  archiveGradingScale,
   createAssessmentStructure,
   createGradingScale,
   listAssessmentStructures,
@@ -64,7 +67,28 @@ router.post(
     try {
       const authReq = req as AuthenticatedRequest;
       const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const exclusive = Boolean((req.body as { exclusive?: unknown } | undefined)?.exclusive);
       const gradingScale = await activateGradingScale(
+        authReq.auth!.account,
+        String(req.params.scaleId),
+        branchId,
+        exclusive,
+      );
+      res.status(200).json({ gradingScale });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/grading-scales/:scaleId/archive",
+  requirePermission(PERMISSIONS.GRADING_SCALE_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const gradingScale = await archiveGradingScale(
         authReq.auth!.account,
         String(req.params.scaleId),
         branchId,
@@ -105,6 +129,21 @@ router.post(
       const input = createAssessmentStructureSchema.parse(req.body);
       const structure = await createAssessmentStructure(authReq.auth!.account, input);
       res.status(201).json({ structure });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/structures/apply-branch-standard",
+  requirePermission(PERMISSIONS.ASSESSMENT_CONFIGURE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = applyBranchStandardAssessmentSchema.parse(req.body);
+      const result = await applyBranchStandardAssessment(authReq.auth!.account, input);
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

@@ -37,8 +37,9 @@ export const generateReportBatchSchema = z
     academicTermId: z.string().uuid().optional(),
     schoolClassId: z.string().uuid(),
     classArmId: z.string().uuid().nullable().optional(),
-    templateVersionId: z.string().uuid(),
+    templateVersionId: z.string().uuid().optional(),
     autoPublish: z.boolean().default(false),
+    allowPartial: z.boolean().default(false),
   })
   .superRefine((val, ctx) => {
     if (val.reportScope === "TERM" && !val.academicTermId) {
@@ -62,3 +63,11 @@ export const revokeReportCardSchema = z.object({
   reason: z.string().trim().min(3, "Mandatory revocation reason required").max(500),
 });
 export type RevokeReportCardDto = z.infer<typeof revokeReportCardSchema>;
+
+export const classReleaseReportSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  academicTermId: z.string().uuid(),
+  schoolClassId: z.string().uuid(),
+  classArmId: z.string().uuid().nullable().optional(),
+});
+export type ClassReleaseReportDto = z.infer<typeof classReleaseReportSchema>;

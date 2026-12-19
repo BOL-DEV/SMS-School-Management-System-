@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { BookOpen, CheckCircle2, Plus, Search, UserCheck, Users } from "lucide-react";
+import {
+  BookOpen,
+  CheckCircle2,
+  KeyRound,
+  Plus,
+  Search,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -18,93 +27,113 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
+import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
-import { useFeedback } from "@/components/ui/toast";
 
 interface TeacherRow {
   id: string;
-  employeeNumber: string | null;
   account: {
     id: string;
     username: string;
     fullName: string;
+    email: string | null;
     status: string;
     accountRoles: Array<{ role: { id: string; name: string } }>;
   };
   classTeacherAssignments: Array<{
     id: string;
-    schoolClass: { name: string };
-    classArm: { name: string } | null;
-    academicSession: { name: string };
+    schoolClass: { id: string; name: string };
+    academicSession: { id: string; name: string };
   }>;
   teachingAssignments: Array<{
     id: string;
-    classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
-    classArm: { name: string } | null;
+    classSubject: {
+      id: string;
+      schoolClass: { id: string; name: string };
+      subject: { id: string; name: string; code: string };
+    };
   }>;
 }
 
 interface SessionItem {
   id: string;
   name: string;
+  status: string;
 }
 
 interface ClassItem {
   id: string;
   name: string;
-  arms: Array<{ id: string; name: string }>;
 }
 
 interface ClassSubjectItem {
   id: string;
   schoolClass: { id: string; name: string };
-  subject: { name: string; code: string };
+  subject: { id: string; name: string; code: string };
+  academicSession: { id: string; name: string; status: string };
 }
 
 export default function BranchTeachersPage() {
   const router = useRouter();
+  const feedback = useToast();
+
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [teachers, setTeachers] = useState<TeacherRow[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classSubjects, setClassSubjects] = useState<ClassSubjectItem[]>([]);
+  const [resultEntryMode, setResultEntryMode] = useState<
+    "CLASS_TEACHER" | "SUBJECT_TEACHER" | null
+  >(null);
   const [loading, setLoading] = useState(true);
-  const { setError, setNotice } = useFeedback();
+  const [submitting, setSubmitting] = useState(false);
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
+
+  // Create Teacher modal (unified teacher account — responsibilities assigned independently)
   const [addModalOpen, setAddModalOpen] = useState(false);
-
   const [fullName, setFullName] = useState("");
+  const [teacherEmail, setTeacherEmail] = useState("");
   const [tempPass, setTempPass] = useState("");
-  const [isClassTeacher, setIsClassTeacher] = useState(true);
-  const [isSubjectTeacher, setIsSubjectTeacher] = useState(true);
 
+  // Assign Class Teacher state (no pre-selected defaults, no Class Arm)
   const [ctaTeacherId, setCtaTeacherId] = useState("");
   const [ctaSessionId, setCtaSessionId] = useState("");
   const [ctaClassId, setCtaClassId] = useState("");
-  const [ctaArmId, setCtaArmId] = useState("");
 
+  // Assign Subject Teacher state (no pre-selected defaults)
   const [stTeacherId, setStTeacherId] = useState("");
   const [stClassSubjectId, setStClassSubjectId] = useState("");
 
-  const refreshData = useCallback(async () => {
-    const [tRes, sRes, cRes, csRes] = await Promise.all([
+  // Reset Password modal
+  const [resetTarget, setResetTarget] = useState<{
+    accountId: string;
+    fullName: string;
+    username: string;
+  } | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+
+  const refreshData = useCallback(async (branchId?: string | null) => {
+    const [tRes, sRes, cRes, csRes, settingsRes] = await Promise.all([
       apiFetch<{ teachers: TeacherRow[] }>("/api/v1/teachers"),
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
       apiFetch<{ classSubjects: ClassSubjectItem[] }>("/api/v1/academics/class-subjects"),
+      branchId
+        ? apiFetch<{ settings: { resultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER" } }>(
+            `/api/v1/branches/${branchId}/settings`,
+          ).catch(() => null)
+        : Promise.resolve(null),
     ]);
     setTeachers(tRes.teachers);
     setSessions(sRes.sessions);
     setClasses(cRes.classes);
     setClassSubjects(csRes.classSubjects);
-    if (!ctaTeacherId && tRes.teachers[0]) setCtaTeacherId(tRes.teachers[0].id);
-    if (!stTeacherId && tRes.teachers[0]) setStTeacherId(tRes.teachers[0].id);
-    if (!ctaSessionId && sRes.sessions[0]) setCtaSessionId(sRes.sessions[0].id);
-    if (!ctaClassId && cRes.classes[0]) setCtaClassId(cRes.classes[0].id);
-    if (!stClassSubjectId && csRes.classSubjects[0]) setStClassSubjectId(csRes.classSubjects[0].id);
-  }, [ctaTeacherId, stTeacherId, ctaSessionId, ctaClassId, stClassSubjectId]);
+    if (settingsRes?.settings) {
+      setResultEntryMode(settingsRes.settings.resultEntryMode);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -112,7 +141,7 @@ export default function BranchTeachersPage() {
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
-        await refreshData();
+        await refreshData(res.account.branchId);
         if (active) setLoading(false);
       })
       .catch(() => {
@@ -125,35 +154,34 @@ export default function BranchTeachersPage() {
 
   const handleCreateTeacher = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
-    const roleNames: Array<"Class Teacher" | "Subject Teacher"> = [];
-    if (isClassTeacher) roleNames.push("Class Teacher");
-    if (isSubjectTeacher) roleNames.push("Subject Teacher");
-
+    setSubmitting(true);
     try {
       const res = await apiFetch<{ account: { username: string } }>("/api/v1/teachers", {
         method: "POST",
         body: JSON.stringify({
-          fullName,
+          fullName: fullName.trim(),
+          ...(teacherEmail.trim() ? { email: teacherEmail.trim() } : {}),
           password: tempPass,
-          roleNames: roleNames.length > 0 ? roleNames : ["Subject Teacher"],
+          roleNames: ["Class Teacher", "Subject Teacher"],
         }),
       });
       setFullName("");
+      setTeacherEmail("");
       setTempPass("");
       setAddModalOpen(false);
-      setNotice(`Teacher onboarded with username @${res.account.username}`);
-      await refreshData();
+      feedback.success(`Teacher onboarded cleanly (@${res.account.username}).`);
+      await refreshData(account?.branchId);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to create teacher");
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to create teacher");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleAssignClassTeacher = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
+    if (!ctaTeacherId || !ctaSessionId || !ctaClassId) return;
+    setSubmitting(true);
     try {
       await apiFetch("/api/v1/teachers/class-assignments", {
         method: "POST",
@@ -161,21 +189,29 @@ export default function BranchTeachersPage() {
           teacherProfileId: ctaTeacherId,
           academicSessionId: ctaSessionId,
           schoolClassId: ctaClassId,
-          classArmId: ctaArmId || null,
+          classArmId: null,
           effectiveFrom: new Date().toISOString().slice(0, 10),
         }),
       });
-      setNotice("Class Teacher assignment saved.");
-      await refreshData();
+      const teacherName = teachers.find((t) => t.id === ctaTeacherId)?.account.fullName ?? "Teacher";
+      const className = classes.find((c) => c.id === ctaClassId)?.name ?? "class";
+      feedback.success(`Assigned ${teacherName} as Class Teacher for ${className}.`);
+      setCtaTeacherId("");
+      setCtaClassId("");
+      await refreshData(account?.branchId);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to assign Class Teacher");
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to assign Class Teacher",
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleAssignSubjectTeacher = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
+    if (!stTeacherId || !stClassSubjectId) return;
+    setSubmitting(true);
     try {
       await apiFetch("/api/v1/teachers/teaching-assignments", {
         method: "POST",
@@ -185,17 +221,147 @@ export default function BranchTeachersPage() {
           effectiveFrom: new Date().toISOString().slice(0, 10),
         }),
       });
-      setNotice("Subject teaching assignment saved.");
-      await refreshData();
+      const teacherName = teachers.find((t) => t.id === stTeacherId)?.account.fullName ?? "Teacher";
+      const cs = classSubjects.find((item) => item.id === stClassSubjectId);
+      feedback.success(
+        `Assigned ${teacherName} to ${
+          cs ? `${cs.schoolClass.name} · ${cs.subject.name}` : "subject"
+        }.`,
+      );
+      setStTeacherId("");
+      setStClassSubjectId("");
+      await refreshData(account?.branchId);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to assign Subject Teacher");
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to assign Subject Teacher",
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const selectedCtaClass = classes.find((c) => c.id === ctaClassId);
+  const handleEndClassAssignment = async (assignmentId: string, label: string) => {
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/teachers/class-assignments/${assignmentId}/end`, {
+        method: "POST",
+        body: JSON.stringify({
+          effectiveTo: new Date().toISOString().slice(0, 10),
+        }),
+      });
+      feedback.success(`Ended Class Teacher assignment (${label}).`);
+      await refreshData(account?.branchId);
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to end assignment");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEndSubjectAssignment = async (assignmentId: string, label: string) => {
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/teachers/teaching-assignments/${assignmentId}/end`, {
+        method: "POST",
+        body: JSON.stringify({
+          effectiveTo: new Date().toISOString().slice(0, 10),
+        }),
+      });
+      feedback.success(`Ended subject assignment (${label}).`);
+      await refreshData(account?.branchId);
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to end assignment");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleTeacherStatus = async (accountId: string, name: string, current: string) => {
+    const nextStatus = current === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${accountId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      feedback.success(`${name} is now ${nextStatus}.`);
+      await refreshData(account?.branchId);
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update status");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetTeacherPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget || resetPassword.length < 8) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/accounts/${resetTarget.accountId}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ newPassword: resetPassword }),
+      });
+      feedback.success(`Password updated for @${resetTarget.username}.`);
+      setResetTarget(null);
+      setResetPassword("");
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to reset password");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const classAssignmentHolders = new Map<
+    string,
+    { assignmentId: string; teacherId: string; teacherName: string }
+  >();
+  for (const t of teachers) {
+    for (const a of t.classTeacherAssignments) {
+      classAssignmentHolders.set(`${a.academicSession.id}:${a.schoolClass.id}`, {
+        assignmentId: a.id,
+        teacherId: t.id,
+        teacherName: t.account.fullName,
+      });
+    }
+  }
+
+  const subjectAssignmentHolders = new Map<
+    string,
+    { assignmentId: string; teacherId: string; teacherName: string }
+  >();
+  for (const t of teachers) {
+    for (const a of t.teachingAssignments) {
+      subjectAssignmentHolders.set(a.classSubject.id, {
+        assignmentId: a.id,
+        teacherId: t.id,
+        teacherName: t.account.fullName,
+      });
+    }
+  }
+
+  const selectedClassHolder =
+    ctaSessionId && ctaClassId
+      ? classAssignmentHolders.get(`${ctaSessionId}:${ctaClassId}`) ?? null
+      : null;
+  const selectedSubjectHolder = stClassSubjectId
+    ? subjectAssignmentHolders.get(stClassSubjectId) ?? null
+    : null;
+
   const activeTeachers = teachers.filter((t) => t.account.status === "ACTIVE").length;
   const classTeacherHolders = teachers.filter((t) => t.classTeacherAssignments.length > 0).length;
   const subjectTeacherHolders = teachers.filter((t) => t.teachingAssignments.length > 0).length;
+
+  const canAssignTeachers = Boolean(
+    account?.permissions.includes("teachers.assign") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canCreateTeacher = Boolean(
+    account?.permissions.includes("teachers.create") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canSuspendAccount = Boolean(account?.permissions.includes("accounts.suspend"));
+  const canEditAccount = Boolean(account?.permissions.includes("accounts.update"));
 
   const filteredTeachers = teachers.filter((t) => {
     const matchesSearch =
@@ -219,12 +385,22 @@ export default function BranchTeachersPage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Teachers"]}
         title="Teachers"
-        subtitle="Non-mutually-exclusive Class Teacher and Subject Teacher responsibilities within this branch."
+        subtitle="Onboard active teaching accounts and manage Class Teacher & Subject Teacher assignments."
         actions={
-          <PrimaryButton type="button" onClick={() => setAddModalOpen(true)}>
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Teacher</span>
-          </PrimaryButton>
+          canCreateTeacher ? (
+            <PrimaryButton
+              type="button"
+              onClick={() => {
+                setFullName("");
+                setTeacherEmail("");
+                setTempPass("");
+                setAddModalOpen(true);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Teacher</span>
+            </PrimaryButton>
+          ) : undefined
         }
       />
 
@@ -262,115 +438,221 @@ export default function BranchTeachersPage() {
         <InlineLoadingState label="Loading teachers..." />
       ) : (
         <div className="space-y-6">
-          {/* Quick Assignment Forms Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <SectionCard
-              title="Assign Class Teacher Responsibility"
-              description="Grants class oversight & review authority for a session and class."
-            >
-              <form onSubmit={handleAssignClassTeacher} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <select
-                    required
-                    value={ctaTeacherId}
-                    onChange={(e) => setCtaTeacherId(e.target.value)}
-                    className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    {teachers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.account.fullName}
+          {/* Assignment Forms Row */}
+          {canAssignTeachers && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <SectionCard
+                title="Assign Class Teacher Responsibility"
+                description="Assign one primary Class Teacher per class and academic session for oversight and review."
+              >
+                <form onSubmit={handleAssignClassTeacher} className="space-y-3.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Teacher</label>
+                      <select
+                        required
+                        value={ctaTeacherId}
+                        onChange={(e) => setCtaTeacherId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="">Select teacher...</option>
+                        {teachers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.account.fullName} (@{t.account.username})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Academic Session</label>
+                      <select
+                        required
+                        value={ctaSessionId}
+                        onChange={(e) => setCtaSessionId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="">Select session...</option>
+                        {sessions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.status})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold block">Class</label>
+                    <select
+                      required
+                      disabled={!ctaSessionId}
+                      value={ctaClassId}
+                      onChange={(e) => setCtaClassId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-50"
+                    >
+                      <option value="">
+                        {ctaSessionId ? "Select class..." : "Select academic session first"}
                       </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={ctaSessionId}
-                    onChange={(e) => setCtaSessionId(e.target.value)}
-                    className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    {sessions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <select
-                    required
-                    value={ctaClassId}
-                    onChange={(e) => {
-                      setCtaClassId(e.target.value);
-                      setCtaArmId("");
-                    }}
-                    className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    {classes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={ctaArmId}
-                    onChange={(e) => setCtaArmId(e.target.value)}
-                    className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">All Arms / Single Class</option>
-                    {selectedCtaClass?.arms.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <SecondaryButton
-                  type="submit"
-                  disabled={!ctaTeacherId || !ctaSessionId || !ctaClassId}
-                >
-                  Assign Class Teacher
-                </SecondaryButton>
-              </form>
-            </SectionCard>
+                      {classes.map((c) => {
+                        const holder = ctaSessionId
+                          ? classAssignmentHolders.get(`${ctaSessionId}:${c.id}`)
+                          : undefined;
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} — {holder ? `Assigned to ${holder.teacherName}` : "Unassigned"}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
 
-            <SectionCard
-              title="Assign Subject Teaching Responsibility"
-              description="Authorizes subject score entry and submission in SUBJECT_TEACHER mode."
-            >
-              <form onSubmit={handleAssignSubjectTeacher} className="space-y-3">
-                <select
-                  required
-                  value={stTeacherId}
-                  onChange={(e) => setStTeacherId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.account.fullName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  required
-                  value={stClassSubjectId}
-                  onChange={(e) => setStClassSubjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  {classSubjects.map((cs) => (
-                    <option key={cs.id} value={cs.id}>
-                      {cs.schoolClass.name} · {cs.subject.code} ({cs.subject.name})
-                    </option>
-                  ))}
-                </select>
-                <SecondaryButton type="submit" disabled={!stTeacherId || !stClassSubjectId}>
-                  Assign Subject Teacher
-                </SecondaryButton>
-              </form>
-            </SectionCard>
-          </div>
+                  {ctaSessionId && ctaClassId && (
+                    <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex flex-wrap items-center justify-between gap-2">
+                      {selectedClassHolder ? (
+                        <>
+                          <span className="text-[var(--text-muted)]">
+                            Currently assigned to{" "}
+                            <strong className="text-[var(--text-primary)]">
+                              {selectedClassHolder.teacherName}
+                            </strong>
+                            . End that assignment first to reassign.
+                          </span>
+                          <SecondaryButton
+                            type="button"
+                            disabled={submitting}
+                            onClick={() =>
+                              void handleEndClassAssignment(
+                                selectedClassHolder.assignmentId,
+                                selectedClassHolder.teacherName,
+                              )
+                            }
+                            className="py-1 px-2.5 text-[11px]"
+                          >
+                            End Current Assignment
+                          </SecondaryButton>
+                        </>
+                      ) : (
+                        <span className="text-[var(--status-success)] font-medium">
+                          Class is currently unassigned for this session — ready to assign.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      submitting ||
+                      !ctaTeacherId ||
+                      !ctaSessionId ||
+                      !ctaClassId ||
+                      Boolean(selectedClassHolder)
+                    }
+                  >
+                    {submitting ? "Assigning..." : "Assign Class Teacher"}
+                  </PrimaryButton>
+                </form>
+              </SectionCard>
+
+              <SectionCard
+                title="Assign Subject Teaching Responsibility"
+                description="Assign a teacher to a class subject offering for score entry and submission."
+                actions={
+                  resultEntryMode ? (
+                    <StatusBadge tone={resultEntryMode === "SUBJECT_TEACHER" ? "info" : "neutral"}>
+                      {resultEntryMode === "SUBJECT_TEACHER"
+                        ? "Active in SUBJECT_TEACHER mode"
+                        : "Branch in CLASS_TEACHER mode"}
+                    </StatusBadge>
+                  ) : undefined
+                }
+              >
+                <form onSubmit={handleAssignSubjectTeacher} className="space-y-3.5 text-xs">
+                  <div className="space-y-1">
+                    <label className="font-semibold block">Teacher</label>
+                    <select
+                      required
+                      value={stTeacherId}
+                      onChange={(e) => setStTeacherId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    >
+                      <option value="">Select teacher...</option>
+                      {teachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.account.fullName} (@{t.account.username})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold block">Class &amp; Subject</label>
+                    <select
+                      required
+                      value={stClassSubjectId}
+                      onChange={(e) => setStClassSubjectId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    >
+                      <option value="">Select class &amp; subject...</option>
+                      {classSubjects.map((cs) => {
+                        const holder = subjectAssignmentHolders.get(cs.id);
+                        return (
+                          <option key={cs.id} value={cs.id}>
+                            {cs.schoolClass.name} · {cs.subject.name} ({cs.academicSession.name}) —{" "}
+                            {holder ? `Assigned to ${holder.teacherName}` : "Unassigned"}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  {stClassSubjectId && (
+                    <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex flex-wrap items-center justify-between gap-2">
+                      {selectedSubjectHolder ? (
+                        <>
+                          <span className="text-[var(--text-muted)]">
+                            Currently assigned to{" "}
+                            <strong className="text-[var(--text-primary)]">
+                              {selectedSubjectHolder.teacherName}
+                            </strong>
+                            . End that assignment first to reassign.
+                          </span>
+                          <SecondaryButton
+                            type="button"
+                            disabled={submitting}
+                            onClick={() =>
+                              void handleEndSubjectAssignment(
+                                selectedSubjectHolder.assignmentId,
+                                selectedSubjectHolder.teacherName,
+                              )
+                            }
+                            className="py-1 px-2.5 text-[11px]"
+                          >
+                            End Current Assignment
+                          </SecondaryButton>
+                        </>
+                      ) : (
+                        <span className="text-[var(--status-success)] font-medium">
+                          Subject is currently unassigned — ready to assign.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      submitting || !stTeacherId || !stClassSubjectId || Boolean(selectedSubjectHolder)
+                    }
+                  >
+                    {submitting ? "Assigning..." : "Assign Subject Teacher"}
+                  </PrimaryButton>
+                </form>
+              </SectionCard>
+            </div>
+          )}
 
           <SectionCard
             title={`Teacher Directory (${filteredTeachers.length})`}
+            description="View and remove individual class or subject assignments or manage teacher accounts."
             noPadding
             actions={
               <div className="flex flex-wrap items-center gap-2">
@@ -404,9 +686,11 @@ export default function BranchTeachersPage() {
                   title="No matching teachers"
                   description="Add a teacher account or adjust your search filter."
                   action={
-                    <PrimaryButton type="button" onClick={() => setAddModalOpen(true)}>
-                      Add Teacher
-                    </PrimaryButton>
+                    canCreateTeacher ? (
+                      <PrimaryButton type="button" onClick={() => setAddModalOpen(true)}>
+                        Add Teacher
+                      </PrimaryButton>
+                    ) : undefined
                   }
                 />
               </div>
@@ -419,6 +703,7 @@ export default function BranchTeachersPage() {
                       <th className="px-5 py-3">Class Assignments</th>
                       <th className="px-5 py-3">Subject Allocations</th>
                       <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -428,16 +713,34 @@ export default function BranchTeachersPage() {
                           <p className="font-semibold">{t.account.fullName}</p>
                           <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
                             @{t.account.username}
+                            {t.account.email ? ` · ${t.account.email}` : ""}
                           </p>
                         </td>
                         <td className="px-5 py-3.5">
                           {t.classTeacherAssignments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
+                            <div className="flex flex-wrap gap-1.5">
                               {t.classTeacherAssignments.map((a) => (
-                                <StatusBadge key={a.id} tone="info">
-                                  {a.schoolClass.name}
-                                  {a.classArm ? ` (${a.classArm.name})` : ""}
-                                </StatusBadge>
+                                <span
+                                  key={a.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--status-info-bg)] text-[var(--status-info)] text-[11px] font-semibold"
+                                >
+                                  <span>
+                                    {a.schoolClass.name} ({a.academicSession.name})
+                                  </span>
+                                  {canAssignTeachers && (
+                                    <button
+                                      type="button"
+                                      aria-label={`End class assignment ${a.schoolClass.name}`}
+                                      disabled={submitting}
+                                      onClick={() =>
+                                        void handleEndClassAssignment(a.id, a.schoolClass.name)
+                                      }
+                                      className="hover:opacity-75 disabled:opacity-40"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </span>
                               ))}
                             </div>
                           ) : (
@@ -446,11 +749,32 @@ export default function BranchTeachersPage() {
                         </td>
                         <td className="px-5 py-3.5">
                           {t.teachingAssignments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
+                            <div className="flex flex-wrap gap-1.5">
                               {t.teachingAssignments.map((a) => (
-                                <StatusBadge key={a.id}>
-                                  {a.classSubject.schoolClass.name} {a.classSubject.subject.code}
-                                </StatusBadge>
+                                <span
+                                  key={a.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium"
+                                >
+                                  <span>
+                                    {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                                  </span>
+                                  {canAssignTeachers && (
+                                    <button
+                                      type="button"
+                                      aria-label={`End subject assignment ${a.classSubject.subject.name}`}
+                                      disabled={submitting}
+                                      onClick={() =>
+                                        void handleEndSubjectAssignment(
+                                          a.id,
+                                          `${a.classSubject.schoolClass.name} ${a.classSubject.subject.name}`,
+                                        )
+                                      }
+                                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </span>
                               ))}
                             </div>
                           ) : (
@@ -461,6 +785,44 @@ export default function BranchTeachersPage() {
                           <StatusBadge status={t.account.status} dot>
                             {t.account.status}
                           </StatusBadge>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {canEditAccount && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => {
+                                  setResetTarget({
+                                    accountId: t.account.id,
+                                    fullName: t.account.fullName,
+                                    username: t.account.username,
+                                  });
+                                  setResetPassword("");
+                                }}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>Reset Pwd</span>
+                              </SecondaryButton>
+                            )}
+                            {canSuspendAccount && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submitting}
+                                onClick={() =>
+                                  void handleToggleTeacherStatus(
+                                    t.account.id,
+                                    t.account.fullName,
+                                    t.account.status,
+                                  )
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                {t.account.status === "SUSPENDED" ? "Activate" : "Suspend"}
+                              </SecondaryButton>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -486,7 +848,7 @@ export default function BranchTeachersPage() {
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         title="Onboard Teacher Account"
-        subtitle="Provisions an active teacher user account and TeacherProfile."
+        subtitle="Creates an active teacher account ready for class and subject assignments."
       >
         <form onSubmit={handleCreateTeacher} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
@@ -496,7 +858,18 @@ export default function BranchTeachersPage() {
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Mrs. Grace Okafor"
+              placeholder="e.g. Mrs. Grace Okafor"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Email (Optional)</label>
+            <input
+              type="email"
+              autoComplete="off"
+              value={teacherEmail}
+              onChange={(e) => setTeacherEmail(e.target.value)}
+              placeholder="teacher@school.edu.ng"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -509,27 +882,9 @@ export default function BranchTeachersPage() {
               autoComplete="new-password"
               value={tempPass}
               onChange={(e) => setTempPass(e.target.value)}
-              placeholder="Password"
+              placeholder="Min 8 characters"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
-          </div>
-          <div className="flex flex-wrap gap-4 text-xs font-medium pt-1">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={isClassTeacher}
-                onChange={(e) => setIsClassTeacher(e.target.checked)}
-              />
-              Class Teacher Role
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={isSubjectTeacher}
-                onChange={(e) => setIsSubjectTeacher(e.target.checked)}
-              />
-              Subject Teacher Role
-            </label>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setAddModalOpen(false)}>
@@ -537,11 +892,43 @@ export default function BranchTeachersPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={
-                !fullName.trim() || tempPass.length < 8 || (!isClassTeacher && !isSubjectTeacher)
-              }
+              disabled={submitting || !fullName.trim() || tempPass.length < 8}
             >
-              Create Teacher
+              {submitting ? "Creating..." : "Create Teacher"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        title="Reset Teacher Password"
+        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+      >
+        <form onSubmit={handleResetTeacherPassword} autoComplete="off" className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">New Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setResetTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={submitting || resetPassword.length < 8}
+            >
+              {submitting ? "Updating..." : "Update Password"}
             </PrimaryButton>
           </div>
         </form>

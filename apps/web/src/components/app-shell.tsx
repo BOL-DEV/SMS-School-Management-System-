@@ -454,17 +454,6 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         (hasPerm("results.view", "results.approve", "results.publish") || canTeach),
     },
     {
-      id: "annual",
-      href: "/branch/annual",
-      label: "Cumulative & Annual",
-      icon: Award,
-      group: "Academics",
-      show:
-        account?.scopeType === "BRANCH" &&
-        !isStudentPortalOnly &&
-        (hasPerm("results.view", "results.annual.finalize") || canTeach),
-    },
-    {
       id: "promotions",
       href: "/teacher/promotions",
       label: "Promotions",

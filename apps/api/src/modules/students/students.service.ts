@@ -66,6 +66,15 @@ export async function listStudents(
         : {}),
     },
     include: {
+      portalAccount: {
+        select: {
+          id: true,
+          accountId: true,
+          activatedAt: true,
+          deactivatedAt: true,
+          account: { select: { id: true, username: true, status: true } },
+        },
+      },
       enrollments: {
         include: {
           academicSession: { select: { id: true, name: true, status: true } },
@@ -95,6 +104,15 @@ export async function getStudentDetail(
   const student = await prisma.student.findFirst({
     where: { id: studentId, branchId },
     include: {
+      portalAccount: {
+        select: {
+          id: true,
+          accountId: true,
+          activatedAt: true,
+          deactivatedAt: true,
+          account: { select: { id: true, username: true, status: true } },
+        },
+      },
       enrollments: {
         include: {
           academicSession: { select: { id: true, name: true, status: true } },

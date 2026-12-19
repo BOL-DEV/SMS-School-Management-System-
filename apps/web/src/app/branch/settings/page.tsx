@@ -314,10 +314,7 @@ export default function BranchSettingsPage() {
     settings &&
       initialSettings &&
       (settings.resultEntryMode !== initialSettings.resultEntryMode ||
-        settings.approvalMode !== initialSettings.approvalMode ||
-        settings.cumulativeVisibilityMode !== initialSettings.cumulativeVisibilityMode ||
-        settings.annualResultMode !== initialSettings.annualResultMode ||
-        settings.allowSingleTermCumulative !== initialSettings.allowSingleTermCumulative),
+        settings.approvalMode !== initialSettings.approvalMode),
   );
 
   const isEditAdminDirty = (() => {
@@ -353,13 +350,13 @@ export default function BranchSettingsPage() {
           title={
             <div className="flex items-center gap-2">
               <Settings2 className="w-4 h-4 text-[var(--text-muted)]" />
-              <h2 className="text-sm font-semibold">Result &amp; Cumulative Policy</h2>
+              <h2 className="text-sm font-semibold">Result Entry &amp; Approval Policy</h2>
             </div>
           }
-          description="Branch-wide result entry model, approval flow, cumulative visibility, and annual calculation behavior."
+          description="Choose whether scores are entered by Class Teachers or Subject Teachers, and whether submissions publish immediately or require Branch approval."
         >
           <form onSubmit={handleSaveSettings} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Result Entry Mode</label>
                 <select
@@ -394,63 +391,16 @@ export default function BranchSettingsPage() {
                   <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
                 </select>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Cumulative Visibility</label>
-                <select
-                  disabled={!canEditPolicy}
-                  value={settings.cumulativeVisibilityMode}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      cumulativeVisibilityMode:
-                        e.target.value as BranchSettingsDto["cumulativeVisibilityMode"],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
-                >
-                  <option value="AFTER_EACH_TERM_PUBLICATION">AFTER_EACH_TERM_PUBLICATION</option>
-                  <option value="MANUAL_RELEASE">MANUAL_RELEASE</option>
-                  <option value="ANNUAL_ONLY">ANNUAL_ONLY</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Annual Result Mode</label>
-                <select
-                  disabled={!canEditPolicy}
-                  value={settings.annualResultMode}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      annualResultMode: e.target.value as BranchSettingsDto["annualResultMode"],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
-                >
-                  <option value="REQUIRED">REQUIRED</option>
-                  <option value="OPTIONAL">OPTIONAL</option>
-                </select>
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <label className="flex items-center gap-2 text-xs font-medium">
-                <input
-                  type="checkbox"
-                  disabled={!canEditPolicy}
-                  checked={settings.allowSingleTermCumulative}
-                  onChange={(e) =>
-                    setSettings({ ...settings, allowSingleTermCumulative: e.target.checked })
-                  }
-                />
-                Allow provisional cumulative preview after first term publication
-              </label>
-              {canEditPolicy && (
+            {canEditPolicy && (
+              <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
                 <PrimaryButton type="submit" disabled={!isPolicyDirty || savingPolicy}>
                   <Save className="w-3.5 h-3.5" />
                   <span>{savingPolicy ? "Saving..." : "Save Policy Changes"}</span>
                 </PrimaryButton>
-              )}
-            </div>
+              </div>
+            )}
           </form>
         </SectionCard>
       )}

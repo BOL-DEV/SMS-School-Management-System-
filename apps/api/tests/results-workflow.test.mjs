@@ -225,12 +225,6 @@ test(
       );
       assert.equal(overMax.status, 422);
 
-      // Trying to submit while rows are MISSING fails cleanly (422)
-      assert.equal(
-        (await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {})).status,
-        422,
-      );
-
       // Subject Teacher saves scores (student 0 = 25 + 45 = 70.00 -> A, student 1 = genuine 0 + 0 = 0.00 -> F)
       const saved = await stClient.request("PUT", `/api/v1/results/sheets/${mathSheetId}/scores`, {
         entries: [
@@ -247,28 +241,10 @@ test(
       assert.equal(r1.subjectTermStatus, "SCORED");
       assert.equal(r1.gradeLabel, "F");
 
-      // Submit -> Class Teacher review -> Branch approval + publish (v1)
+      // Submit -> goes straight to UNDER_BRANCH_REVIEW (no Class Teacher approval gate) -> Branch approval + publish (v1)
       const submitted = await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {});
       assert.equal(submitted.status, 200);
-      assert.equal(submitted.data.sheet.status, "UNDER_CLASS_TEACHER_REVIEW");
-
-      // Self-review blocked (Math Teacher cannot review own submission)
-      assert.equal(
-        (
-          await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`, {
-            decision: "APPROVED",
-          })
-        ).status,
-        403,
-      );
-
-      const ctReview = await ctClient.request(
-        "POST",
-        `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`,
-        { decision: "APPROVED", reviewNote: "Verified" },
-      );
-      assert.equal(ctReview.status, 200);
-      assert.equal(ctReview.data.sheet.status, "UNDER_BRANCH_REVIEW");
+      assert.equal(submitted.data.sheet.status, "UNDER_BRANCH_REVIEW");
 
       const branchPub = await head.request(
         "POST",
@@ -294,9 +270,6 @@ test(
         reason: "Script remarked",
       });
       await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {});
-      await ctClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/class-teacher-review`, {
-        decision: "APPROVED",
-      });
       const branchPub2 = await head.request(
         "POST",
         `/api/v1/results/sheets/${mathSheetId}/branch-decision`,
@@ -309,7 +282,7 @@ test(
       const detail = await head.request("GET", `/api/v1/results/sheets/${mathSheetId}`);
       assert.equal(detail.data.sheet.versions.length, 2);
 
-      // Self-review conflict routing test: switch Branch approval to DIRECT_PUBLISH, then Class Teacher submits English!
+      // Switch Branch approval to DIRECT_PUBLISH, then Class Teacher submits English -> publishes immediately!
       await head.request("PUT", `/api/v1/branches/${ws.branchAId}/settings`, {
         approvalMode: "DIRECT_PUBLISH",
       });
@@ -330,17 +303,103 @@ test(
       });
       const engSubmit = await ctClient.request("POST", `/api/v1/results/sheets/${engSheetId}/submit`, {});
       assert.equal(engSubmit.status, 200);
-      assert.equal(engSubmit.data.selfReviewRouted, true);
-      assert.equal(engSubmit.data.sheet.status, "UNDER_BRANCH_REVIEW");
+      assert.equal(engSubmit.data.sheet.status, "PUBLISHED");
 
-      // Branch Head resolves BRANCH_APPROVAL despite DIRECT_PUBLISH without deadlock!
-      const engApprove = await head.request(
+      // Dynamic custom grading scale (2 bands A/B) + term-wide apply-branch-standard (CA1 + CA2 + EXAM)
+      const abScaleRes = await head.request("POST", "/api/v1/assessments/grading-scales", {
+        name: "Simple AB Standard",
+        activateImmediately: true,
+        exclusive: true,
+        bands: [
+          { minPercentage: 50, maxPercentage: 100, gradeLabel: "A", remark: "Pass", displayOrder: 1 },
+          { minPercentage: 0, maxPercentage: 49.99, gradeLabel: "B", remark: "Below", displayOrder: 2 },
+        ],
+      });
+      assert.equal(abScaleRes.status, 201);
+      assert.equal(abScaleRes.data.gradingScale.status, "ACTIVE");
+      const oldScale = await prisma.gradingScale.findUniqueOrThrow({
+        where: { id: scaleId },
+        select: { status: true },
+      });
+      assert.equal(oldScale.status, "ARCHIVED");
+
+      const term2Res = await head.request(
         "POST",
-        `/api/v1/results/sheets/${engSheetId}/branch-decision`,
-        { decision: "APPROVED", publishImmediately: true },
+        `/api/v1/academics/sessions/${session.id}/terms`,
+        {
+          name: "Second Term",
+          startDate: "2027-01-10",
+          endDate: "2027-04-10",
+        },
       );
-      assert.equal(engApprove.status, 200);
-      assert.equal(engApprove.data.sheet.status, "PUBLISHED");
+      assert.equal(term2Res.status, 201);
+
+      const badTotal = await head.request(
+        "POST",
+        "/api/v1/assessments/structures/apply-branch-standard",
+        {
+          academicTermId: term2Res.data.term.id,
+          gradingScaleId: abScaleRes.data.gradingScale.id,
+          components: [
+            { name: "First CA", code: "CA1", maxScore: 20, displayOrder: 1 },
+            { name: "Exam", code: "EXAM", maxScore: 70, displayOrder: 2 },
+          ],
+        },
+      );
+      assert.equal(badTotal.status, 400);
+
+      const appliedTerm2 = await head.request(
+        "POST",
+        "/api/v1/assessments/structures/apply-branch-standard",
+        {
+          academicTermId: term2Res.data.term.id,
+          gradingScaleId: abScaleRes.data.gradingScale.id,
+          components: [
+            { name: "First CA", code: "CA1", maxScore: 15, displayOrder: 1 },
+            { name: "Second CA", code: "CA2", maxScore: 15, displayOrder: 2 },
+            { name: "Exam", code: "EXAM", maxScore: 70, displayOrder: 3 },
+          ],
+        },
+      );
+      assert.equal(appliedTerm2.status, 200);
+      assert.equal(appliedTerm2.data.createdCount, 2);
+      assert.equal(appliedTerm2.data.updatedCount, 0);
+      assert.equal(appliedTerm2.data.skippedLockedCount, 0);
+
+      // Applying branch standard automatically initializes term ResultSheets with enrolled students
+      const term2Sheets = await prisma.resultSheet.findMany({
+        where: { branchId: ws.branchAId, academicTermId: term2Res.data.term.id },
+        include: { _count: { select: { studentSubjectResults: true } } },
+      });
+      assert.equal(term2Sheets.length, 2);
+      assert.equal(term2Sheets[0]._count.studentSubjectResults, 2);
+
+      // Teacher can open assigned subject sheet on-demand via /api/v1/results/sheets/open
+      const openSt = await stClient.request("POST", "/api/v1/results/sheets/open", {
+        classSubjectId: csMath.id,
+        academicTermId: term2Res.data.term.id,
+      });
+      assert.equal(openSt.status, 200);
+      assert.equal(openSt.data.sheet.status, "DRAFT");
+      assert.equal(openSt.data.sheet.studentSubjectResults.length, 2);
+
+      // Re-applying on term1 preserves locked / in-use result sheets safely
+      const appliedTerm1 = await head.request(
+        "POST",
+        "/api/v1/assessments/structures/apply-branch-standard",
+        {
+          academicTermId: term1.id,
+          gradingScaleId: abScaleRes.data.gradingScale.id,
+          components: [
+            { name: "CA", code: "CA", maxScore: 40, displayOrder: 1 },
+            { name: "Exam", code: "EXAM", maxScore: 60, displayOrder: 2 },
+          ],
+        },
+      );
+      assert.equal(appliedTerm1.status, 200);
+      assert.equal(appliedTerm1.data.skippedLockedCount, 2);
+      assert.equal(appliedTerm1.data.createdCount, 0);
+      assert.equal(appliedTerm1.data.updatedCount, 0);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

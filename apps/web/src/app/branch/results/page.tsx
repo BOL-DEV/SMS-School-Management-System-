@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
@@ -8,9 +8,9 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
-  Plus,
   RefreshCw,
   RotateCcw,
+  Search,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -23,6 +23,8 @@ import {
   SectionCard,
   SecondaryButton,
   StatusBadge,
+  TablePagination,
+  usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
@@ -34,8 +36,7 @@ interface SheetSummary {
   approvalModeSnapshot: string;
   currentVersion: number;
   classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm: { name: string };
-  classArm: { name: string } | null;
+  academicTerm: { id: string; name: string };
 }
 
 interface SheetDetail {
@@ -45,7 +46,7 @@ interface SheetDetail {
   resultEntryModeSnapshot?: string;
   approvalModeSnapshot?: string;
   classSubject?: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm?: { name: string };
+  academicTerm?: { id: string; name: string };
   assessmentStructure: {
     components: Array<{ id: string; code: string; name: string; maxScore: string }>;
   };
@@ -66,11 +67,27 @@ interface SheetDetail {
   }>;
 }
 
-interface AssessmentStructureOption {
-  id: string;
-  status: string;
-  classSubject: { id: string; schoolClass: { id: string; name: string }; subject: { name: string; code: string } };
-  academicTerm: { id: string; name: string };
+const EDITABLE_STATUSES = new Set(["DRAFT", "RETURNED_FOR_CORRECTION", "REOPENED"]);
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case "DRAFT":
+      return "Draft";
+    case "UNDER_CLASS_TEACHER_REVIEW":
+      return "Awaiting CT Review";
+    case "UNDER_BRANCH_REVIEW":
+      return "Awaiting Approval";
+    case "RETURNED_FOR_CORRECTION":
+      return "Returned";
+    case "APPROVED":
+      return "Approved";
+    case "PUBLISHED":
+      return "Published";
+    case "REOPENED":
+      return "Reopened";
+    default:
+      return status;
+  }
 }
 
 export default function ResultsConsolePage() {
@@ -78,36 +95,27 @@ export default function ResultsConsolePage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [sheets, setSheets] = useState<SheetSummary[]>([]);
   const [selected, setSelected] = useState<SheetDetail | null>(null);
-  const [structures, setStructures] = useState<AssessmentStructureOption[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [initModalOpen, setInitModalOpen] = useState(false);
-  const [selectedStructureId, setSelectedStructureId] = useState("");
+  const [termFilter, setTermFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
   const [reopenReason, setReopenReason] = useState("");
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
+  const [returnNote, setReturnNote] = useState("");
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
   const loadSheets = useCallback(async () => {
-    const [res, stRes] = await Promise.all([
-      apiFetch<{ sheets: SheetSummary[] }>("/api/v1/results/sheets"),
-      apiFetch<{ structures: AssessmentStructureOption[] }>("/api/v1/assessments/structures").catch(
-        () => ({ structures: [] }),
-      ),
-    ]);
+    const res = await apiFetch<{ sheets: SheetSummary[] }>("/api/v1/results/sheets");
     setSheets(res.sheets);
-    const activeStructures = stRes.structures.filter((s) => s.status === "ACTIVE");
-    setStructures(activeStructures);
-    if (!selectedStructureId && activeStructures[0]) {
-      setSelectedStructureId(activeStructures[0].id);
-    }
     if (res.sheets[0] && !selected) {
       const detail = await apiFetch<{ sheet: SheetDetail }>(
         `/api/v1/results/sheets/${res.sheets[0].id}`,
       );
       setSelected(detail.sheet);
     }
-  }, [selected, selectedStructureId]);
+  }, [selected]);
 
   useEffect(() => {
     let active = true;
@@ -149,87 +157,73 @@ export default function ResultsConsolePage() {
     }
   };
 
-  const handleInitializeSheet = async (e: FormEvent) => {
-    e.preventDefault();
-    const struct = structures.find((s) => s.id === selectedStructureId);
-    if (!struct) return;
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiFetch<{ sheet: SheetDetail }>("/api/v1/results/sheets/initialize", {
-        method: "POST",
-        body: JSON.stringify({
-          academicTermId: struct.academicTerm.id,
-          classSubjectId: struct.classSubject.id,
-          assessmentStructureId: struct.id,
-        }),
-      });
-      setInitModalOpen(false);
-      setNotice("Result sheet initialized cleanly.");
-      setSelected(res.sheet);
-      await loadSheets();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to initialize sheet");
-    }
-  };
-
-  const draftCount = sheets.filter((s) => s.status === "DRAFT").length;
-  const reviewCount = sheets.filter(
-    (s) => s.status === "SUBMITTED" || s.status === "CLASS_TEACHER_REVIEWED",
+  const draftCount = sheets.filter(
+    (s) => s.status === "DRAFT" || s.status === "RETURNED_FOR_CORRECTION",
   ).length;
+  const ctReviewCount = sheets.filter((s) => s.status === "UNDER_CLASS_TEACHER_REVIEW").length;
+  const branchApprovalCount = sheets.filter((s) => s.status === "UNDER_BRANCH_REVIEW").length;
   const publishedCount = sheets.filter((s) => s.status === "PUBLISHED").length;
-  const reopenedCount = sheets.filter((s) => s.status === "REOPENED_FOR_CORRECTION").length;
+  const reopenedCount = sheets.filter((s) => s.status === "REOPENED").length;
 
-  const visibleSheets = sheets.filter(
-    (s) => statusFilter === "ALL" || s.status === statusFilter,
+  const uniqueTerms = Array.from(
+    new Map(sheets.map((s) => [s.academicTerm.id, s.academicTerm.name])).entries(),
   );
+
+  const visibleSheets = sheets.filter((s) => {
+    const matchesStatus = statusFilter === "ALL" || s.status === statusFilter;
+    const matchesTerm = termFilter === "ALL" || s.academicTerm.id === termFilter;
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      s.classSubject.schoolClass.name.toLowerCase().includes(q) ||
+      s.classSubject.subject.name.toLowerCase().includes(q) ||
+      s.classSubject.subject.code.toLowerCase().includes(q);
+    return matchesStatus && matchesTerm && matchesSearch;
+  });
+
+  const sheetsPagination = usePagination(visibleSheets, 10);
 
   return (
     <AppShell activeNav="results" account={account}>
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Results Console"]}
         title="Results Monitoring & Publication"
-        subtitle="Inspect class-subject result sheets, monitor Class Teacher reviews, approve, publish, and audit reopenings."
-        actions={
-          structures.length > 0 ? (
-            <PrimaryButton type="button" onClick={() => setInitModalOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              <span>Initialize Result Sheet</span>
-            </PrimaryButton>
-          ) : undefined
-        }
+        subtitle="Monitor subject score submissions, verify scores, publish official results, and manage audited reopenings."
       />
 
-      {/* Stitch 5-Metric Row */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <KpiCard
           label="Total Sheets"
           value={sheets.length}
+          subtext="Across active terms"
           icon={<Calculator className="w-4 h-4" />}
         />
         <KpiCard
-          label="Draft / Entry"
+          label="Waiting for Entry"
           value={draftCount}
+          subtext="In draft or returned"
           icon={<Clock className="w-4 h-4" />}
-          tone="info"
+          tone="warning"
         />
         <KpiCard
-          label="Awaiting Review"
-          value={reviewCount}
+          label="Awaiting Approval"
+          value={branchApprovalCount}
+          subtext={`${ctReviewCount} in CT review`}
           icon={<FileCheck2 className="w-4 h-4" />}
-          tone={reviewCount > 0 ? "warning" : "default"}
+          tone="info"
         />
         <KpiCard
           label="Published"
           value={publishedCount}
+          subtext="Official & immutable"
           icon={<CheckCircle2 className="w-4 h-4" />}
           tone="success"
         />
         <KpiCard
           label="Reopened"
           value={reopenedCount}
+          subtext="Audited corrections"
           icon={<RotateCcw className="w-4 h-4" />}
-          tone={reopenedCount > 0 ? "warning" : "default"}
         />
       </section>
 
@@ -238,15 +232,8 @@ export default function ResultsConsolePage() {
       ) : sheets.length === 0 ? (
         <EmptyState
           icon={<Calculator className="w-5 h-5" />}
-          title="No result sheets initialized yet"
-          description="Activate an assessment structure, then initialize a term result sheet for score entry."
-          action={
-            structures.length > 0 ? (
-              <PrimaryButton type="button" onClick={() => setInitModalOpen(true)}>
-                Initialize First Result Sheet
-              </PrimaryButton>
-            ) : undefined
-          }
+          title="No result sheets open yet"
+          description="Apply your Branch Assessment Standard under Scales & Assessments to open term sheets automatically, or teachers can open their subject sheet directly from Teacher Workspace."
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -254,22 +241,51 @@ export default function ResultsConsolePage() {
             title={`Result Sheets (${visibleSheets.length})`}
             noPadding
             actions={
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium"
-              >
-                <option value="ALL">All</option>
-                <option value="DRAFT">Draft</option>
-                <option value="SUBMITTED">Submitted</option>
-                <option value="CLASS_TEACHER_REVIEWED">CT Reviewed</option>
-                <option value="PUBLISHED">Published</option>
-                <option value="REOPENED_FOR_CORRECTION">Reopened</option>
-              </select>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {uniqueTerms.length > 1 && (
+                  <select
+                    value={termFilter}
+                    onChange={(e) => setTermFilter(e.target.value)}
+                    className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium"
+                  >
+                    <option value="ALL">Term: All</option>
+                    {uniqueTerms.map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium"
+                >
+                  <option value="ALL">Status: All</option>
+                  <option value="UNDER_BRANCH_REVIEW">Awaiting Approval</option>
+                  <option value="UNDER_CLASS_TEACHER_REVIEW">In CT Review</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="RETURNED_FOR_CORRECTION">Returned</option>
+                  <option value="PUBLISHED">Published</option>
+                  <option value="REOPENED">Reopened</option>
+                </select>
+              </div>
             }
           >
-            <div className="divide-y divide-[var(--border-subtle)] max-h-[540px] overflow-y-auto">
-              {visibleSheets.map((s) => (
+            <div className="p-3 border-b border-[var(--border-subtle)]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter class or subject..."
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                />
+              </div>
+            </div>
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {sheetsPagination.paginatedItems.map((s) => (
                 <button
                   key={s.id}
                   type="button"
@@ -282,162 +298,199 @@ export default function ResultsConsolePage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold">
-                      {s.classSubject.schoolClass.name} · {s.classSubject.subject.code}
-                      {s.classArm ? ` (${s.classArm.name})` : ""}
+                      {s.classSubject.schoolClass.name} · {s.classSubject.subject.name}
                     </span>
-                    <StatusBadge status={s.status}>{s.status}</StatusBadge>
+                    <StatusBadge status={s.status}>{statusLabel(s.status)}</StatusBadge>
                   </div>
                   <p className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                    {s.academicTerm.name} · {s.resultEntryModeSnapshot} · v{s.currentVersion}
+                    {s.academicTerm.name} · {s.resultEntryModeSnapshot}
+                    {s.currentVersion > 0 ? ` · v${s.currentVersion}` : ""}
                   </p>
                 </button>
               ))}
             </div>
+            <TablePagination
+              page={sheetsPagination.page}
+              pageSize={sheetsPagination.pageSize}
+              totalItems={sheetsPagination.totalItems}
+              totalPages={sheetsPagination.totalPages}
+              startItem={sheetsPagination.startItem}
+              endItem={sheetsPagination.endItem}
+              onPageChange={sheetsPagination.setPage}
+              onPageSizeChange={sheetsPagination.setPageSize}
+            />
           </SectionCard>
 
           <SectionCard
             title={
               selected ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold">
-                    Sheet Inspector · v{selected.currentVersion}
+                    {selected.classSubject
+                      ? `${selected.classSubject.schoolClass.name} · ${selected.classSubject.subject.name}`
+                      : "Result Sheet"}
+                    {selected.currentVersion > 0 ? ` · v${selected.currentVersion}` : ""}
                   </span>
                   <StatusBadge status={selected.status} dot>
-                    {selected.status}
+                    {statusLabel(selected.status)}
                   </StatusBadge>
                 </div>
               ) : (
-                "Sheet Inspector"
+                "Result Sheet Inspector"
               )
             }
             description={
               selected
-                ? `${selected.studentSubjectResults.length} enrolled student row(s) · 2dp display with unrounded internal precision`
-                : "Select a result sheet to inspect scores and perform workflow transitions."
+                ? `${selected.academicTerm?.name ?? ""} · ${selected.studentSubjectResults.length} student row(s)`
+                : "Select a result sheet on the left to inspect scores and approve or publish."
             }
             className="lg:col-span-2"
             noPadding
             actions={
               selected ? (
                 <div className="flex flex-wrap gap-1.5">
-                  <SecondaryButton
-                    type="button"
-                    onClick={() =>
-                      void handleAction(
-                        `/api/v1/results/sheets/${selected.id}/sync-roster`,
-                        {},
-                        "Sync Roster",
-                      )
-                    }
-                    className="py-1.5 px-2.5 text-[11px]"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Sync Roster</span>
-                  </SecondaryButton>
-                  <SecondaryButton
-                    type="button"
-                    onClick={() =>
-                      void handleAction(`/api/v1/results/sheets/${selected.id}/submit`, {}, "Submit")
-                    }
-                    className="py-1.5 px-2.5 text-[11px]"
-                  >
-                    Submit
-                  </SecondaryButton>
-                  <SecondaryButton
-                    type="button"
-                    onClick={() =>
-                      void handleAction(
-                        `/api/v1/results/sheets/${selected.id}/class-teacher-review`,
-                        { decision: "APPROVED" },
-                        "Class Teacher Approve",
-                      )
-                    }
-                    className="py-1.5 px-2.5 text-[11px]"
-                  >
-                    CT Approve
-                  </SecondaryButton>
-                  <PrimaryButton
-                    type="button"
-                    onClick={() =>
-                      void handleAction(
-                        `/api/v1/results/sheets/${selected.id}/branch-decision`,
-                        { decision: "APPROVED", publishImmediately: true },
-                        "Approve & Publish",
-                      )
-                    }
-                    className="py-1.5 px-2.5 text-[11px]"
-                  >
-                    Approve &amp; Publish
-                  </PrimaryButton>
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setReopenModalOpen(true)}
-                    className="py-1.5 px-2.5 text-[11px]"
-                  >
-                    Reopen
-                  </SecondaryButton>
+                  {EDITABLE_STATUSES.has(selected.status) && (
+                    <SecondaryButton
+                      type="button"
+                      onClick={() =>
+                        void handleAction(
+                          `/api/v1/results/sheets/${selected.id}/sync-roster`,
+                          {},
+                          "Sync Roster",
+                        )
+                      }
+                      className="py-1.5 px-2.5 text-[11px]"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Sync Roster</span>
+                    </SecondaryButton>
+                  )}
+                  {selected.status === "UNDER_BRANCH_REVIEW" && (
+                    <>
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => {
+                          setReturnNote("");
+                          setReturnModalOpen(true);
+                        }}
+                        className="py-1.5 px-2.5 text-[11px]"
+                      >
+                        Return for Correction
+                      </SecondaryButton>
+                      <PrimaryButton
+                        type="button"
+                        onClick={() =>
+                          void handleAction(
+                            `/api/v1/results/sheets/${selected.id}/branch-decision`,
+                            { decision: "APPROVED", publishImmediately: true },
+                            "Approve & Publish",
+                          )
+                        }
+                        className="py-1.5 px-2.5 text-[11px]"
+                      >
+                        Approve &amp; Publish
+                      </PrimaryButton>
+                    </>
+                  )}
+                  {selected.status === "APPROVED" && (
+                    <PrimaryButton
+                      type="button"
+                      onClick={() =>
+                        void handleAction(
+                          `/api/v1/results/sheets/${selected.id}/publish`,
+                          {},
+                          "Publish Results",
+                        )
+                      }
+                      className="py-1.5 px-2.5 text-[11px]"
+                    >
+                      Publish Results
+                    </PrimaryButton>
+                  )}
+                  {selected.status === "PUBLISHED" && (
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => {
+                        setReopenReason("");
+                        setReopenModalOpen(true);
+                      }}
+                      className="py-1.5 px-2.5 text-[11px]"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reopen for Correction</span>
+                    </SecondaryButton>
+                  )}
                 </div>
               ) : undefined
             }
           >
             {selected ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-4 py-3">Student</th>
-                      {selected.assessmentStructure.components.map((c) => (
-                        <th key={c.id} className="px-4 py-3 text-right">
-                          {c.code} ({c.maxScore})
-                        </th>
-                      ))}
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Total</th>
-                      <th className="px-4 py-3 text-right">% (2dp)</th>
-                      <th className="px-4 py-3">Grade</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {selected.studentSubjectResults.map((r) => (
-                      <tr key={r.id} className="hover:bg-[var(--bg-surface-container)]/40">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold">
-                            {r.studentEnrollment.student.lastName},{" "}
-                            {r.studentEnrollment.student.firstName}
-                          </p>
-                          <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                            {r.studentEnrollment.student.admissionNumber}
-                          </p>
-                        </td>
-                        {selected.assessmentStructure.components.map((comp) => {
-                          const cell = r.assessmentScores.find(
-                            (sc) => sc.assessmentComponentId === comp.id,
-                          );
-                          return (
-                            <td
-                              key={comp.id}
-                              className="px-4 py-3 text-right font-mono-tabular text-xs"
-                            >
-                              {cell?.score ?? (cell?.entryStatus === "MISSING" ? "MISSING" : "—")}
-                            </td>
-                          );
-                        })}
-                        <td className="px-4 py-3">
-                          <StatusBadge status={r.subjectTermStatus}>{r.subjectTermStatus}</StatusBadge>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
-                          {r.totalScore ?? "—"}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono-tabular">
-                          {r.percentage !== null ? Number(r.percentage).toFixed(2) : "—"}
-                        </td>
-                        <td className="px-4 py-3 font-mono-tabular font-bold">
-                          {r.gradeLabel ?? "—"}
-                        </td>
+              <div>
+                {EDITABLE_STATUSES.has(selected.status) && (
+                  <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 text-xs text-[var(--text-muted)]">
+                    Awaiting teacher score entry and submission from the Teacher Workspace before publication or Branch approval.
+                  </div>
+                )}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-4 py-3">Student</th>
+                        {selected.assessmentStructure.components.map((c) => (
+                          <th key={c.id} className="px-4 py-3 text-right">
+                            {c.code} ({c.maxScore})
+                          </th>
+                        ))}
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Total</th>
+                        <th className="px-4 py-3 text-right">% (2dp)</th>
+                        <th className="px-4 py-3">Grade</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {selected.studentSubjectResults.map((r) => (
+                        <tr key={r.id} className="hover:bg-[var(--bg-surface-container)]/40">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold">
+                              {r.studentEnrollment.student.firstName}{" "}
+                              {r.studentEnrollment.student.lastName}
+                            </p>
+                            <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                              {r.studentEnrollment.student.admissionNumber}
+                            </p>
+                          </td>
+                          {selected.assessmentStructure.components.map((comp) => {
+                            const cell = r.assessmentScores.find(
+                              (sc) => sc.assessmentComponentId === comp.id,
+                            );
+                            return (
+                              <td
+                                key={comp.id}
+                                className="px-4 py-3 text-right font-mono-tabular text-xs"
+                              >
+                                {cell?.score ?? cell?.entryStatus ?? "—"}
+                              </td>
+                            );
+                          })}
+                          <td className="px-4 py-3">
+                            <StatusBadge status={r.subjectTermStatus}>
+                              {r.subjectTermStatus}
+                            </StatusBadge>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
+                            {r.totalScore ?? "—"}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono-tabular">
+                            {r.percentage !== null ? Number(r.percentage).toFixed(2) : "—"}
+                          </td>
+                          <td className="px-4 py-3 font-mono-tabular font-bold">
+                            {r.gradeLabel ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ) : (
               <div className="p-6 text-sm text-[var(--text-muted)]">
@@ -449,35 +502,45 @@ export default function ResultsConsolePage() {
       )}
 
       <ModalDialog
-        open={initModalOpen}
-        onClose={() => setInitModalOpen(false)}
-        title="Initialize Result Sheet"
-        subtitle="Creates a versioned term sheet bound to an active assessment structure."
+        open={returnModalOpen}
+        onClose={() => setReturnModalOpen(false)}
+        title="Return Result Sheet for Correction"
+        subtitle="Sends the sheet back to the responsible teacher with your review note."
       >
-        <form onSubmit={handleInitializeSheet} className="space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setReturnModalOpen(false);
+            if (selected) {
+              void handleAction(
+                `/api/v1/results/sheets/${selected.id}/branch-decision`,
+                {
+                  decision: "RETURNED_FOR_CORRECTION",
+                  publishImmediately: false,
+                  reviewNote: returnNote.trim() || "Returned from Branch Results Console",
+                },
+                "Return for Correction",
+              );
+              setReturnNote("");
+            }
+          }}
+          className="space-y-4"
+        >
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Active Assessment Structure</label>
-            <select
-              required
-              value={selectedStructureId}
-              onChange={(e) => setSelectedStructureId(e.target.value)}
+            <label className="text-xs font-semibold">Review Note (Optional)</label>
+            <input
+              type="text"
+              value={returnNote}
+              onChange={(e) => setReturnNote(e.target.value)}
+              placeholder="Explain what needs correction before publication"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            >
-              {structures.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.classSubject.schoolClass.name} · {st.classSubject.subject.code} (
-                  {st.academicTerm.name})
-                </option>
-              ))}
-            </select>
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setInitModalOpen(false)}>
+            <SecondaryButton type="button" onClick={() => setReturnModalOpen(false)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={!selectedStructureId}>
-              Initialize Sheet
-            </PrimaryButton>
+            <PrimaryButton type="submit">Return Sheet</PrimaryButton>
           </div>
         </form>
       </ModalDialog>
@@ -485,7 +548,7 @@ export default function ResultsConsolePage() {
       <ModalDialog
         open={reopenModalOpen}
         onClose={() => setReopenModalOpen(false)}
-        title="Reopen Result Sheet for Correction"
+        title="Reopen Published Result Sheet"
         subtitle="Preserves immutable snapshot history and increments version upon re-publication."
       >
         <form
@@ -511,7 +574,7 @@ export default function ResultsConsolePage() {
               minLength={5}
               value={reopenReason}
               onChange={(e) => setReopenReason(e.target.value)}
-              placeholder="Explain why this submitted or published sheet is reopening"
+              placeholder="Explain why this published sheet is being reopened"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>

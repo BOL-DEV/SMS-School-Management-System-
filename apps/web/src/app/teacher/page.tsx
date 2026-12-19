@@ -11,6 +11,7 @@ import {
   Clock,
   Edit3,
   Lock,
+  RefreshCw,
   Send,
   TrendingUp,
   UserCheck,
@@ -34,9 +35,9 @@ interface TeacherWorkspaceDto {
     id: string;
     classTeacherAssignments: Array<{
       id: string;
-      schoolClass: { name: string };
+      schoolClass: { id: string; name: string };
       classArm: { name: string } | null;
-      academicSession: { name: string };
+      academicSession: { id: string; name: string };
     }>;
     teachingAssignments: Array<{
       id: string;
@@ -62,6 +63,13 @@ interface ClassSubjectOption {
   id: string;
   schoolClass: { name: string };
   subject: { name: string; code: string };
+}
+
+interface SessionOption {
+  id: string;
+  name: string;
+  status: string;
+  terms: Array<{ id: string; name: string; status: string }>;
 }
 
 interface ResultSheetSummary {
@@ -114,13 +122,17 @@ export default function UnifiedTeacherPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
   const [classSubjects, setClassSubjects] = useState<ClassSubjectOption[]>([]);
+  const [sessions, setSessions] = useState<SessionOption[]>([]);
   const [sheets, setSheets] = useState<ResultSheetSummary[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<ResultSheetDetail | null>(null);
   const [cellDrafts, setCellDrafts] = useState<Record<string, CellDraft>>({});
   const [activeTab, setActiveTab] = useState<"overview" | "scores" | "requests">("overview");
+  const [releaseTermByClass, setReleaseTermByClass] = useState<Record<string, string>>({});
+  const [releasingClassId, setReleasingClassId] = useState<string | null>(null);
 
   const [reqClassSubjectId, setReqClassSubjectId] = useState("");
   const [reqMessage, setReqMessage] = useState("");
+  const [openingSubjectId, setOpeningSubjectId] = useState<string | null>(null);
   const [savingScores, setSavingScores] = useState(false);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
@@ -146,16 +158,40 @@ export default function UnifiedTeacherPage() {
     hydrateDraftsFromSheet(detail.sheet);
   }, []);
 
+  const openOrCreateSubjectSheet = async (classSubjectId: string) => {
+    setError(null);
+    setNotice(null);
+    setOpeningSubjectId(classSubjectId);
+    try {
+      const detail = await apiFetch<{ sheet: ResultSheetDetail }>("/api/v1/results/sheets/open", {
+        method: "POST",
+        body: JSON.stringify({ classSubjectId }),
+      });
+      setSelectedSheet(detail.sheet);
+      hydrateDraftsFromSheet(detail.sheet);
+      setActiveTab("scores");
+      await refreshWorkspace();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to open subject score sheet");
+    } finally {
+      setOpeningSubjectId(null);
+    }
+  };
+
   const refreshWorkspace = useCallback(async () => {
-    const [ws, csRes, sheetsRes] = await Promise.all([
+    const [ws, csRes, sessRes, sheetsRes] = await Promise.all([
       apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace"),
       apiFetch<{ classSubjects: ClassSubjectOption[] }>("/api/v1/academics/class-subjects"),
+      apiFetch<{ sessions: SessionOption[] }>("/api/v1/academics/sessions").catch(() => ({
+        sessions: [],
+      })),
       apiFetch<{ sheets: ResultSheetSummary[] }>("/api/v1/results/sheets").catch(() => ({
         sheets: [],
       })),
     ]);
     setWorkspace(ws);
     setClassSubjects(csRes.classSubjects);
+    setSessions(sessRes.sessions);
     setSheets(sheetsRes.sheets);
     if (!reqClassSubjectId && csRes.classSubjects[0]) {
       setReqClassSubjectId(csRes.classSubjects[0].id);
@@ -221,6 +257,32 @@ export default function UnifiedTeacherPage() {
     }
   };
 
+  const handleReleasePartialResults = async (
+    schoolClassId: string,
+    className: string,
+    academicTermId: string,
+  ) => {
+    if (!academicTermId) return;
+    setReleasingClassId(schoolClassId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ cards: Array<{ id: string }> }>("/api/v1/reports/class-release", {
+        method: "POST",
+        body: JSON.stringify({ schoolClassId, academicTermId }),
+      });
+      setNotice(
+        `Released available published results for ${className} to ${res.cards.length} student(s) on Student Portal.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to release results to students",
+      );
+    } finally {
+      setReleasingClassId(null);
+    }
+  };
+
   const updateCell = (
     ssrId: string,
     componentId: string,
@@ -230,10 +292,10 @@ export default function UnifiedTeacherPage() {
     setCellDrafts((prev) => {
       const current = prev[key] ?? { entryStatus: "MISSING" as CellEntryStatus, score: "" };
       const updated = { ...current, ...patch };
-      if (patch.entryStatus && patch.entryStatus !== "SCORED") {
+      if (patch.score !== undefined) {
+        updated.entryStatus = patch.score.trim() !== "" ? "SCORED" : "MISSING";
+      } else if (patch.entryStatus && patch.entryStatus !== "SCORED") {
         updated.score = "";
-      } else if (patch.score !== undefined && patch.score.trim() !== "") {
-        updated.entryStatus = "SCORED";
       }
       return { ...prev, [key]: updated };
     });
@@ -312,7 +374,9 @@ export default function UnifiedTeacherPage() {
   };
 
   const isSheetEditable =
-    selectedSheet?.status === "DRAFT" || selectedSheet?.status === "REOPENED_FOR_CORRECTION";
+    selectedSheet?.status === "DRAFT" ||
+    selectedSheet?.status === "RETURNED_FOR_CORRECTION" ||
+    selectedSheet?.status === "REOPENED";
 
   const classAssignmentsCount = workspace?.profile.classTeacherAssignments.length ?? 0;
   const subjectAssignmentsCount = workspace?.profile.teachingAssignments.length ?? 0;
@@ -419,33 +483,81 @@ export default function UnifiedTeacherPage() {
                   <p className="text-xs text-[var(--text-muted)]">No active Class Teacher assignments.</p>
                 ) : (
                   <div className="space-y-3">
-                    {workspace.profile.classTeacherAssignments.map((cta) => (
-                      <div
-                        key={cta.id}
-                        className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 p-4 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold">
-                            {cta.schoolClass.name}
-                            {cta.classArm ? ` — ${cta.classArm.name}` : " · Whole Class"}
-                          </h3>
-                          <StatusBadge status="ACTIVE" dot>
-                            Active
-                          </StatusBadge>
+                    {workspace.profile.classTeacherAssignments.map((cta) => {
+                      const sessionTerms =
+                        sessions.find((s) => s.id === cta.academicSession.id)?.terms ?? [];
+                      const selectedTermId = releaseTermByClass[cta.id] ?? "";
+                      return (
+                        <div
+                          key={cta.id}
+                          className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold">{cta.schoolClass.name}</h3>
+                            <StatusBadge status="ACTIVE" dot>
+                              Active
+                            </StatusBadge>
+                          </div>
+                          <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                            Session: {cta.academicSession.name}
+                          </p>
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <SecondaryButton type="button" onClick={() => setActiveTab("scores")}>
+                              View Class Sheets
+                            </SecondaryButton>
+                            <Link href="/teacher/promotions">
+                              <SecondaryButton type="button">Manage Promotions</SecondaryButton>
+                            </Link>
+                          </div>
+                          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              Complete term results release automatically when every subject publishes.
+                              Trigger early release below if some subjects are still pending:
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={selectedTermId}
+                                onChange={(e) =>
+                                  setReleaseTermByClass((prev) => ({
+                                    ...prev,
+                                    [cta.id]: e.target.value,
+                                  }))
+                                }
+                                className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                              >
+                                <option value="">Select term...</option>
+                                {sessionTerms.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <PrimaryButton
+                                type="button"
+                                disabled={
+                                  !selectedTermId || releasingClassId === cta.schoolClass.id
+                                }
+                                onClick={() =>
+                                  void handleReleasePartialResults(
+                                    cta.schoolClass.id,
+                                    cta.schoolClass.name,
+                                    selectedTermId,
+                                  )
+                                }
+                                className="py-1.5 px-3 text-xs"
+                              >
+                                <Send className="w-3 h-3" />
+                                <span>
+                                  {releasingClassId === cta.schoolClass.id
+                                    ? "Releasing..."
+                                    : "Release Partial Results"}
+                                </span>
+                              </PrimaryButton>
+                            </div>
+                          </div>
                         </div>
-                        <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                          Session: {cta.academicSession.name}
-                        </p>
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <SecondaryButton type="button" onClick={() => setActiveTab("scores")}>
-                            Review Class Sheets
-                          </SecondaryButton>
-                          <Link href="/teacher/promotions">
-                            <SecondaryButton type="button">Manage Promotions</SecondaryButton>
-                          </Link>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </SectionCard>
@@ -486,7 +598,6 @@ export default function UnifiedTeacherPage() {
                             </div>
                             <p className="text-xs text-[var(--text-muted)] mt-1">
                               {ta.classSubject.schoolClass.name}
-                              {ta.classArm ? ` · ${ta.classArm.name}` : " · Class-wide"}
                             </p>
                           </div>
                           {matchingSheet ? (
@@ -501,9 +612,16 @@ export default function UnifiedTeacherPage() {
                               Open Score Sheet ({matchingSheet.academicTerm.name})
                             </PrimaryButton>
                           ) : (
-                            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                              Awaiting result sheet initialization
-                            </span>
+                            <PrimaryButton
+                              type="button"
+                              disabled={openingSubjectId === ta.classSubject.id}
+                              onClick={() => void openOrCreateSubjectSheet(ta.classSubject.id)}
+                              className="w-full"
+                            >
+                              {openingSubjectId === ta.classSubject.id
+                                ? "Opening Score Sheet..."
+                                : "Open Score Sheet"}
+                            </PrimaryButton>
                           )}
                         </div>
                       );
@@ -519,8 +637,8 @@ export default function UnifiedTeacherPage() {
               {sheets.length === 0 ? (
                 <EmptyState
                   icon={<Calculator className="w-5 h-5" />}
-                  title="No result sheets available"
-                  description="Once your Branch Head activates an assessment structure and initializes a term sheet, it will appear here for score entry."
+                  title="No result sheets open yet"
+                  description="Apply the Branch Assessment Standard for the active term or open one of your assigned subjects from Overview."
                 />
               ) : (
                 <>
@@ -557,10 +675,26 @@ export default function UnifiedTeacherPage() {
                       {selectedSheet && (
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge status={selectedSheet.status} dot>
-                            {selectedSheet.status} · v{selectedSheet.currentVersion}
+                            {selectedSheet.status}
+                            {selectedSheet.currentVersion > 0
+                              ? ` · v${selectedSheet.currentVersion}`
+                              : ""}
                           </StatusBadge>
                           {isSheetEditable && (
                             <>
+                              <SecondaryButton
+                                type="button"
+                                onClick={() =>
+                                  void handleSheetTransition(
+                                    `/api/v1/results/sheets/${selectedSheet.id}/sync-roster`,
+                                    {},
+                                    "Sync Roster",
+                                  )
+                                }
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span>Sync Roster</span>
+                              </SecondaryButton>
                               <SecondaryButton
                                 type="button"
                                 disabled={savingScores}
@@ -580,35 +714,6 @@ export default function UnifiedTeacherPage() {
                               >
                                 <Send className="w-3.5 h-3.5" />
                                 <span>Submit Result Sheet</span>
-                              </PrimaryButton>
-                            </>
-                          )}
-                          {selectedSheet.status === "SUBMITTED" && (
-                            <>
-                              <SecondaryButton
-                                type="button"
-                                onClick={() =>
-                                  void handleSheetTransition(
-                                    `/api/v1/results/sheets/${selectedSheet.id}/class-teacher-review`,
-                                    { decision: "RETURNED_FOR_CORRECTION" },
-                                    "Return for Correction",
-                                  )
-                                }
-                              >
-                                Return for Correction
-                              </SecondaryButton>
-                              <PrimaryButton
-                                type="button"
-                                onClick={() =>
-                                  void handleSheetTransition(
-                                    `/api/v1/results/sheets/${selectedSheet.id}/class-teacher-review`,
-                                    { decision: "APPROVED" },
-                                    "Class Teacher Approve",
-                                  )
-                                }
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>CT Approve</span>
                               </PrimaryButton>
                             </>
                           )}
@@ -634,7 +739,7 @@ export default function UnifiedTeacherPage() {
                       title={`${selectedSheet.classSubject?.schoolClass.name ?? ""} · ${
                         selectedSheet.classSubject?.subject.name ?? ""
                       } Score Entry Grid`}
-                      description="Genuine 0 scores must be entered explicitly under SCORED status. Non-SCORED cells clear numeric scores cleanly."
+                      description="Enter assessment scores directly. Leave cells blank if no score is recorded."
                       noPadding
                     >
                       <div className="overflow-x-auto">
@@ -669,8 +774,8 @@ export default function UnifiedTeacherPage() {
                               return (
                                 <tr key={row.id} className="hover:bg-[var(--bg-surface-container)]/30">
                                   <td className="px-4 py-3 font-semibold">
-                                    {row.studentEnrollment.student.lastName},{" "}
-                                    {row.studentEnrollment.student.firstName}
+                                    {row.studentEnrollment.student.firstName}{" "}
+                                    {row.studentEnrollment.student.lastName}
                                   </td>
                                   <td className="px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
                                     {row.studentEnrollment.student.admissionNumber}
@@ -683,39 +788,20 @@ export default function UnifiedTeacherPage() {
                                     };
                                     return (
                                       <td key={comp.id} className="px-4 py-2.5">
-                                        <div className="flex items-center gap-1.5">
-                                          <select
-                                            disabled={!isSheetEditable}
-                                            value={draft.entryStatus}
-                                            onChange={(e) =>
-                                              updateCell(row.id, comp.id, {
-                                                entryStatus: e.target.value as CellEntryStatus,
-                                              })
-                                            }
-                                            aria-label={`${row.studentEnrollment.student.lastName} ${comp.code} status`}
-                                            className="px-1.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-mono-tabular disabled:opacity-60"
-                                          >
-                                            <option value="SCORED">SCORED</option>
-                                            <option value="MISSING">MISSING</option>
-                                            <option value="ABSENT">ABSENT</option>
-                                            <option value="EXEMPTED">EXEMPTED</option>
-                                            <option value="NOT_APPLICABLE">N/A</option>
-                                          </select>
-                                          <input
-                                            type="number"
-                                            step="0.01"
-                                            min={0}
-                                            max={Number(comp.maxScore)}
-                                            disabled={!isSheetEditable || draft.entryStatus !== "SCORED"}
-                                            value={draft.score}
-                                            onChange={(e) =>
-                                              updateCell(row.id, comp.id, { score: e.target.value })
-                                            }
-                                            placeholder="—"
-                                            aria-label={`${row.studentEnrollment.student.lastName} ${comp.code} score`}
-                                            className="w-20 px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular disabled:opacity-50"
-                                          />
-                                        </div>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min={0}
+                                          max={Number(comp.maxScore)}
+                                          disabled={!isSheetEditable}
+                                          value={draft.score}
+                                          onChange={(e) =>
+                                            updateCell(row.id, comp.id, { score: e.target.value })
+                                          }
+                                          placeholder="—"
+                                          aria-label={`${row.studentEnrollment.student.lastName} ${comp.code} score`}
+                                          className="w-24 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular disabled:opacity-50"
+                                        />
                                       </td>
                                     );
                                   })}

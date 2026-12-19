@@ -40,7 +40,6 @@ interface ClassItem {
   id: string;
   name: string;
   code: string;
-  arms: Array<{ id: string; name: string; code: string | null }>;
 }
 
 interface SubjectItem {
@@ -53,6 +52,16 @@ interface ClassSubjectItem {
   id: string;
   schoolClass: { id: string; name: string };
   subject: { id: string; name: string; code: string };
+}
+
+function deriveClassCode(name: string): string {
+  return (
+    name
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "")
+      .slice(0, 40) || "CLASS"
+  );
 }
 
 export default function BranchAcademicsPage() {
@@ -103,13 +112,11 @@ export default function BranchAcademicsPage() {
 
   const [termSessionId, setTermSessionId] = useState("");
   const [termName, setTermName] = useState("");
-  const [termSeq, setTermSeq] = useState("");
   const [termStart, setTermStart] = useState("");
   const [termEnd, setTermEnd] = useState("");
   const [termPromo, setTermPromo] = useState(false);
 
   const [className, setClassName] = useState("");
-  const [classCode, setClassCode] = useState("");
 
   const [subjectName, setSubjectName] = useState("");
   const [subjectSessionId, setSubjectSessionId] = useState("");
@@ -278,15 +285,17 @@ export default function BranchAcademicsPage() {
       await apiFetch(`/api/v1/academics/sessions/${termSessionId}/terms`, {
         method: "POST",
         body: JSON.stringify({
-          name: termName,
-          sequenceNumber: Number(termSeq),
+          name: termName.trim(),
           startDate: termStart,
           endDate: termEnd,
           isPromotionTerm: termPromo,
         }),
       });
       setTermName("");
-      setNotice("Academic term created.");
+      setTermStart("");
+      setTermEnd("");
+      setTermPromo(false);
+      setNotice("Academic term added to session.");
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create term");
@@ -296,13 +305,14 @@ export default function BranchAcademicsPage() {
   const handleCreateClass = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    const trimmed = className.trim();
+    if (!trimmed) return;
     try {
       await apiFetch("/api/v1/academics/classes", {
         method: "POST",
-        body: JSON.stringify({ name: className, code: classCode }),
+        body: JSON.stringify({ name: trimmed, code: deriveClassCode(trimmed) }),
       });
       setClassName("");
-      setClassCode("");
       setNotice("Class added.");
       await refreshData();
     } catch (err) {
@@ -377,7 +387,7 @@ export default function BranchAcademicsPage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Academics & Curriculum"]}
         title="Academics Configuration"
-        subtitle="Configure branch academic sessions, terms, classes, optional arms, and class-subject offerings."
+        subtitle="Configure branch academic sessions, terms, classes, and class-subject offerings."
         meta={
           activeSession ? (
             <StatusBadge status="ACTIVE" dot>
@@ -405,7 +415,7 @@ export default function BranchAcademicsPage() {
         <KpiCard
           label="Branch Classes"
           value={classes.length}
-          subtext={`${classes.reduce((acc, c) => acc + c.arms.length, 0)} class arm(s)`}
+          subtext="Configured branch classes"
           icon={<Layers className="w-4 h-4" />}
           tone="info"
         />
@@ -428,7 +438,7 @@ export default function BranchAcademicsPage() {
         {(
           [
             { id: "sessions", label: `Sessions & Terms (${sessions.length})` },
-            { id: "classes", label: `Classes & Arms (${classes.length})` },
+            { id: "classes", label: `Classes & Subjects (${classes.length})` },
           ] as const
         ).map((item) => (
           <button
@@ -456,54 +466,55 @@ export default function BranchAcademicsPage() {
                 title="Add Academic Term"
                 description="Branch calendars support variable term counts"
               >
-                <form onSubmit={handleCreateTerm} className="space-y-3">
-                  <select
-                    required
-                    value={termSessionId}
-                    onChange={(e) => setTermSessionId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">Select session...</option>
-                    {sessions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.status})
-                      </option>
-                    ))}
-                  </select>
-                  <div className="grid grid-cols-3 gap-2">
+                <form onSubmit={handleCreateTerm} className="space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="font-semibold block">Academic Session</label>
+                    <select
+                      required
+                      value={termSessionId}
+                      onChange={(e) => setTermSessionId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    >
+                      <option value="">Select session...</option>
+                      {sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold block">Term Name</label>
                     <input
                       type="text"
                       required
                       value={termName}
                       onChange={(e) => setTermName(e.target.value)}
-                      placeholder="First Term"
-                      className="col-span-2 px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    />
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={termSeq}
-                      onChange={(e) => setTermSeq(e.target.value)}
-                      placeholder="1"
-                      className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                      placeholder="e.g. Third Term"
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="date"
-                      required
-                      value={termStart}
-                      onChange={(e) => setTermStart(e.target.value)}
-                      className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
-                    />
-                    <input
-                      type="date"
-                      required
-                      value={termEnd}
-                      onChange={(e) => setTermEnd(e.target.value)}
-                      className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
-                    />
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Start Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={termStart}
+                        onChange={(e) => setTermStart(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold block">End Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={termEnd}
+                        onChange={(e) => setTermEnd(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+                      />
+                    </div>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-medium">
                     <input
@@ -515,13 +526,7 @@ export default function BranchAcademicsPage() {
                   </label>
                   <PrimaryButton
                     type="submit"
-                    disabled={
-                      !termSessionId ||
-                      !termName.trim() ||
-                      !termSeq ||
-                      !termStart ||
-                      !termEnd
-                    }
+                    disabled={!termSessionId || !termName.trim() || !termStart || !termEnd}
                     className="w-full"
                   >
                     Add Term to Session
@@ -637,41 +642,43 @@ export default function BranchAcademicsPage() {
                                   <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
                                     {t.isPromotionTerm ? "Promotion Term" : "Standard Term"}
                                   </span>
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const seq = String(t.sequenceNumber);
-                                        const start = t.startDate.slice(0, 10);
-                                        const end = t.endDate.slice(0, 10);
-                                        setEditTermId(t.id);
-                                        setEditTermName(t.name);
-                                        setEditTermSeq(seq);
-                                        setEditTermStart(start);
-                                        setEditTermEnd(end);
-                                        setEditTermPromo(t.isPromotionTerm);
-                                        setEditTermInitial({
-                                          name: t.name.trim(),
-                                          seq,
-                                          startDate: start,
-                                          endDate: end,
-                                          promo: t.isPromotionTerm,
-                                        });
-                                      }}
-                                      className="text-[11px] font-semibold underline hover:opacity-80"
-                                    >
-                                      Edit
-                                    </button>
-                                    {t.status !== "ACTIVE" && (
+                                  {t.status !== "COMPLETED" && (
+                                    <div className="flex items-center gap-2">
                                       <button
                                         type="button"
-                                        onClick={() => void handleActivateTerm(t.id)}
+                                        onClick={() => {
+                                          const seq = String(t.sequenceNumber);
+                                          const start = t.startDate.slice(0, 10);
+                                          const end = t.endDate.slice(0, 10);
+                                          setEditTermId(t.id);
+                                          setEditTermName(t.name);
+                                          setEditTermSeq(seq);
+                                          setEditTermStart(start);
+                                          setEditTermEnd(end);
+                                          setEditTermPromo(t.isPromotionTerm);
+                                          setEditTermInitial({
+                                            name: t.name.trim(),
+                                            seq,
+                                            startDate: start,
+                                            endDate: end,
+                                            promo: t.isPromotionTerm,
+                                          });
+                                        }}
                                         className="text-[11px] font-semibold underline hover:opacity-80"
                                       >
-                                        Activate
+                                        Edit
                                       </button>
-                                    )}
-                                  </div>
+                                      {t.status !== "ACTIVE" && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleActivateTerm(t.id)}
+                                          className="text-[11px] font-semibold underline hover:opacity-80"
+                                        >
+                                          Activate
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             ))}
@@ -689,30 +696,19 @@ export default function BranchAcademicsPage() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
               <div className="space-y-4">
                 <SectionCard title="Create Class">
-                  <form onSubmit={handleCreateClass} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
+                  <form onSubmit={handleCreateClass} className="space-y-3 text-xs">
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Class Name</label>
                       <input
                         type="text"
                         required
                         value={className}
                         onChange={(e) => setClassName(e.target.value)}
-                        placeholder="JSS 1"
-                        className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={classCode}
-                        onChange={(e) => setClassCode(e.target.value.toUpperCase())}
-                        placeholder="JSS1"
-                        className="px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                        placeholder="e.g. JSS 1 or SS 1 Science"
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                       />
                     </div>
-                    <PrimaryButton
-                      type="submit"
-                      disabled={!className.trim() || !classCode.trim()}
-                      className="w-full"
-                    >
+                    <PrimaryButton type="submit" disabled={!className.trim()} className="w-full">
                       Add Class
                     </PrimaryButton>
                   </form>
@@ -784,7 +780,7 @@ export default function BranchAcademicsPage() {
 
               <SectionCard
                 title={`Configured Classes (${classes.length})`}
-                description="Classes, optional arms, and subjects offered."
+                description="Classes and subjects offered."
                 className="lg:col-span-2"
                 noPadding
               >
@@ -793,7 +789,6 @@ export default function BranchAcademicsPage() {
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
                         <th className="px-5 py-3">Class Name</th>
-                        <th className="px-5 py-3">Arms</th>
                         <th className="px-5 py-3">Subjects Offered</th>
                       </tr>
                     </thead>
@@ -803,17 +798,6 @@ export default function BranchAcademicsPage() {
                         return (
                           <tr key={c.id}>
                             <td className="px-5 py-3.5 font-semibold">{c.name}</td>
-                            <td className="px-5 py-3.5">
-                              {c.arms.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {c.arms.map((a) => (
-                                    <StatusBadge key={a.id}>{a.name}</StatusBadge>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-[var(--text-muted)]">No arms</span>
-                              )}
-                            </td>
                             <td className="px-5 py-3.5">
                               {classOfferings.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">

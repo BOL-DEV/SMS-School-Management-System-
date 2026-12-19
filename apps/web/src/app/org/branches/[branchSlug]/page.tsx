@@ -246,7 +246,6 @@ export default function OrganizationBranchDetailsPage() {
 
   const [addTermSession, setAddTermSession] = useState<{ id: string; name: string } | null>(null);
   const [newTermName, setNewTermName] = useState("");
-  const [newTermSeq, setNewTermSeq] = useState("");
   const [newTermStart, setNewTermStart] = useState("");
   const [newTermEnd, setNewTermEnd] = useState("");
   const [newTermPromo, setNewTermPromo] = useState(false);
@@ -1118,7 +1117,6 @@ export default function OrganizationBranchDetailsPage() {
           method: "POST",
           body: JSON.stringify({
             name: newTermName.trim(),
-            sequenceNumber: Number(newTermSeq) || 1,
             startDate: newTermStart,
             endDate: newTermEnd,
             isPromotionTerm: newTermPromo,
@@ -1128,7 +1126,6 @@ export default function OrganizationBranchDetailsPage() {
       feedback.success(`Added term "${newTermName.trim()}" to ${addTermSession.name}.`);
       setAddTermSession(null);
       setNewTermName("");
-      setNewTermSeq("");
       setNewTermStart("");
       setNewTermEnd("");
       setNewTermPromo(false);
@@ -2497,7 +2494,6 @@ export default function OrganizationBranchDetailsPage() {
                             type="button"
                             onClick={() => {
                               setAddTermSession({ id: ses.id, name: ses.name });
-                              setNewTermSeq("");
                             }}
                             className="py-1 px-2 text-[11px]"
                           >
@@ -2524,7 +2520,7 @@ export default function OrganizationBranchDetailsPage() {
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <StatusBadge status={t.status}>{t.status}</StatusBadge>
-                          {canManageAcademics && (
+                          {canManageAcademics && t.status !== "COMPLETED" && (
                             <>
                               <SecondaryButton
                                 type="button"
@@ -3795,31 +3791,16 @@ export default function OrganizationBranchDetailsPage() {
         subtitle={addTermSession ? `Session: ${addTermSession.name}` : undefined}
       >
         <form onSubmit={handleAddTerm} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Term Name</label>
-              <input
-                type="text"
-                required
-                value={newTermName}
-                onChange={(e) => setNewTermName(e.target.value)}
-                placeholder="e.g. Second Term"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Sequence #</label>
-              <input
-                type="number"
-                required
-                min={1}
-                max={12}
-                placeholder="e.g. 1"
-                value={newTermSeq}
-                onChange={(e) => setNewTermSeq(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Term Name</label>
+            <input
+              type="text"
+              required
+              value={newTermName}
+              onChange={(e) => setNewTermName(e.target.value)}
+              placeholder="e.g. Second Term"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -3857,7 +3838,7 @@ export default function OrganizationBranchDetailsPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={submitting || !newTermName.trim() || !newTermSeq || !newTermStart || !newTermEnd}
+              disabled={submitting || !newTermName.trim() || !newTermStart || !newTermEnd}
             >
               {submitting ? "Adding..." : "Add Term"}
             </PrimaryButton>

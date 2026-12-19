@@ -174,7 +174,6 @@ export default function PlatformBranchDetailPage() {
   const [newSessionActivate, setNewSessionActivate] = useState(true);
   const [addTermSession, setAddTermSession] = useState<{ id: string; name: string } | null>(null);
   const [newTermName, setNewTermName] = useState("");
-  const [newTermSeq, setNewTermSeq] = useState("1");
   const [newTermStart, setNewTermStart] = useState("");
   const [newTermEnd, setNewTermEnd] = useState("");
   const [newTermPromo, setNewTermPromo] = useState(false);
@@ -1026,7 +1025,6 @@ export default function PlatformBranchDetailPage() {
           method: "POST",
           body: JSON.stringify({
             name: newTermName.trim(),
-            sequenceNumber: Number(newTermSeq) || 1,
             startDate: newTermStart,
             endDate: newTermEnd,
             isPromotionTerm: newTermPromo,
@@ -1036,7 +1034,6 @@ export default function PlatformBranchDetailPage() {
       setNotice(`Added term "${newTermName.trim()}" to ${addTermSession.name}.`);
       setAddTermSession(null);
       setNewTermName("");
-      setNewTermSeq("1");
       setNewTermStart("");
       setNewTermEnd("");
       setNewTermPromo(false);
@@ -2066,7 +2063,6 @@ export default function PlatformBranchDetailPage() {
                             type="button"
                             onClick={() => {
                               setAddTermSession({ id: ses.id, name: ses.name });
-                              setNewTermSeq(String(ses.terms.length + 1));
                             }}
                             className="py-1 px-2 text-[11px]"
                           >
@@ -2091,40 +2087,44 @@ export default function PlatformBranchDetailPage() {
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               <StatusBadge status={t.status}>{t.status}</StatusBadge>
-                              <SecondaryButton
-                                type="button"
-                                onClick={() => {
-                                  const seq = String(t.sequenceNumber);
-                                  const start = t.startDate.slice(0, 10);
-                                  const end = t.endDate.slice(0, 10);
-                                  const promo = Boolean(t.isPromotionTerm);
-                                  setEditTermTarget({
-                                    id: t.id,
-                                    name: t.name,
-                                    initialName: t.name.trim(),
-                                    initialSeq: seq,
-                                    initialStart: start,
-                                    initialEnd: end,
-                                    initialPromo: promo,
-                                  });
-                                  setEditTermName(t.name);
-                                  setEditTermSeq(seq);
-                                  setEditTermStart(start);
-                                  setEditTermEnd(end);
-                                  setEditTermPromo(promo);
-                                }}
-                                className="py-0.5 px-1.5 text-[10px]"
-                              >
-                                Edit
-                              </SecondaryButton>
-                              {t.status !== "ACTIVE" && (
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() => void handleActivateTerm(t.id, t.name)}
-                                  className="py-0.5 px-1.5 text-[10px]"
-                                >
-                                  Activate
-                                </SecondaryButton>
+                              {t.status !== "COMPLETED" && (
+                                <>
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() => {
+                                      const seq = String(t.sequenceNumber);
+                                      const start = t.startDate.slice(0, 10);
+                                      const end = t.endDate.slice(0, 10);
+                                      const promo = Boolean(t.isPromotionTerm);
+                                      setEditTermTarget({
+                                        id: t.id,
+                                        name: t.name,
+                                        initialName: t.name.trim(),
+                                        initialSeq: seq,
+                                        initialStart: start,
+                                        initialEnd: end,
+                                        initialPromo: promo,
+                                      });
+                                      setEditTermName(t.name);
+                                      setEditTermSeq(seq);
+                                      setEditTermStart(start);
+                                      setEditTermEnd(end);
+                                      setEditTermPromo(promo);
+                                    }}
+                                    className="py-0.5 px-1.5 text-[10px]"
+                                  >
+                                    Edit
+                                  </SecondaryButton>
+                                  {t.status !== "ACTIVE" && (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() => void handleActivateTerm(t.id, t.name)}
+                                      className="py-0.5 px-1.5 text-[10px]"
+                                    >
+                                      Activate
+                                    </SecondaryButton>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>
@@ -2964,30 +2964,16 @@ export default function PlatformBranchDetailPage() {
         subtitle={addTermSession ? `Session: ${addTermSession.name}` : undefined}
       >
         <form onSubmit={handleAddTerm} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold block">Term Name</label>
-              <input
-                type="text"
-                required
-                value={newTermName}
-                onChange={(e) => setNewTermName(e.target.value)}
-                placeholder="e.g. Second Term"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold block">Sequence #</label>
-              <input
-                type="number"
-                required
-                min={1}
-                max={12}
-                value={newTermSeq}
-                onChange={(e) => setNewTermSeq(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="font-semibold block">Term Name</label>
+            <input
+              type="text"
+              required
+              value={newTermName}
+              onChange={(e) => setNewTermName(e.target.value)}
+              placeholder="e.g. Second Term"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -3025,9 +3011,7 @@ export default function PlatformBranchDetailPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={
-                actionBusy || !newTermName.trim() || !newTermSeq || !newTermStart || !newTermEnd
-              }
+              disabled={actionBusy || !newTermName.trim() || !newTermStart || !newTermEnd}
             >
               {actionBusy ? "Adding..." : "Add Term"}
             </PrimaryButton>

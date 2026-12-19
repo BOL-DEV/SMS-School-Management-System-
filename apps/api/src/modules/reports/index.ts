@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  classReleaseReportSchema,
   createReportTemplateSchema,
   generateReportBatchSchema,
   PERMISSIONS,
@@ -24,6 +25,7 @@ import {
   publishReportCard,
   revokeReportCard,
   streamSignedReportPdf,
+  triggerClassPartialReportRelease,
   upsertReportComment,
 } from "./reports.service.js";
 
@@ -122,6 +124,27 @@ router.post(
       const authReq = req as AuthenticatedRequest;
       const input = generateReportBatchSchema.parse(req.body);
       const result = await generateReportBatch(authReq.auth!.account, input);
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/class-release",
+  requirePermission(
+    PERMISSIONS.RESULTS_ENTER,
+    PERMISSIONS.RESULTS_SUBMIT,
+    PERMISSIONS.RESULTS_REVIEW,
+    PERMISSIONS.REPORTS_GENERATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = classReleaseReportSchema.parse(req.body);
+      const result = await triggerClassPartialReportRelease(authReq.auth!.account, input);
       res.status(201).json(result);
     } catch (error) {
       next(error);
