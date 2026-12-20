@@ -165,7 +165,16 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       classTeacherAssignments: {
         where: { status: "ACTIVE" },
         include: {
-          schoolClass: { select: { id: true, name: true, code: true } },
+          schoolClass: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              isGraduatingClass: true,
+              allowNextClassPromotion: true,
+              defaultNextClassId: true,
+            },
+          },
           classArm: { select: { id: true, name: true } },
           academicSession: { select: { id: true, name: true, status: true } },
         },
@@ -239,7 +248,410 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         })
       : [];
 
-  return { profile, incomingRequests };
+  // Fetch branch settings, active session/term, class metrics, scoped students, and recent activity
+  const [branchSettings, activeSession, activeTerm] = await Promise.all([
+    prisma.branchSettings.findUnique({
+      where: { branchId: actor.branchId },
+      select: { resultEntryMode: true, approvalMode: true, resultUploadOpen: true },
+    }),
+    prisma.academicSession.findFirst({
+      where: { branchId: actor.branchId, status: "ACTIVE" },
+      include: { terms: { orderBy: { sequenceNumber: "asc" } } },
+    }),
+    prisma.academicTerm.findFirst({
+      where: { branchId: actor.branchId, status: "ACTIVE" },
+      select: {
+        id: true,
+        name: true,
+        sequenceNumber: true,
+        academicSessionId: true,
+        isPromotionTerm: true,
+      },
+    }),
+  ]);
+
+  const ctaScopes = profile.classTeacherAssignments.map((c) => ({
+    schoolClassId: c.schoolClassId,
+    academicSessionId: c.academicSessionId,
+  }));
+  const taScopes = profile.teachingAssignments.map((t) => ({
+    schoolClassId: t.classSubject.schoolClassId,
+    academicSessionId: t.classSubject.academicSessionId,
+  }));
+  const allClassSessionPairs = [...ctaScopes, ...taScopes];
+  const uniqueClassIds = Array.from(new Set(allClassSessionPairs.map((p) => p.schoolClassId)));
+  const uniqueSessionIds = Array.from(new Set(allClassSessionPairs.map((p) => p.academicSessionId)));
+
+  const placements =
+    uniqueClassIds.length > 0 && uniqueSessionIds.length > 0
+      ? await prisma.studentClassPlacement.findMany({
+          where: {
+            branchId: actor.branchId,
+            effectiveTo: null,
+            schoolClassId: { in: uniqueClassIds },
+            studentEnrollment: {
+              academicSessionId: { in: uniqueSessionIds },
+              status: "ACTIVE",
+            },
+          },
+          include: {
+            schoolClass: { select: { id: true, name: true } },
+            classArm: { select: { id: true, name: true } },
+            studentEnrollment: {
+              select: {
+                id: true,
+                academicSessionId: true,
+                enrollmentDate: true,
+                academicSession: { select: { id: true, name: true } },
+                student: {
+                  select: {
+                    id: true,
+                    admissionNumber: true,
+                    firstName: true,
+                    lastName: true,
+                    middleName: true,
+                    preferredName: true,
+                    gender: true,
+                    dateOfBirth: true,
+                    admissionDate: true,
+                    phoneNumber: true,
+                    email: true,
+                    status: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { studentEnrollment: { student: { lastName: "asc" } } },
+        })
+      : [];
+
+  const ctaClassIds = new Set(profile.classTeacherAssignments.map((c) => c.schoolClassId));
+  const taClassIds = new Set(profile.teachingAssignments.map((t) => t.classSubject.schoolClassId));
+  const taClassSubjectIds = profile.teachingAssignments.map((t) => t.classSubjectId);
+
+  const offeredClassSubjects =
+    ctaScopes.length > 0
+      ? await prisma.classSubject.findMany({
+          where: {
+            branchId: actor.branchId,
+            status: "ACTIVE",
+            OR: ctaScopes.map((s) => ({
+              schoolClassId: s.schoolClassId,
+              academicSessionId: s.academicSessionId,
+            })),
+          },
+          include: {
+            schoolClass: { select: { id: true, name: true } },
+            subject: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: { subject: { name: "asc" } },
+        })
+      : [];
+
+  const allScopedClassSubjectIds = Array.from(
+    new Set([...offeredClassSubjects.map((cs) => cs.id), ...taClassSubjectIds]),
+  );
+
+  const scopedSheets =
+    allScopedClassSubjectIds.length > 0
+      ? await prisma.resultSheet.findMany({
+          where: {
+            branchId: actor.branchId,
+            classSubjectId: { in: allScopedClassSubjectIds },
+            ...(uniqueSessionIds.length > 0
+              ? { academicTerm: { academicSessionId: { in: uniqueSessionIds } } }
+              : {}),
+          },
+          include: {
+            classSubject: {
+              include: {
+                schoolClass: { select: { id: true, name: true } },
+                subject: { select: { id: true, name: true, code: true } },
+              },
+            },
+            academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+            studentSubjectResults: {
+              select: {
+                studentEnrollmentId: true,
+                subjectTermStatus: true,
+                totalScore: true,
+                percentage: true,
+                gradeLabel: true,
+              },
+            },
+          },
+          orderBy: { updatedAt: "desc" },
+        })
+      : [];
+
+  const activeTermSheets = activeTerm
+    ? scopedSheets.filter((sh) => sh.academicTermId === activeTerm.id)
+    : scopedSheets;
+
+  const resultsByEnrollment = new Map<
+    string,
+    Array<{
+      classSubjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      academicTermId: string;
+      termName: string;
+      termSequence: number;
+      sheetStatus: string;
+      rowStatus: string;
+      totalScore: number | null;
+      percentage: number | null;
+      gradeLabel: string | null;
+    }>
+  >();
+
+  for (const sh of scopedSheets) {
+    const isCtaClass = ctaClassIds.has(sh.classSubject.schoolClassId);
+    const isTaSubject = taClassSubjectIds.includes(sh.classSubjectId);
+    if (!isCtaClass && !isTaSubject) continue;
+    for (const ssr of sh.studentSubjectResults) {
+      const list = resultsByEnrollment.get(ssr.studentEnrollmentId) ?? [];
+      list.push({
+        classSubjectId: sh.classSubjectId,
+        subjectName: sh.classSubject.subject.name,
+        subjectCode: sh.classSubject.subject.code,
+        academicTermId: sh.academicTerm.id,
+        termName: sh.academicTerm.name,
+        termSequence: sh.academicTerm.sequenceNumber,
+        sheetStatus: sh.status,
+        rowStatus: ssr.subjectTermStatus,
+        totalScore: ssr.totalScore !== null ? Number(ssr.totalScore) : null,
+        percentage: ssr.percentage !== null ? Number(ssr.percentage) : null,
+        gradeLabel: ssr.gradeLabel,
+      });
+      resultsByEnrollment.set(ssr.studentEnrollmentId, list);
+    }
+  }
+
+  const scopedStudentMap = new Map<
+    string,
+    {
+      studentId: string;
+      enrollmentId: string;
+      admissionNumber: string;
+      firstName: string;
+      lastName: string;
+      middleName: string | null;
+      preferredName: string | null;
+      fullName: string;
+      gender: string | null;
+      dateOfBirth: string | null;
+      admissionDate: string | null;
+      enrollmentDate: string;
+      phoneNumber: string | null;
+      email: string | null;
+      status: string;
+      schoolClassId: string;
+      className: string;
+      armName: string | null;
+      academicSessionId: string;
+      sessionName: string;
+      scopeRole: "CLASS_TEACHER" | "SUBJECT_TEACHER" | "BOTH";
+      authorizedResults: Array<{
+        classSubjectId: string;
+        subjectName: string;
+        subjectCode: string;
+        academicTermId: string;
+        termName: string;
+        termSequence: number;
+        sheetStatus: string;
+        rowStatus: string;
+        totalScore: number | null;
+        percentage: number | null;
+        gradeLabel: string | null;
+      }>;
+    }
+  >();
+
+  for (const pl of placements) {
+    const isCt = ctaScopes.some(
+      (s) =>
+        s.schoolClassId === pl.schoolClassId &&
+        s.academicSessionId === pl.studentEnrollment.academicSessionId,
+    );
+    const isSt = taScopes.some(
+      (s) =>
+        s.schoolClassId === pl.schoolClassId &&
+        s.academicSessionId === pl.studentEnrollment.academicSessionId,
+    );
+    if (!isCt && !isSt) continue;
+
+    const stu = pl.studentEnrollment.student;
+    const existing = scopedStudentMap.get(stu.id);
+    const role: "CLASS_TEACHER" | "SUBJECT_TEACHER" | "BOTH" =
+      isCt && isSt ? "BOTH" : isCt ? "CLASS_TEACHER" : "SUBJECT_TEACHER";
+    if (!existing) {
+      scopedStudentMap.set(stu.id, {
+        studentId: stu.id,
+        enrollmentId: pl.studentEnrollment.id,
+        admissionNumber: stu.admissionNumber,
+        firstName: stu.firstName,
+        lastName: stu.lastName,
+        middleName: stu.middleName,
+        preferredName: stu.preferredName,
+        fullName: [stu.firstName, stu.middleName, stu.lastName].filter(Boolean).join(" "),
+        gender: stu.gender,
+        dateOfBirth: stu.dateOfBirth ? stu.dateOfBirth.toISOString().slice(0, 10) : null,
+        admissionDate: stu.admissionDate ? stu.admissionDate.toISOString().slice(0, 10) : null,
+        enrollmentDate: pl.studentEnrollment.enrollmentDate.toISOString().slice(0, 10),
+        phoneNumber: stu.phoneNumber,
+        email: stu.email,
+        status: stu.status,
+        schoolClassId: pl.schoolClass.id,
+        className: pl.schoolClass.name,
+        armName: pl.classArm?.name ?? null,
+        academicSessionId: pl.studentEnrollment.academicSession.id,
+        sessionName: pl.studentEnrollment.academicSession.name,
+        scopeRole: role,
+        authorizedResults: resultsByEnrollment.get(pl.studentEnrollment.id) ?? [],
+      });
+    } else if (existing.scopeRole !== role) {
+      existing.scopeRole = "BOTH";
+    }
+  }
+
+  const classMetrics = profile.classTeacherAssignments.map((cta) => {
+    const classStudents = placements.filter(
+      (p) =>
+        p.schoolClassId === cta.schoolClassId &&
+        p.studentEnrollment.academicSessionId === cta.academicSessionId,
+    );
+    const classSubjects = offeredClassSubjects.filter(
+      (cs) =>
+        cs.schoolClassId === cta.schoolClassId && cs.academicSessionId === cta.academicSessionId,
+    );
+    const classSheets = activeTermSheets.filter((sh) =>
+      classSubjects.some((cs) => cs.id === sh.classSubjectId),
+    );
+    const publishedCount = classSheets.filter((sh) => sh.status === "PUBLISHED").length;
+    const pendingBranchCount = classSheets.filter(
+      (sh) => sh.status === "UNDER_BRANCH_REVIEW",
+    ).length;
+
+    return {
+      assignmentId: cta.id,
+      schoolClassId: cta.schoolClassId,
+      academicSessionId: cta.academicSessionId,
+      studentCount: classStudents.length,
+      subjectCount: classSubjects.length,
+      publishedSubjectCount: publishedCount,
+      pendingBranchCount,
+      subjects: classSubjects.map((cs) => {
+        const sh = classSheets.find((s) => s.classSubjectId === cs.id);
+        const scoredCount = sh
+          ? sh.studentSubjectResults.filter((r) => r.subjectTermStatus === "SCORED").length
+          : 0;
+        return {
+          classSubjectId: cs.id,
+          subjectId: cs.subject.id,
+          subjectName: cs.subject.name,
+          subjectCode: cs.subject.code,
+          sheetId: sh?.id ?? null,
+          sheetStatus: sh?.status ?? "NOT_STARTED",
+          currentVersion: sh?.currentVersion ?? 0,
+          scoredCount,
+          totalRows: sh?.studentSubjectResults.length ?? classStudents.length,
+        };
+      }),
+    };
+  });
+
+  const subjectMetrics = profile.teachingAssignments.map((ta) => {
+    const subjectStudents = placements.filter(
+      (p) =>
+        p.schoolClassId === ta.classSubject.schoolClassId &&
+        p.studentEnrollment.academicSessionId === ta.classSubject.academicSessionId,
+    );
+    const sh = activeTermSheets.find((s) => s.classSubjectId === ta.classSubjectId);
+    const scoredCount = sh
+      ? sh.studentSubjectResults.filter((r) => r.subjectTermStatus === "SCORED").length
+      : 0;
+    const totalRows = sh ? sh.studentSubjectResults.length : subjectStudents.length;
+
+    return {
+      assignmentId: ta.id,
+      classSubjectId: ta.classSubjectId,
+      studentCount: subjectStudents.length,
+      sheetId: sh?.id ?? null,
+      sheetStatus: sh?.status ?? "NOT_STARTED",
+      currentVersion: sh?.currentVersion ?? 0,
+      academicTermName: sh?.academicTerm.name ?? activeTerm?.name ?? null,
+      scoredCount,
+      totalRows,
+    };
+  });
+
+  const scopedSheetIds = scopedSheets.map((s) => s.id);
+  const recentAuditLogs =
+    scopedSheetIds.length > 0
+      ? await prisma.resultAuditLog.findMany({
+          where: { branchId: actor.branchId, resultSheetId: { in: scopedSheetIds } },
+          include: {
+            actor: { select: { fullName: true } },
+            resultSheet: {
+              include: {
+                classSubject: {
+                  include: {
+                    schoolClass: { select: { name: true } },
+                    subject: { select: { name: true, code: true } },
+                  },
+                },
+                academicTerm: { select: { name: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 15,
+        })
+      : [];
+
+  const recentActivities = recentAuditLogs.map((log) => ({
+    id: log.id,
+    action: log.action,
+    actorName: log.actor.fullName,
+    className: log.resultSheet.classSubject.schoolClass.name,
+    subjectName: log.resultSheet.classSubject.subject.name,
+    termName: log.resultSheet.academicTerm.name,
+    sheetId: log.resultSheetId,
+    sheetStatus: log.resultSheet.status,
+    createdAt: log.createdAt,
+  }));
+
+  const draftOrReturnedSubjectsCount = subjectMetrics.filter(
+    (m) =>
+      m.sheetStatus === "NOT_STARTED" ||
+      m.sheetStatus === "DRAFT" ||
+      m.sheetStatus === "RETURNED_FOR_CORRECTION" ||
+      m.sheetStatus === "REOPENED",
+  ).length;
+
+  return {
+    profile,
+    incomingRequests,
+    branchSettings: branchSettings ?? {
+      resultEntryMode: "CLASS_TEACHER",
+      approvalMode: "REQUIRES_APPROVAL",
+      resultUploadOpen: true,
+    },
+    activeSession,
+    activeTerm,
+    classMetrics,
+    subjectMetrics,
+    scopedStudents: Array.from(scopedStudentMap.values()),
+    recentActivities,
+    summary: {
+      classesManaged: profile.classTeacherAssignments.length,
+      subjectAssignments: profile.teachingAssignments.length,
+      accessibleStudents: scopedStudentMap.size,
+      pendingTasks: draftOrReturnedSubjectsCount + incomingRequests.length,
+    },
+  };
 }
 
 export async function assignClassTeacher(
@@ -340,6 +752,25 @@ export async function assignClassTeacher(
       422,
       ERROR_CODES.CONSTRAINT_VIOLATION,
       `${existingScopeLabel} already has an active Class Teacher (${existingHolder}) for ${academicSession.name}. End that assignment before assigning ${classLabel} to another teacher.`,
+    );
+  }
+
+  const existingForTeacher = await prisma.classTeacherAssignment.findFirst({
+    where: {
+      branchId,
+      teacherProfileId: input.teacherProfileId,
+      academicSessionId: input.academicSessionId,
+      status: "ACTIVE",
+    },
+    include: {
+      schoolClass: { select: { name: true } },
+    },
+  });
+  if (existingForTeacher) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `${teacher.account.fullName} is already assigned as Class Teacher for ${existingForTeacher.schoolClass.name} in ${academicSession.name}. A teacher can only manage one class per session.`,
     );
   }
 
@@ -637,4 +1068,6 @@ export async function reviewTeachingRequest(
 
     return { request: updated, assignment };
   });
+
+  return created;
 }
