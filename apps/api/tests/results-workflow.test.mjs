@@ -241,7 +241,39 @@ test(
       assert.equal(r1.subjectTermStatus, "SCORED");
       assert.equal(r1.gradeLabel, "F");
 
-      // Submit -> goes straight to UNDER_BRANCH_REVIEW (no Class Teacher approval gate) -> Branch approval + publish (v1)
+      // Submit -> goes straight to UNDER_BRANCH_REVIEW (no Class Teacher approval gate)
+      const submittedFirst = await stClient.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/submit`,
+        {},
+      );
+      assert.equal(submittedFirst.status, 200);
+      assert.equal(submittedFirst.data.sheet.status, "UNDER_BRANCH_REVIEW");
+
+      // While upload window is open, teacher can withdraw submission back to editable state and resubmit
+      const withdrawn = await stClient.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/withdraw`,
+        {},
+      );
+      assert.equal(withdrawn.status, 200);
+      assert.equal(withdrawn.data.sheet.status, "DRAFT");
+
+      // Closing upload window blocks teacher edits/resubmission until reopened
+      await head.request("PUT", `/api/v1/branches/${ws.branchAId}/settings`, {
+        resultUploadOpen: false,
+      });
+      const blockedSubmit = await stClient.request(
+        "POST",
+        `/api/v1/results/sheets/${mathSheetId}/submit`,
+        {},
+      );
+      assert.equal(blockedSubmit.status, 403);
+      await head.request("PUT", `/api/v1/branches/${ws.branchAId}/settings`, {
+        resultUploadOpen: true,
+      });
+
+      // Re-submit cleanly -> Branch approval + publish (v1)
       const submitted = await stClient.request("POST", `/api/v1/results/sheets/${mathSheetId}/submit`, {});
       assert.equal(submitted.status, 200);
       assert.equal(submitted.data.sheet.status, "UNDER_BRANCH_REVIEW");

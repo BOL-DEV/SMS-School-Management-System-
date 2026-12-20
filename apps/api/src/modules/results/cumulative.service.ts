@@ -17,7 +17,7 @@ import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { publishSheetVersionAtomic } from "./results.service.js";
 
-async function resolveGradingBandsForSession(
+export async function resolveGradingBandsForSession(
   tx: Prisma.TransactionClient,
   branchId: string,
   preferredScaleId?: string,

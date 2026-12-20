@@ -296,6 +296,7 @@ export async function updateScopedBranchSettings(
       ...(input.allowSingleTermCumulative !== undefined
         ? { allowSingleTermCumulative: input.allowSingleTermCumulative }
         : {}),
+      ...(input.resultUploadOpen !== undefined ? { resultUploadOpen: input.resultUploadOpen } : {}),
     },
   });
 
@@ -308,7 +309,7 @@ export async function updateScopedBranchSettings(
     severity: "INFO",
     targetType: "BRANCH_SETTINGS",
     targetId: branch.id,
-    summary: `Updated branch result policy (${updated.resultEntryMode} · ${updated.approvalMode}) for ${branch.name}`,
+    summary: `Updated branch result policy (${updated.resultEntryMode} · ${updated.approvalMode} · Upload Window: ${updated.resultUploadOpen ? "OPEN" : "CLOSED"}) for ${branch.name}`,
   });
 
   return updated;
@@ -415,9 +416,6 @@ export async function getScopedBranchOverview(
   const awaitingBranchHeadApprovalCount = sheets.filter(
     (s) => s.status === "UNDER_BRANCH_REVIEW",
   ).length;
-  const awaitingClassTeacherReviewCount = sheets.filter(
-    (s) => s.status === "UNDER_CLASS_TEACHER_REVIEW",
-  ).length;
   const approvedReadyToPublishCount = sheets.filter((s) => s.status === "APPROVED").length;
   const incompleteSheetsCount = sheets.filter(
     (s) => s.status === "DRAFT" || s.status === "RETURNED_FOR_CORRECTION" || s.status === "REOPENED",
@@ -450,7 +448,7 @@ export async function getScopedBranchOverview(
       students: studentCount,
       teachers: teacherCount,
       classes: classCount,
-      awaitingReview: awaitingBranchHeadApprovalCount + awaitingClassTeacherReviewCount,
+      awaitingReview: awaitingBranchHeadApprovalCount,
       publishedSheets: publishedSheetsCount,
       incompleteSheets: incompleteSheetsCount,
       totalSheets: sheets.length,
@@ -458,7 +456,6 @@ export async function getScopedBranchOverview(
     attention: {
       noActiveSession: !activeSession,
       awaitingBranchHeadApprovalCount,
-      awaitingClassTeacherReviewCount,
       approvedReadyToPublishCount,
       incompleteSheetsCount,
       incompleteClassNames: Array.from(

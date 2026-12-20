@@ -24,6 +24,30 @@ const EDITABLE_SHEET_STATUSES = new Set([
   "REOPENED",
 ]);
 
+async function assertResultUploadWindowOpen(
+  tx: { branchSettings: Prisma.TransactionClient["branchSettings"] },
+  branchId: string,
+  actor: AuthAccountDto,
+) {
+  const canBypassUploadWindow =
+    actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
+    actor.permissions.includes(PERMISSIONS.RESULTS_CORRECT) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+  if (canBypassUploadWindow) return;
+
+  const settings = await tx.branchSettings.findUnique({
+    where: { branchId },
+    select: { resultUploadOpen: true },
+  });
+  if (settings && !settings.resultUploadOpen) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "The result upload window is currently closed by Branch Administration.",
+    );
+  }
+}
+
 function armFilterCompatible(
   sheetArmId: string | null,
   assignmentArmId: string | null,
@@ -112,36 +136,6 @@ async function resolveSheetEditingAssignment(
     classTeacherAssignmentId: null,
     teachingAssignmentId: match.id,
   };
-}
-
-async function isAccountClassTeacherForSheet(
-  tx: Prisma.TransactionClient,
-  accountId: string,
-  sheet: {
-    branchId: string;
-    classArmId: string | null;
-    classSubject: { schoolClassId: string; academicSessionId: string };
-    academicTerm: { startDate: Date; endDate: Date };
-  },
-): Promise<boolean> {
-  const profile = await tx.teacherProfile.findFirst({
-    where: { branchId: sheet.branchId, accountId },
-    select: { id: true },
-  });
-  if (!profile) return false;
-
-  const ctas = await tx.classTeacherAssignment.findMany({
-    where: {
-      branchId: sheet.branchId,
-      teacherProfileId: profile.id,
-      schoolClassId: sheet.classSubject.schoolClassId,
-      academicSessionId: sheet.classSubject.academicSessionId,
-      status: "ACTIVE",
-      effectiveFrom: { lte: sheet.academicTerm.endDate },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: sheet.academicTerm.startDate } }],
-    },
-  });
-  return ctas.some((c) => armFilterCompatible(sheet.classArmId, c.classArmId));
 }
 
 export async function publishSheetVersionAtomic(
@@ -271,11 +265,52 @@ export async function listResultSheets(
   const branchId = await resolveOperationalBranchId(actor, filters.branchId);
   const prisma = getPrismaClient();
 
+  const hasBranchOversight =
+    actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
+    actor.permissions.includes(PERMISSIONS.RESULTS_PUBLISH) ||
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+
+  let teacherScopeFilter: Record<string, unknown> | undefined;
+  if (!hasBranchOversight) {
+    const profile = await prisma.teacherProfile.findFirst({
+      where: { branchId, accountId: actor.id },
+      include: {
+        classTeacherAssignments: {
+          where: { status: "ACTIVE" },
+          select: { schoolClassId: true, academicSessionId: true },
+        },
+        teachingAssignments: {
+          where: { status: "ACTIVE" },
+          select: { classSubjectId: true },
+        },
+      },
+    });
+    const orFilters: Array<Record<string, unknown>> = [];
+    if (profile?.teachingAssignments.length) {
+      orFilters.push({
+        classSubjectId: { in: profile.teachingAssignments.map((t) => t.classSubjectId) },
+      });
+    }
+    if (profile?.classTeacherAssignments.length) {
+      for (const cta of profile.classTeacherAssignments) {
+        orFilters.push({
+          classSubject: {
+            schoolClassId: cta.schoolClassId,
+            academicSessionId: cta.academicSessionId,
+          },
+        });
+      }
+    }
+    teacherScopeFilter = orFilters.length > 0 ? { OR: orFilters } : { id: { in: [] } };
+  }
+
   return prisma.resultSheet.findMany({
     where: {
       branchId,
       ...(filters.academicTermId ? { academicTermId: filters.academicTermId } : {}),
       ...(filters.status ? { status: filters.status as never } : {}),
+      ...(teacherScopeFilter ?? {}),
     },
     include: {
       classSubject: {
@@ -543,6 +578,8 @@ export async function openOrEnsureResultSheet(
     );
   }
 
+  await assertResultUploadWindowOpen(prisma, branchId, actor);
+
   const canBypassTeacherScope =
     actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
     actor.permissions.includes(PERMISSIONS.ASSESSMENT_CONFIGURE);
@@ -609,6 +646,7 @@ export async function initializeResultSheet(
   const prisma = getPrismaClient();
 
   const createdSheetId = await prisma.$transaction(async (tx) => {
+    await assertResultUploadWindowOpen(tx, branchId, actor);
     const settings = await tx.branchSettings.findUnique({
       where: { branchId },
     });
@@ -685,6 +723,7 @@ export async function syncResultSheetRoster(
   const prisma = getPrismaClient();
 
   return prisma.$transaction(async (tx) => {
+    await assertResultUploadWindowOpen(tx, branchId, actor);
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       include: {
@@ -737,6 +776,7 @@ export async function saveResultSheetScores(
   const prisma = getPrismaClient();
 
   return prisma.$transaction(async (tx) => {
+    await assertResultUploadWindowOpen(tx, branchId, actor);
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
       include: {
@@ -761,6 +801,7 @@ export async function saveResultSheetScores(
       );
     }
 
+    await assertResultUploadWindowOpen(tx, branchId, actor);
     await resolveSheetEditingAssignment(actor, tx, sheet);
 
     const componentMap = new Map(sheet.assessmentStructure.components.map((c) => [c.id, c]));
@@ -981,6 +1022,8 @@ export async function submitResultSheet(
 
     const authority = await resolveSheetEditingAssignment(actor, tx, sheet);
 
+    await assertResultUploadWindowOpen(tx, branchId, actor);
+
     await tx.assessmentStructure.update({
       where: { id: sheet.assessmentStructureId },
       data: { status: "LOCKED" },
@@ -1000,7 +1043,6 @@ export async function submitResultSheet(
     });
 
     const now = new Date();
-    const selfReviewRouted = false;
     const nextStatus: "UNDER_BRANCH_REVIEW" | "PUBLISHED" =
       sheet.approvalModeSnapshot === "DIRECT_PUBLISH"
         ? "PUBLISHED"
@@ -1024,7 +1066,7 @@ export async function submitResultSheet(
         actor.id,
         "DIRECT_PUBLISHED_ON_SUBMIT",
       );
-      return { submission, selfReviewRouted, ...published };
+      return { submission, ...published };
     }
 
     const updatedSheet = await tx.resultSheet.update({
@@ -1045,12 +1087,11 @@ export async function submitResultSheet(
         afterData: {
           submissionId: submission.id,
           nextStatus,
-          selfReviewRouted,
         },
       },
     });
 
-    return { sheet: updatedSheet, submission, selfReviewRouted };
+    return { sheet: updatedSheet, submission };
   });
 
   await recordBranchAudit(actor, branchId, {
@@ -1069,121 +1110,6 @@ export async function submitResultSheet(
   }
 
   return submitted;
-}
-
-export async function reviewAsClassTeacher(
-  actor: AuthAccountDto,
-  sheetId: string,
-  decision: "APPROVED" | "RETURNED_FOR_CORRECTION",
-  reviewNote?: string,
-  requestedBranchId?: string,
-) {
-  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
-  const prisma = getPrismaClient();
-
-  const reviewed = await prisma.$transaction(async (tx) => {
-    const sheet = await tx.resultSheet.findFirst({
-      where: { id: sheetId, branchId },
-      include: {
-        submissions: { orderBy: { submissionNumber: "desc" }, take: 1 },
-      },
-    });
-    if (!sheet || sheet.status !== "UNDER_CLASS_TEACHER_REVIEW" || !sheet.submissions[0]) {
-      throw new ApiHttpError(
-        409,
-        ERROR_CODES.CONFLICT,
-        "Result sheet is not awaiting Class Teacher review",
-      );
-    }
-
-    const submission = sheet.submissions[0];
-    const reviewCount = await tx.resultReview.count({
-      where: { submissionId: submission.id, reviewStage: "CLASS_TEACHER_REVIEW" },
-    });
-
-    const review = await tx.resultReview.create({
-      data: {
-        branchId,
-        resultSheetId: sheet.id,
-        submissionId: submission.id,
-        reviewStage: "CLASS_TEACHER_REVIEW",
-        decision,
-        reviewedByAccountId: actor.id,
-        reviewNote: reviewNote ?? null,
-        reviewSequence: reviewCount + 1,
-      },
-    });
-
-    if (decision === "RETURNED_FOR_CORRECTION") {
-      await tx.resultSheetSubmission.update({
-        where: { id: submission.id },
-        data: { status: "RETURNED_FOR_CORRECTION" },
-      });
-      const updated = await tx.resultSheet.update({
-        where: { id: sheet.id },
-        data: { status: "RETURNED_FOR_CORRECTION" },
-      });
-      await tx.resultAuditLog.create({
-        data: {
-          branchId,
-          resultSheetId: sheet.id,
-          actorAccountId: actor.id,
-          action: "CLASS_TEACHER_RETURNED",
-          reason: reviewNote ?? null,
-        },
-      });
-      return { sheet: updated, review };
-    }
-
-    await tx.resultSheetSubmission.update({
-      where: { id: submission.id },
-      data: { status: "ACCEPTED" },
-    });
-
-    if (sheet.approvalModeSnapshot === "DIRECT_PUBLISH") {
-      const published = await publishSheetVersionAtomic(
-        tx,
-        sheet.id,
-        actor.id,
-        "CLASS_TEACHER_DIRECT_PUBLISHED",
-      );
-      return { review, ...published };
-    }
-
-    const updated = await tx.resultSheet.update({
-      where: { id: sheet.id },
-      data: { status: "UNDER_BRANCH_REVIEW" },
-    });
-    await tx.resultAuditLog.create({
-      data: {
-        branchId,
-        resultSheetId: sheet.id,
-        actorAccountId: actor.id,
-        action: "CLASS_TEACHER_APPROVED",
-        reason: reviewNote ?? null,
-      },
-    });
-    return { sheet: updated, review };
-  });
-
-  await recordBranchAudit(actor, branchId, {
-    actionType:
-      reviewed.sheet.status === "PUBLISHED"
-        ? "RESULT_SHEET_PUBLISHED"
-        : decision === "APPROVED"
-          ? "RESULT_SHEET_REVIEWED"
-          : "RESULT_SHEET_RETURNED",
-    targetType: "RESULT_SHEET",
-    targetId: sheetId,
-    summary:
-      reviewed.sheet.status === "PUBLISHED"
-        ? "Class Teacher verified and published result sheet"
-        : decision === "APPROVED"
-          ? "Class Teacher verified result sheet for Branch approval"
-          : "Class Teacher returned result sheet for correction",
-  });
-
-  return reviewed;
 }
 
 export async function decideAsBranchApprover(
@@ -1352,16 +1278,39 @@ export async function reopenPublishedResultSheet(
   const prisma = getPrismaClient();
 
   const reopened = await prisma.$transaction(async (tx) => {
+    await assertResultUploadWindowOpen(tx, branchId, actor);
     const sheet = await tx.resultSheet.findFirst({
       where: { id: sheetId, branchId },
+      include: {
+        classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true } },
+      },
     });
     if (!sheet || sheet.status !== "PUBLISHED") {
       throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Only PUBLISHED result sheets can be reopened");
     }
 
+    const hasBranchReopen =
+      actor.permissions.includes(PERMISSIONS.RESULTS_CORRECT) ||
+      actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+    if (!hasBranchReopen) {
+      await assertResultUploadWindowOpen(tx, branchId, actor);
+    await resolveSheetEditingAssignment(actor, tx, sheet);
+    }
+
     const updated = await tx.resultSheet.update({
       where: { id: sheet.id },
       data: { status: "REOPENED" },
+    });
+
+    const addedCount = await syncRosterIntoSheetTx(tx, {
+      branchId,
+      sheetId: sheet.id,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      academicSessionId: sheet.academicTerm.academicSessionId,
+      termStartDate: sheet.academicTerm.startDate,
+      termEndDate: sheet.academicTerm.endDate,
+      classArmId: sheet.classArmId,
     });
 
     await tx.resultAuditLog.create({
@@ -1371,12 +1320,12 @@ export async function reopenPublishedResultSheet(
         actorAccountId: actor.id,
         action: "REOPENED",
         beforeData: { status: sheet.status, currentVersion: sheet.currentVersion },
-        afterData: { status: "REOPENED" },
+        afterData: { status: "REOPENED", syncedStudents: addedCount },
         reason,
       },
     });
 
-    return { sheet: updated };
+    return { sheet: updated, addedCount };
   });
 
   await recordBranchAudit(actor, branchId, {
@@ -1388,4 +1337,80 @@ export async function reopenPublishedResultSheet(
   });
 
   return reopened;
+}
+
+export async function withdrawSubmittedResultSheet(
+  actor: AuthAccountDto,
+  sheetId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const withdrawn = await prisma.$transaction(async (tx) => {
+    await assertResultUploadWindowOpen(tx, branchId, actor);
+
+    const sheet = await tx.resultSheet.findFirst({
+      where: { id: sheetId, branchId },
+      include: {
+        classSubject: { select: { schoolClassId: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true } },
+      },
+    });
+    if (!sheet) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
+    }
+    if (sheet.status !== "UNDER_BRANCH_REVIEW") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Only sheets awaiting branch approval can be withdrawn for editing.",
+      );
+    }
+
+    await resolveSheetEditingAssignment(actor, tx, sheet);
+
+    await tx.resultSheetSubmission.updateMany({
+      where: { resultSheetId: sheet.id, status: "SUBMITTED" },
+      data: { status: "SUPERSEDED" },
+    });
+
+    const nextStatus = sheet.currentVersion > 0 ? "REOPENED" : "DRAFT";
+    const updated = await tx.resultSheet.update({
+      where: { id: sheet.id },
+      data: { status: nextStatus },
+    });
+
+    const addedCount = await syncRosterIntoSheetTx(tx, {
+      branchId,
+      sheetId: sheet.id,
+      schoolClassId: sheet.classSubject.schoolClassId,
+      academicSessionId: sheet.academicTerm.academicSessionId,
+      termStartDate: sheet.academicTerm.startDate,
+      termEndDate: sheet.academicTerm.endDate,
+      classArmId: sheet.classArmId,
+    });
+
+    await tx.resultAuditLog.create({
+      data: {
+        branchId,
+        resultSheetId: sheet.id,
+        actorAccountId: actor.id,
+        action: "SUBMISSION_WITHDRAWN",
+        beforeData: { status: sheet.status },
+        afterData: { status: nextStatus, syncedStudents: addedCount },
+      },
+    });
+
+    return { sheet: updated, addedCount };
+  });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "RESULT_SHEET_WITHDRAWN",
+    targetType: "RESULT_SHEET",
+    targetId: sheetId,
+    summary: "Teacher withdrew submitted result sheet back to editable status while upload window is open",
+  });
+
+  return withdrawn;
 }

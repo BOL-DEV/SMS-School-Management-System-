@@ -73,8 +73,6 @@ function statusLabel(status: string): string {
   switch (status) {
     case "DRAFT":
       return "Draft";
-    case "UNDER_CLASS_TEACHER_REVIEW":
-      return "Awaiting CT Review";
     case "UNDER_BRANCH_REVIEW":
       return "Awaiting Approval";
     case "RETURNED_FOR_CORRECTION":
@@ -160,7 +158,6 @@ export default function ResultsConsolePage() {
   const draftCount = sheets.filter(
     (s) => s.status === "DRAFT" || s.status === "RETURNED_FOR_CORRECTION",
   ).length;
-  const ctReviewCount = sheets.filter((s) => s.status === "UNDER_CLASS_TEACHER_REVIEW").length;
   const branchApprovalCount = sheets.filter((s) => s.status === "UNDER_BRANCH_REVIEW").length;
   const publishedCount = sheets.filter((s) => s.status === "PUBLISHED").length;
   const reopenedCount = sheets.filter((s) => s.status === "REOPENED").length;
@@ -208,7 +205,7 @@ export default function ResultsConsolePage() {
         <KpiCard
           label="Awaiting Approval"
           value={branchApprovalCount}
-          subtext={`${ctReviewCount} in CT review`}
+          subtext="Submitted for branch review"
           icon={<FileCheck2 className="w-4 h-4" />}
           tone="info"
         />
@@ -263,7 +260,6 @@ export default function ResultsConsolePage() {
                 >
                   <option value="ALL">Status: All</option>
                   <option value="UNDER_BRANCH_REVIEW">Awaiting Approval</option>
-                  <option value="UNDER_CLASS_TEACHER_REVIEW">In CT Review</option>
                   <option value="DRAFT">Draft</option>
                   <option value="RETURNED_FOR_CORRECTION">Returned</option>
                   <option value="PUBLISHED">Published</option>
@@ -304,7 +300,6 @@ export default function ResultsConsolePage() {
                   </div>
                   <p className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)]">
                     {s.academicTerm.name} · {s.resultEntryModeSnapshot}
-                    {s.currentVersion > 0 ? ` · v${s.currentVersion}` : ""}
                   </p>
                 </button>
               ))}
@@ -329,7 +324,6 @@ export default function ResultsConsolePage() {
                     {selected.classSubject
                       ? `${selected.classSubject.schoolClass.name} · ${selected.classSubject.subject.name}`
                       : "Result Sheet"}
-                    {selected.currentVersion > 0 ? ` · v${selected.currentVersion}` : ""}
                   </span>
                   <StatusBadge status={selected.status} dot>
                     {statusLabel(selected.status)}

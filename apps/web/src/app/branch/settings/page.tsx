@@ -35,6 +35,7 @@ interface BranchSettingsDto {
   cumulativeVisibilityMode: "AFTER_EACH_TERM_PUBLICATION" | "MANUAL_RELEASE" | "ANNUAL_ONLY";
   annualResultMode: "REQUIRED" | "OPTIONAL";
   allowSingleTermCumulative: boolean;
+  resultUploadOpen: boolean;
 }
 
 interface BranchAdminAccountItem {
@@ -314,7 +315,8 @@ export default function BranchSettingsPage() {
     settings &&
       initialSettings &&
       (settings.resultEntryMode !== initialSettings.resultEntryMode ||
-        settings.approvalMode !== initialSettings.approvalMode),
+        settings.approvalMode !== initialSettings.approvalMode ||
+        settings.resultUploadOpen !== initialSettings.resultUploadOpen),
   );
 
   const isEditAdminDirty = (() => {
@@ -353,10 +355,33 @@ export default function BranchSettingsPage() {
               <h2 className="text-sm font-semibold">Result Entry &amp; Approval Policy</h2>
             </div>
           }
-          description="Choose whether scores are entered by Class Teachers or Subject Teachers, and whether submissions publish immediately or require Branch approval."
+          description="Control whether teachers can currently upload scores, who enters results, and whether submissions publish immediately or require Branch approval."
+          actions={
+            <StatusBadge tone={settings.resultUploadOpen ? "success" : "warning"} dot>
+              Upload Window: {settings.resultUploadOpen ? "OPEN" : "CLOSED"}
+            </StatusBadge>
+          }
         >
           <form onSubmit={handleSaveSettings} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Result Upload Window</label>
+                <select
+                  aria-label="Result Upload Window"
+                  disabled={!canEditPolicy}
+                  value={settings.resultUploadOpen ? "OPEN" : "CLOSED"}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      resultUploadOpen: e.target.value === "OPEN",
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                >
+                  <option value="OPEN">OPEN — Teachers can enter, edit &amp; submit</option>
+                  <option value="CLOSED">CLOSED — Score uploads locked</option>
+                </select>
+              </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Result Entry Mode</label>
                 <select

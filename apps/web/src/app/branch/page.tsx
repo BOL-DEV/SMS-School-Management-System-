@@ -60,7 +60,6 @@ interface BranchOverviewResponse {
   attention: {
     noActiveSession: boolean;
     awaitingBranchHeadApprovalCount: number;
-    awaitingClassTeacherReviewCount: number;
     approvedReadyToPublishCount: number;
     incompleteSheetsCount: number;
     incompleteClassNames: string[];
@@ -131,6 +130,11 @@ export default function BranchConsolePage() {
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
+        const target = routePathForAccount(res.account);
+        if (target !== "/branch") {
+          router.replace(target);
+          return;
+        }
         setAccount(res.account);
         if (res.account.scopeType === "BRANCH" && res.account.branchId) {
           await loadOverview(res.account.branchId);
@@ -250,22 +254,6 @@ export default function BranchConsolePage() {
       tone: "warning",
       href: "/branch/results",
       cta: "Review Results",
-    });
-  }
-
-  if (
-    entryMode === "SUBJECT_TEACHER" &&
-    (overview?.attention.awaitingClassTeacherReviewCount ?? 0) > 0
-  ) {
-    const count = overview!.attention.awaitingClassTeacherReviewCount;
-    attentionItems.push({
-      id: "awaiting-ct-review",
-      title: "Results awaiting Class Teacher review",
-      description: `${count} subject result sheet(s) submitted by Subject Teachers for Class Teacher verification.`,
-      badge: "In Review",
-      tone: "info",
-      href: "/branch/results",
-      cta: "View Progress",
     });
   }
 

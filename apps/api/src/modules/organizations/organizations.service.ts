@@ -1124,11 +1124,7 @@ export async function getOrganizationOwnerOverview(actor: AuthAccountDto, idOrSl
         publishedSheets += row._count._all;
       } else if (row.status === "APPROVED") {
         approvedSheets += row._count._all;
-      } else if (
-        row.status === "SUBMITTED" ||
-        row.status === "UNDER_CLASS_TEACHER_REVIEW" ||
-        row.status === "UNDER_BRANCH_REVIEW"
-      ) {
+      } else if (row.status === "SUBMITTED" || row.status === "UNDER_BRANCH_REVIEW") {
         submittedSheets += row._count._all;
       } else {
         draftSheets += row._count._all;

@@ -137,6 +137,7 @@ export const updateBranchSettingsSchema = z.object({
   cumulativeVisibilityMode: cumulativeVisibilityModeSchema.optional(),
   annualResultMode: annualResultModeSchema.optional(),
   allowSingleTermCumulative: z.boolean().optional(),
+  resultUploadOpen: z.boolean().optional(),
 });
 export type UpdateBranchSettingsDto = z.infer<typeof updateBranchSettingsSchema>;
 

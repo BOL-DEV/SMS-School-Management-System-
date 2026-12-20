@@ -33,10 +33,10 @@ import {
   openOrEnsureResultSheet,
   publishApprovedResultSheet,
   reopenPublishedResultSheet,
-  reviewAsClassTeacher,
   saveResultSheetScores,
   submitResultSheet,
   syncResultSheetRoster,
+  withdrawSubmittedResultSheet,
 } from "./results.service.js";
 
 const router = Router();
@@ -173,28 +173,6 @@ router.post(
 );
 
 router.post(
-  "/sheets/:sheetId/class-teacher-review",
-  requirePermission(PERMISSIONS.RESULTS_REVIEW),
-  async (req, res, next) => {
-    try {
-      const authReq = req as AuthenticatedRequest;
-      const input = reviewResultSheetSchema.parse(req.body);
-      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
-      const result = await reviewAsClassTeacher(
-        authReq.auth!.account,
-        String(req.params.sheetId),
-        input.decision,
-        input.reviewNote,
-        branchId,
-      );
-      res.status(200).json(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-router.post(
   "/sheets/:sheetId/branch-decision",
   requirePermission(PERMISSIONS.RESULTS_APPROVE),
   async (req, res, next) => {
@@ -238,7 +216,7 @@ router.post(
 
 router.post(
   "/sheets/:sheetId/reopen",
-  requirePermission(PERMISSIONS.RESULTS_CORRECT),
+  requirePermission(PERMISSIONS.RESULTS_CORRECT, PERMISSIONS.RESULTS_ENTER),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -248,6 +226,25 @@ router.post(
         authReq.auth!.account,
         String(req.params.sheetId),
         input.reason,
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/sheets/:sheetId/withdraw",
+  requirePermission(PERMISSIONS.RESULTS_SUBMIT, PERMISSIONS.RESULTS_ENTER),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await withdrawSubmittedResultSheet(
+        authReq.auth!.account,
+        String(req.params.sheetId),
         branchId,
       );
       res.status(200).json(result);
