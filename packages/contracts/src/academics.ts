@@ -54,6 +54,9 @@ export const createSchoolClassSchema = z.object({
   name: z.string().trim().min(1).max(80),
   code: z.string().trim().toUpperCase().min(1).max(40),
   displayOrder: z.number().int().min(0).max(500).optional(),
+  isGraduatingClass: z.boolean().default(false).optional(),
+  allowNextClassPromotion: z.boolean().default(false).optional(),
+  defaultNextClassId: z.string().uuid().nullable().optional(),
 });
 export type CreateSchoolClassDto = z.infer<typeof createSchoolClassSchema>;
 
@@ -62,6 +65,9 @@ export const updateSchoolClassSchema = z
     name: z.string().trim().min(1).max(80).optional(),
     code: z.string().trim().toUpperCase().min(1).max(40).optional(),
     displayOrder: z.number().int().min(0).max(500).nullable().optional(),
+    isGraduatingClass: z.boolean().optional(),
+    allowNextClassPromotion: z.boolean().optional(),
+    defaultNextClassId: z.string().uuid().nullable().optional(),
     status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

@@ -1,6 +1,7 @@
 import { getPrismaClient } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AssignClassSubjectDto,
   type AuthAccountDto,
   type CreateAcademicSessionDto,
@@ -70,6 +71,49 @@ export async function listSessions(actor: AuthAccountDto, requestedBranchId?: st
   });
 }
 
+async function copyClassSubjectsToSessionTx(
+  tx: Parameters<Parameters<ReturnType<typeof getPrismaClient>["$transaction"]>[0]>[0],
+  branchId: string,
+  targetSessionId: string,
+  preferredSourceSessionId?: string,
+) {
+  let sourceSessionId = preferredSourceSessionId ?? null;
+  if (!sourceSessionId) {
+    const candidate = await tx.academicSession.findFirst({
+      where: {
+        branchId,
+        id: { not: targetSessionId },
+        classSubjects: { some: { status: "ACTIVE" } },
+      },
+      orderBy: [{ status: "asc" }, { startDate: "desc" }],
+      select: { id: true },
+    });
+    sourceSessionId = candidate?.id ?? null;
+  }
+  if (!sourceSessionId || sourceSessionId === targetSessionId) return 0;
+
+  const sourceOfferings = await tx.classSubject.findMany({
+    where: { branchId, academicSessionId: sourceSessionId, status: "ACTIVE" },
+    select: { schoolClassId: true, subjectId: true, displayOrder: true },
+  });
+  if (sourceOfferings.length === 0) return 0;
+
+  const result = await tx.classSubject.createMany({
+    data: sourceOfferings.map((item) => ({
+      branchId,
+      schoolClassId: item.schoolClassId,
+      subjectId: item.subjectId,
+      academicSessionId: targetSessionId,
+      displayOrder: item.displayOrder,
+      status: "ACTIVE",
+    })),
+    skipDuplicates: true,
+  });
+  return result.count;
+}
+
+export { copyClassSubjectsToSessionTx };
+
 export async function createSession(actor: AuthAccountDto, input: CreateAcademicSessionDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const startDate = parseIsoDateUtc(input.startDate);
@@ -122,16 +166,20 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
     }
   }
 
-  const created = await prisma.academicSession.create({
-    data: {
-      branchId,
-      name: input.name,
-      code: input.code ?? null,
-      startDate,
-      endDate,
-      status: input.activateImmediately ? "ACTIVE" : "DRAFT",
-      createdByAccountId: actor.id,
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    const row = await tx.academicSession.create({
+      data: {
+        branchId,
+        name: input.name,
+        code: input.code ?? null,
+        startDate,
+        endDate,
+        status: input.activateImmediately ? "ACTIVE" : "DRAFT",
+        createdByAccountId: actor.id,
+      },
+    });
+    await copyClassSubjectsToSessionTx(tx, branchId, row.id);
+    return row;
   });
 
   await recordAcademicAudit(actor, branchId, {
@@ -223,24 +271,25 @@ export async function activateSession(
       throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Archived session cannot be activated");
     }
 
+    const activeBefore = await tx.academicSession.findFirst({
+      where: { branchId, status: "ACTIVE", id: { not: sessionId } },
+      select: { id: true, name: true },
+    });
+
     if (completePreviousActive) {
       await tx.academicSession.updateMany({
         where: { branchId, status: "ACTIVE", id: { not: sessionId } },
         data: { status: "COMPLETED" },
       });
-    } else {
-      const activeOther = await tx.academicSession.findFirst({
-        where: { branchId, status: "ACTIVE", id: { not: sessionId } },
-        select: { id: true, name: true },
-      });
-      if (activeOther) {
-        throw new ApiHttpError(
-          409,
-          ERROR_CODES.CONFLICT,
-          `Cannot activate "${target.name}" while "${activeOther.name}" is still ACTIVE.`,
-        );
-      }
+    } else if (activeBefore) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Cannot activate "${target.name}" while "${activeBefore.name}" is still ACTIVE.`,
+      );
     }
+
+    await copyClassSubjectsToSessionTx(tx, branchId, target.id, activeBefore?.id);
 
     return tx.academicSession.update({
       where: { id: target.id },
@@ -346,12 +395,28 @@ export async function deleteSession(
 
   const hasSessionDeps =
     existing._count.studentEnrollments > 0 ||
-    existing._count.classSubjects > 0 ||
     existing._count.classTeacherAssignments > 0 ||
     existing._count.cumulativeResultSnapshots > 0 ||
     existing._count.annualResults > 0 ||
     existing._count.reportCardGenerationBatches > 0 ||
     existing._count.generatedReportCards > 0;
+
+  const usedClassSubjectCount =
+    existing._count.classSubjects > 0
+      ? await prisma.classSubject.count({
+          where: {
+            academicSessionId: existing.id,
+            branchId,
+            OR: [
+              { teachingAssignments: { some: {} } },
+              { teachingAssignmentRequests: { some: {} } },
+              { assessmentStructures: { some: {} } },
+              { resultSheets: { some: {} } },
+              { annualResultSubjects: { some: {} } },
+            ],
+          },
+        })
+      : 0;
 
   const hasTermDeps = existing.terms.some(
     (t) =>
@@ -366,15 +431,20 @@ export async function deleteSession(
       t._count.billingCredits > 0,
   );
 
-  if (hasSessionDeps || hasTermDeps) {
+  if (hasSessionDeps || usedClassSubjectCount > 0 || hasTermDeps) {
     throw new ApiHttpError(
       409,
       ERROR_CODES.CONFLICT,
-      `Cannot delete academic session "${existing.name}" because student enrollments, subjects, teacher assignments, results, reports, or billing records already reference it.`,
+      `Cannot delete academic session "${existing.name}" because student enrollments, teacher assignments, results, reports, or billing records already reference it.`,
     );
   }
 
   await prisma.$transaction(async (tx) => {
+    if (existing._count.classSubjects > 0) {
+      await tx.classSubject.deleteMany({
+        where: { academicSessionId: existing.id, branchId },
+      });
+    }
     if (existing.terms.length > 0) {
       await tx.academicTerm.deleteMany({
         where: { academicSessionId: existing.id, branchId },
@@ -658,14 +728,49 @@ export async function listClasses(actor: AuthAccountDto, requestedBranchId?: str
     where: { branchId },
     include: {
       arms: { orderBy: [{ displayOrder: "asc" }, { name: "asc" }] },
+      defaultNextClass: { select: { id: true, name: true, code: true } },
     },
     orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
   });
 }
 
+async function resolveDefaultNextClassId(
+  prisma: ReturnType<typeof getPrismaClient>,
+  branchId: string,
+  requestedNextClassId: string | null | undefined,
+  selfClassId?: string,
+): Promise<string | null> {
+  if (!requestedNextClassId) return null;
+  if (selfClassId && requestedNextClassId === selfClassId) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Default next class cannot point to the same class.",
+    );
+  }
+  const target = await prisma.schoolClass.findFirst({
+    where: { id: requestedNextClassId, branchId },
+    select: { id: true },
+  });
+  if (!target) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "Default next class does not belong to this branch.",
+    );
+  }
+  return target.id;
+}
+
 export async function createClass(actor: AuthAccountDto, input: CreateSchoolClassDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
+  const isGraduatingClass = Boolean(input.isGraduatingClass);
+  const allowNextClassPromotion = isGraduatingClass ? Boolean(input.allowNextClassPromotion) : false;
+  const defaultNextClassId =
+    isGraduatingClass && !allowNextClassPromotion
+      ? null
+      : await resolveDefaultNextClassId(prisma, branchId, input.defaultNextClassId);
 
   const createdClass = await prisma.schoolClass.create({
     data: {
@@ -673,8 +778,14 @@ export async function createClass(actor: AuthAccountDto, input: CreateSchoolClas
       name: input.name,
       code: input.code,
       displayOrder: input.displayOrder ?? null,
+      isGraduatingClass,
+      allowNextClassPromotion,
+      defaultNextClassId,
     },
-    include: { arms: true },
+    include: {
+      arms: true,
+      defaultNextClass: { select: { id: true, name: true, code: true } },
+    },
   });
 
   await recordAcademicAudit(actor, branchId, {
@@ -703,15 +814,41 @@ export async function updateClass(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class not found in branch");
   }
 
+  const nextIsGraduating =
+    input.isGraduatingClass !== undefined ? input.isGraduatingClass : existing.isGraduatingClass;
+  const nextAllowNextPromotion = nextIsGraduating
+    ? input.allowNextClassPromotion !== undefined
+      ? input.allowNextClassPromotion
+      : existing.allowNextClassPromotion
+    : false;
+  let nextDefaultNextClassId = existing.defaultNextClassId;
+  if (input.defaultNextClassId !== undefined) {
+    nextDefaultNextClassId = await resolveDefaultNextClassId(
+      prisma,
+      branchId,
+      input.defaultNextClassId,
+      existing.id,
+    );
+  }
+  if (nextIsGraduating && !nextAllowNextPromotion) {
+    nextDefaultNextClassId = null;
+  }
+
   const updatedClass = await prisma.schoolClass.update({
     where: { id: existing.id },
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.code !== undefined ? { code: input.code } : {}),
       ...(input.displayOrder !== undefined ? { displayOrder: input.displayOrder } : {}),
+      isGraduatingClass: nextIsGraduating,
+      allowNextClassPromotion: nextAllowNextPromotion,
+      defaultNextClassId: nextDefaultNextClassId,
       ...(input.status !== undefined ? { status: input.status } : {}),
     },
-    include: { arms: true },
+    include: {
+      arms: true,
+      defaultNextClass: { select: { id: true, name: true, code: true } },
+    },
   });
 
   await recordAcademicAudit(actor, branchId, {
@@ -809,6 +946,40 @@ export async function createSubject(actor: AuthAccountDto, input: CreateSubjectD
   });
 }
 
+async function assertCanManageClassSubjects(
+  prisma: ReturnType<typeof getPrismaClient>,
+  actor: AuthAccountDto,
+  branchId: string,
+  academicSessionId: string,
+  schoolClassIds: string[],
+) {
+  const hasBranchSubjectManage =
+    actor.permissions.includes(PERMISSIONS.SUBJECTS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+
+  if (hasBranchSubjectManage) return;
+
+  const assignments = await prisma.classTeacherAssignment.findMany({
+    where: {
+      branchId,
+      academicSessionId,
+      schoolClassId: { in: schoolClassIds },
+      status: "ACTIVE",
+      teacherProfile: { accountId: actor.id },
+    },
+    select: { schoolClassId: true },
+  });
+  const allowedClassIds = new Set(assignments.map((a) => a.schoolClassId));
+  if (schoolClassIds.some((id) => !allowedClassIds.has(id))) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only Branch Administrators or the active Class Teacher assigned to this class can manage subjects under it.",
+    );
+  }
+}
+
 export async function createSubjectUnderClasses(
   actor: AuthAccountDto,
   input: CreateClassSubjectOfferingDto,
@@ -817,6 +988,14 @@ export async function createSubjectUnderClasses(
   const prisma = getPrismaClient();
   const uniqueClassIds = [...new Set(input.schoolClassIds)];
   const subjectName = input.subjectName.trim();
+
+  await assertCanManageClassSubjects(
+    prisma,
+    actor,
+    branchId,
+    input.academicSessionId,
+    uniqueClassIds,
+  );
 
   const [session, classes] = await Promise.all([
     prisma.academicSession.findFirst({
@@ -970,6 +1149,14 @@ export async function deleteClassSubjectOffering(
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class subject offering not found in branch");
   }
+
+  await assertCanManageClassSubjects(
+    prisma,
+    actor,
+    branchId,
+    existing.academicSessionId,
+    [existing.schoolClassId],
+  );
 
   if (existing._count.teachingAssignments > 0) {
     throw new ApiHttpError(
