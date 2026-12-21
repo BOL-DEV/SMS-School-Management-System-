@@ -1715,11 +1715,167 @@ export async function streamSignedReportPdf(
   const prisma = getPrismaClient();
   const card = await prisma.generatedReportCard.findUnique({
     where: { id: cardId },
-    select: { fileStorageKey: true, fileName: true, mimeType: true, status: true },
+    select: {
+      branchId: true,
+      reportScope: true,
+      academicTermId: true,
+      academicSessionId: true,
+      studentEnrollmentId: true,
+      contentSnapshot: true,
+      fileStorageKey: true,
+      fileName: true,
+      mimeType: true,
+      status: true,
+      branch: {
+        select: {
+          name: true,
+          address: true,
+          phoneNumber: true,
+          organization: { select: { name: true, logoUrl: true } },
+        },
+      },
+    },
   });
 
   if (!card || !card.fileStorageKey || card.status === "REVOKED") {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF unavailable");
+  }
+
+  const snap = card.contentSnapshot as Record<string, unknown> | null;
+  if (snap && typeof snap === "object" && Array.isArray(snap.subjects)) {
+    const [activeTemplateVersion, branchSettings, resolvedGrading] = await Promise.all([
+      prisma.reportCardTemplateVersion.findFirst({
+        where: { branchId: card.branchId, status: "ACTIVE" },
+        orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+        select: { definition: true },
+      }),
+      prisma.branchSettings.findUnique({
+        where: { branchId: card.branchId },
+        select: { showSubjectPosition: true, showClassPosition: true },
+      }),
+      resolveGradingBandsForSession(prisma, card.branchId).catch(() => ({ bands: [] })),
+    ]);
+
+    const showSubjectPos = Boolean(branchSettings?.showSubjectPosition);
+    const showClassPos = Boolean(branchSettings?.showClassPosition);
+    let subjectPositions: Map<string, RankedPosition> | undefined;
+    let classPosition: RankedPosition | null = null;
+
+    if (
+      card.reportScope === "TERM" &&
+      card.academicTermId &&
+      card.academicSessionId &&
+      (showSubjectPos || showClassPos)
+    ) {
+      const placement = await prisma.studentClassPlacement.findFirst({
+        where: { studentEnrollmentId: card.studentEnrollmentId, effectiveTo: null },
+        orderBy: { effectiveFrom: "desc" },
+        select: { schoolClassId: true },
+      });
+      if (placement) {
+        const posData = await computeClassPositionsForTerms({
+          branchId: card.branchId,
+          schoolClassId: placement.schoolClassId,
+          academicSessionId: card.academicSessionId,
+          academicTermIds: [card.academicTermId],
+          includeSubjectPosition: showSubjectPos,
+          includeClassPosition: showClassPos,
+        });
+        subjectPositions = posData.subjectPositionsByEnrollment.get(card.studentEnrollmentId);
+        classPosition = posData.classPositionByEnrollment.get(card.studentEnrollmentId) ?? null;
+      }
+    }
+
+    const snapStudent = (snap.student ?? {}) as { admissionNumber?: string; fullName?: string };
+    const snapSubjects = snap.subjects as Array<Record<string, unknown>>;
+    const snapComments = Array.isArray(snap.comments)
+      ? (snap.comments as Array<{ type: string; body: string }>)
+      : [];
+
+    const payload: ReportPdfPayload = {
+      scope: card.reportScope === "ANNUAL" ? "ANNUAL" : "TERM",
+      school: {
+        organizationName:
+          card.branch.organization.name || String(snap.organizationName ?? "School"),
+        branchName: card.branch.name || String(snap.branchName ?? "Branch"),
+        address: card.branch.address,
+        phone: card.branch.phoneNumber,
+        logoUrl: card.branch.organization.logoUrl,
+      },
+      sessionName: String(snap.sessionName ?? ""),
+      periodLabel:
+        card.reportScope === "ANNUAL"
+          ? `Annual Result · ${String(snap.sessionName ?? "")}`
+          : String(snap.termName ?? "Term Report"),
+      student: {
+        admissionNumber: String(snapStudent.admissionNumber ?? ""),
+        fullName: String(snapStudent.fullName ?? ""),
+        className: String(snap.className ?? ""),
+      },
+      summary: {
+        overallAverage:
+          card.reportScope === "ANNUAL"
+            ? typeof snap.overallAverageDisplay === "number"
+              ? snap.overallAverageDisplay
+              : null
+            : typeof snap.termOverallDisplay === "number"
+              ? snap.termOverallDisplay
+              : null,
+        gradeLabel: typeof snap.gradeLabel === "string" ? snap.gradeLabel : null,
+        gradeRemark: typeof snap.gradeRemark === "string" ? snap.gradeRemark : null,
+        cumulativeAverage:
+          typeof snap.cumulativeToDateDisplay === "number" ? snap.cumulativeToDateDisplay : null,
+        cumulativeStatus: typeof snap.cumulativeStatus === "string" ? snap.cumulativeStatus : null,
+        classPosition: showClassPos ? (classPosition?.label ?? null) : null,
+        showSubjectPosition: card.reportScope === "TERM" && showSubjectPos,
+        showClassPosition: card.reportScope === "TERM" && showClassPos,
+        subjectCount: snapSubjects.length,
+      },
+      subjects: snapSubjects
+        .map((s) => {
+          const code = String(s.subjectCode ?? "");
+          const pct =
+            card.reportScope === "ANNUAL"
+              ? typeof s.cumulativeAverageDisplay === "number"
+                ? s.cumulativeAverageDisplay
+                : null
+              : typeof s.percentageDisplay === "number"
+                ? s.percentageDisplay
+                : null;
+          return {
+            code,
+            name: String(s.subjectName ?? ""),
+            status: String(s.status ?? "SCORED"),
+            totalScore: typeof s.totalScore === "number" ? s.totalScore : null,
+            termCount: typeof s.eligibleTermCount === "number" ? s.eligibleTermCount : null,
+            percentageDisplay: pct,
+            gradeLabel: typeof s.gradeLabel === "string" ? s.gradeLabel : null,
+            gradeRemark: typeof s.gradeRemark === "string" ? s.gradeRemark : null,
+            subjectPosition:
+              card.reportScope === "TERM" && showSubjectPos
+                ? (subjectPositions?.get(code)?.ordinal ?? null)
+                : null,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      comments: snapComments,
+      gradingBands: resolvedGrading.bands.map((b) => ({
+        gradeLabel: b.gradeLabel,
+        minScore: b.minPercentage,
+        maxScore: b.maxPercentage,
+        remark: b.remark,
+      })),
+      templateDefinition: activeTemplateVersion?.definition as
+        | Partial<ReportTemplateDefinitionDto>
+        | undefined,
+    };
+
+    const buffer = await renderReportCardPdf(payload);
+    return {
+      buffer,
+      fileName: card.fileName ?? `${cardId}.pdf`,
+      mimeType: card.mimeType ?? "application/pdf",
+    };
   }
 
   const buffer = await readReportPdfArtifact(card.fileStorageKey);
