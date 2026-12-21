@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   classReleaseReportSchema,
   createReportTemplateSchema,
+  generateCustomStudentReportPdfSchema,
   generateReportBatchSchema,
   PERMISSIONS,
   revokeReportCardSchema,
@@ -18,6 +19,7 @@ import { reportDownloadRateLimiter } from "../../security/rate-limit.js";
 import {
   activateTemplateVersion,
   createReportTemplate,
+  generateCustomStudentReportPdf,
   generateReportBatch,
   getAdminReportCardDownloadUrl,
   listReportCards,
@@ -197,6 +199,23 @@ router.post(
         branchId,
       );
       res.status(200).json({ card });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/custom-pdf",
+  requirePermission(PERMISSIONS.REPORTS_VIEW),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = generateCustomStudentReportPdfSchema.parse(req.body);
+      const result = await generateCustomStudentReportPdf(authReq.auth!.account, input);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
+      res.status(200).send(result.buffer);
     } catch (error) {
       next(error);
     }

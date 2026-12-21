@@ -5,16 +5,18 @@ import {
   type AuthAccountDto,
   type ClassReleaseReportDto,
   type CreateReportTemplateDto,
+  type GenerateCustomStudentReportPdfDto,
   type GenerateReportBatchDto,
   type UpsertReportCommentDto,
 } from "@bolxolve/contracts";
-import { CALCULATION_POLICY_VERSION, roundHalfUp2dp } from "@bolxolve/utils";
+import { CALCULATION_POLICY_VERSION, evaluateGradingScale, roundHalfUp2dp } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { createInAppNotification } from "../notifications/notifications.service.js";
 import {
   computeCumulativeForEnrollment,
   finalizeAnnualResultForEnrollmentTx,
+  resolveGradingBandsForSession,
 } from "../results/cumulative.service.js";
 import {
   buildReportCardPdfBuffer,
@@ -833,6 +835,192 @@ export async function revokeReportCard(
   return {
     ...card,
     fileSizeBytes: card.fileSizeBytes !== null ? Number(card.fileSizeBytes) : null,
+  };
+}
+
+export async function generateCustomStudentReportPdf(
+  actor: AuthAccountDto,
+  input: GenerateCustomStudentReportPdfDto,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+  const uniqueTermIds = [...new Set(input.academicTermIds)];
+
+  const [branch, enrollment] = await Promise.all([
+    prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { name: true, organization: { select: { name: true } } },
+    }),
+    prisma.studentEnrollment.findFirst({
+      where: { id: input.studentEnrollmentId, branchId },
+      include: {
+        student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
+        academicSession: {
+          include: { terms: { orderBy: { sequenceNumber: "asc" } } },
+        },
+        classPlacements: {
+          orderBy: { effectiveFrom: "desc" },
+          take: 1,
+          include: {
+            schoolClass: { select: { id: true, name: true } },
+            classArm: { select: { id: true, name: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  if (!branch || !enrollment) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
+  }
+
+  const placement = enrollment.classPlacements[0];
+  if (!placement) {
+    throw new ApiHttpError(422, ERROR_CODES.CONSTRAINT_VIOLATION, "Student has no class placement");
+  }
+
+  const hasBranchReportAccess =
+    actor.permissions.includes(PERMISSIONS.REPORTS_GENERATE) ||
+    actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+
+  if (!hasBranchReportAccess) {
+    const cta = await prisma.classTeacherAssignment.findFirst({
+      where: {
+        branchId,
+        academicSessionId: enrollment.academicSessionId,
+        schoolClassId: placement.schoolClassId,
+        status: "ACTIVE",
+        teacherProfile: { accountId: actor.id },
+      },
+      select: { id: true },
+    });
+    if (!cta) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only Branch Administrators or the active Class Teacher assigned to this student's class can download custom report cards.",
+      );
+    }
+  }
+
+  const selectedTerms = enrollment.academicSession.terms.filter((t) =>
+    uniqueTermIds.includes(t.id),
+  );
+  if (selectedTerms.length === 0) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "Selected term(s) do not belong to the student's academic session.",
+    );
+  }
+
+  const { bands } = await resolveGradingBandsForSession(prisma, branchId);
+  const subjectResults = await prisma.studentSubjectResult.findMany({
+    where: {
+      branchId,
+      studentEnrollmentId: enrollment.id,
+      resultSheet: {
+        academicTermId: { in: selectedTerms.map((t) => t.id) },
+        status: "PUBLISHED",
+      },
+    },
+    include: {
+      resultSheet: {
+        include: {
+          academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+          classSubject: { include: { subject: { select: { id: true, name: true, code: true } } } },
+        },
+      },
+    },
+    orderBy: { resultSheet: { academicTerm: { sequenceNumber: "asc" } } },
+  });
+
+  const bySubject = new Map<
+    string,
+    { code: string; name: string; percentages: number[]; singleScore: number | null }
+  >();
+
+  for (const row of subjectResults) {
+    if (row.subjectTermStatus !== "SCORED" || row.percentage === null) continue;
+    const sub = row.resultSheet.classSubject.subject;
+    const entry = bySubject.get(sub.id) ?? {
+      code: sub.code,
+      name: sub.name,
+      percentages: [],
+      singleScore: null,
+    };
+    entry.percentages.push(Number(row.percentage));
+    if (selectedTerms.length === 1 && row.totalScore !== null) {
+      entry.singleScore = Number(row.totalScore);
+    }
+    bySubject.set(sub.id, entry);
+  }
+
+  const subjectLines: Array<{
+    code: string;
+    name: string;
+    termCount: number;
+    avgDisplay: number;
+    gradeLabel: string | null;
+  }> = [];
+
+  for (const item of [...bySubject.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const rawAvg = item.percentages.reduce((s, p) => s + p, 0) / item.percentages.length;
+    const avgDisplay = roundHalfUp2dp(rawAvg);
+    const grade = bands.length > 0 ? evaluateGradingScale(avgDisplay, bands) : null;
+    subjectLines.push({
+      code: item.code,
+      name: item.name,
+      termCount: item.percentages.length,
+      avgDisplay,
+      gradeLabel: grade?.gradeLabel ?? null,
+    });
+  }
+
+  const overallDisplay =
+    subjectLines.length > 0
+      ? roundHalfUp2dp(
+          subjectLines.reduce((sum, s) => sum + s.avgDisplay, 0) / subjectLines.length,
+        )
+      : null;
+  const overallGrade =
+    overallDisplay !== null && bands.length > 0
+      ? evaluateGradingScale(overallDisplay, bands)
+      : null;
+
+  const periodLabel =
+    selectedTerms.length === 1
+      ? selectedTerms[0]!.name
+      : `${selectedTerms.map((t) => t.name).join(" + ")} (Combined)`;
+
+  const classLabel = `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`;
+  const fullName = `${enrollment.student.lastName} ${enrollment.student.firstName}`;
+
+  const pdfLines = [
+    `BOLXOLVE SCHOOL REPORT CARD - ${branch.organization.name}`,
+    `Branch: ${branch.name} | Session: ${enrollment.academicSession.name}`,
+    `Period: ${periodLabel}`,
+    `Student: ${fullName} (${enrollment.student.admissionNumber}) | Class: ${classLabel}`,
+    `Overall Average: ${overallDisplay !== null ? `${overallDisplay.toFixed(2)}%` : "N/A"}${overallGrade ? ` | Grade: ${overallGrade.gradeLabel} (${overallGrade.remark ?? ""})` : ""}`,
+    "--------------------------------------------------------------------",
+    ...(subjectLines.length > 0
+      ? subjectLines.map(
+          (s) =>
+            `${s.code.padEnd(6)} ${s.name.slice(0, 22).padEnd(24)} ${
+              selectedTerms.length > 1 ? `${s.termCount}/${selectedTerms.length}T ` : ""
+            }${s.avgDisplay.toFixed(2)}%  ${s.gradeLabel ?? ""}`,
+        )
+      : ["No published subject results found for the selected term(s)."]),
+  ];
+
+  const safeSlug = selectedTerms
+    .map((t) => t.name.replace(/[^a-zA-Z0-9]+/g, "_"))
+    .join("-");
+  return {
+    buffer: buildReportCardPdfBuffer(pdfLines),
+    fileName: `${enrollment.student.admissionNumber}-${safeSlug}.pdf`,
   };
 }
 

@@ -73,17 +73,20 @@ export default function BranchReportsPage() {
   const [submitting, setSubmitting] = useState(false);
   const { setError, setNotice } = useFeedback();
 
-  const refreshData = useCallback(async () => {
+  const refreshData = useCallback(async (acct?: AuthAccountDto | null) => {
+    const canManagePortal = Boolean(acct?.permissions.includes("portal.manage"));
     const [cRes, sRes, clRes, psRes] = await Promise.all([
       apiFetch<{ cards: ReportCardRow[] }>("/api/v1/reports/cards"),
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
-      apiFetch<{ settings: { portalEnabled: boolean } }>("/api/v1/portal/settings"),
+      canManagePortal
+        ? apiFetch<{ settings: { portalEnabled: boolean } }>("/api/v1/portal/settings")
+        : Promise.resolve(null),
     ]);
     setCards(cRes.cards);
     setSessions(sRes.sessions);
     setClasses(clRes.classes);
-    setPortalEnabled(psRes.settings.portalEnabled);
+    if (psRes) setPortalEnabled(psRes.settings.portalEnabled);
   }, []);
 
   useEffect(() => {
@@ -92,8 +95,15 @@ export default function BranchReportsPage() {
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
-        await refreshData();
-        if (active) setLoading(false);
+        try {
+          await refreshData(res.account);
+        } catch (err) {
+          if (active) {
+            setError(err instanceof ApiClientError ? err.message : "Failed to load report cards");
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
       })
       .catch(() => {
         if (active) router.replace("/login");
@@ -101,7 +111,7 @@ export default function BranchReportsPage() {
     return () => {
       active = false;
     };
-  }, [router, refreshData]);
+  }, [router, refreshData, setError]);
 
   const handleGenerateBatch = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,7 +129,7 @@ export default function BranchReportsPage() {
         }),
       });
       setNotice(`Generated and published ${res.cards.length} report card PDF(s).`);
-      await refreshData();
+      await refreshData(account);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Batch generation blocked");
     } finally {
@@ -166,11 +176,11 @@ export default function BranchReportsPage() {
         body: JSON.stringify({ reason: revokeReason.trim() }),
       });
       setNotice(
-        `Revoked ${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}'s report card (v${revokeTarget.versionNumber}).`,
+        `Revoked ${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}'s report card.`,
       );
       setRevokeTarget(null);
       setRevokeReason("");
-      await refreshData();
+      await refreshData(account);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to revoke report card");
     } finally {
@@ -186,8 +196,11 @@ export default function BranchReportsPage() {
     (c) => c.status === "REVOKED" || c.status === "SUPERSEDED",
   ).length;
   const canRevoke = Boolean(account?.permissions.includes("reports.revoke"));
+  const canManagePortal = Boolean(account?.permissions.includes("portal.manage"));
+  const canGenerateReports = Boolean(account?.permissions.includes("reports.generate"));
 
   const filteredCards = cards.filter((c) => {
+    if (c.status === "SUPERSEDED") return false;
     const stu = c.studentEnrollment.student;
     const fullName = `${stu.lastName} ${stu.firstName}`.toLowerCase();
     const matchesSearch =
@@ -209,15 +222,19 @@ export default function BranchReportsPage() {
         title="Report Cards"
         subtitle="Generate published term and annual PDF report cards per class and control student portal release."
         meta={
-          <StatusBadge status={portalEnabled ? "ACTIVE" : "SUSPENDED"} dot>
-            Student Portal: {portalEnabled ? "OPEN" : "CLOSED"}
-          </StatusBadge>
+          canManagePortal ? (
+            <StatusBadge status={portalEnabled ? "ACTIVE" : "SUSPENDED"} dot>
+              Student Portal: {portalEnabled ? "OPEN" : "CLOSED"}
+            </StatusBadge>
+          ) : undefined
         }
         actions={
-          <SecondaryButton type="button" onClick={() => void handleTogglePortal()}>
-            <Globe className="w-3.5 h-3.5" />
-            <span>{portalEnabled ? "Close Student Portal" : "Open Student Portal"}</span>
-          </SecondaryButton>
+          canManagePortal ? (
+            <SecondaryButton type="button" onClick={() => void handleTogglePortal()}>
+              <Globe className="w-3.5 h-3.5" />
+              <span>{portalEnabled ? "Close Student Portal" : "Open Student Portal"}</span>
+            </SecondaryButton>
+          ) : undefined
         }
       />
 
@@ -254,10 +271,11 @@ export default function BranchReportsPage() {
         <InlineLoadingState label="Loading report cards..." />
       ) : (
         <div className="space-y-6">
-          <SectionCard
-            title="Release Partial or Annual Report Cards"
-            description="Term report cards publish automatically once every offered subject in a class is published. Use this control to release available Term results early or publish Annual PDFs."
-          >
+          {canGenerateReports && (
+            <SectionCard
+              title="Release Partial or Annual Report Cards"
+              description="Term report cards publish automatically once every offered subject in a class is published. Use this control to release available Term results early or publish Annual PDFs."
+            >
             <form
               onSubmit={handleGenerateBatch}
               className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
@@ -337,6 +355,7 @@ export default function BranchReportsPage() {
               </PrimaryButton>
             </form>
           </SectionCard>
+          )}
 
           <SectionCard
             title={`Issued Report Cards (${filteredCards.length})`}
@@ -481,7 +500,7 @@ export default function BranchReportsPage() {
         title="Revoke Published Report Card"
         subtitle={
           revokeTarget
-            ? `${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName} · v${revokeTarget.versionNumber}`
+            ? `${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}`
             : undefined
         }
       >

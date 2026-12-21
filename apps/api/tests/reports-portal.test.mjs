@@ -290,6 +290,24 @@ test(
         `/api/v1/portal/me/report-cards/${stuBCard.id}/download-url`,
       );
       assert.equal(crossStudentAttempt.status, 403);
+
+      // Class Teacher can generate & download a custom PDF report card for 1+ selected terms
+      const customPdfHttpRes = await fetch(`${baseUrl}/api/v1/reports/custom-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: ctClient._cookieHeader(),
+          "x-csrf-token": ctClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: enrollAId,
+          academicTermIds: [term1.id],
+        }),
+      });
+      assert.equal(customPdfHttpRes.status, 200);
+      assert.equal(customPdfHttpRes.headers.get("content-type"), "application/pdf");
+      const customPdfText = await customPdfHttpRes.text();
+      assert.ok(customPdfText.startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

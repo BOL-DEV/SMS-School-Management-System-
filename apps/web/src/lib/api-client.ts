@@ -96,8 +96,12 @@ export function routePathForAccount(account: AuthAccountDto): string {
     return "/student";
   }
   if (
-    (account.permissions.includes("results.enter") || account.permissions.includes("results.review")) &&
-    !account.permissions.includes("academics.manage")
+    (account.permissions.includes("results.enter") ||
+      account.permissions.includes("results.review") ||
+      account.permissions.includes("students.promote")) &&
+    !account.permissions.includes("academics.manage") &&
+    !account.permissions.includes("results.approve") &&
+    !account.permissions.includes("branch_settings.manage")
   ) {
     return "/teacher";
   }

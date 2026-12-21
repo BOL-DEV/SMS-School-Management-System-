@@ -160,14 +160,74 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await expect(page.getByText(/Showing 1–/).first()).toBeVisible();
   await expect(page.getByLabel("Rows per page").first()).toBeVisible();
 
+  await page.goto("/branch/students");
+  await expect(page.getByLabel("Select all students on page")).toBeVisible();
+  await page.getByLabel("Select all students on page").check();
+  await expect(page.getByRole("button", { name: /Bulk Reassign \(/i })).toBeVisible();
+  await page.getByLabel("Select all students on page").uncheck();
+
+  await page.goto("/branch/settings");
+  await expect(page.getByLabel("Result Upload Window")).toHaveValue("OPEN");
+  await expect(page.getByText("Upload Window: OPEN")).toBeVisible();
+
   await signOutViaUi(page);
 
-  // 6. Verify Teacher workspace & promotion routes
+  // 6. Verify Teacher workspace & Stitch teacher routes (Overview, My Class, My Subjects, Assignments, Promotions)
   await signInViaUi(page, seeded.teacher.username, seeded.teacher.password);
   await expect(page).toHaveURL(/\/teacher/);
-  await expect(page.getByText(/Mathematics/i).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Mathematics/i }).first()).toBeVisible();
+  await expect(page.getByText("Branch Portal")).toHaveCount(0);
+  await expect(page.getByText("Teacher Portal")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Students", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Results", exact: true })).toHaveCount(0);
+  for (const tRoute of [
+    "/teacher/classes",
+    "/teacher/subjects",
+    "/teacher/assignments",
+    "/teacher/promotions",
+  ]) {
+    await page.goto(tRoute);
+    await expect(page.locator("main")).toBeVisible();
+  }
+
+  // Verify Class Teacher tabs are cleanly separated: Students (bio profile), Subjects (add/remove), Results (cumulative + sheets)
+  await page.goto("/teacher/classes");
+  await page.getByRole("button", { name: "View Profile" }).first().click();
+  await expect(page.getByText("Student Bio & Enrollment Record")).toBeVisible();
+  await expect(page.getByText("Class Result Records")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: /^Subjects \(/i }).click();
+  await page.getByRole("button", { name: "Add Subject" }).first().click();
+  await page.getByPlaceholder("e.g. Agricultural Science").fill("Civic Education");
+  await page.locator("form").getByRole("button", { name: "Add Subject" }).click();
+  await expect(page.getByText("Civic Education").first()).toBeVisible();
+  await page.getByRole("button", { name: "Remove Civic Education" }).click();
+  await expect(page.getByText(/Removed "Civic Education"/i)).toBeVisible();
+
+  await page.getByRole("button", { name: "Results", exact: true }).click();
+  await expect(page.getByText(/Student Cumulative Results/i)).toBeVisible();
+  await expect(page.getByText(/Subject Result Progress/i)).toBeVisible();
+  await expect(page.getByText(/Subject Score Sheets/i)).toHaveCount(0);
+
+  // Verify Teacher Promotions shows only when active term is promotional, with simplified action buttons
+  await expect(page.getByRole("link", { name: "Promotions" }).first()).toBeVisible();
   await page.goto("/teacher/promotions");
-  await expect(page.locator("main")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Class Promotions & Graduation" })).toBeVisible();
+  await expect(page.getByText("Cumulative Avg")).toBeVisible();
+  await expect(page.getByLabel("Promote all to")).toBeVisible();
+
+  // Verify Teacher Reports shows 1 row per student with multi-term selection and Download PDF
+  await page.getByRole("link", { name: "Reports" }).first().click();
+  await expect(page).toHaveURL(/\/teacher\/reports$/);
+  await expect(page.getByRole("heading", { name: "Class Report Cards" })).toBeVisible();
+  await expect(page.getByText("Select Term(s) for Report Card")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download PDF" }).first()).toBeVisible();
+
+  // Verify Subject Teacher sees Reopen & Edit Scores and Upload Window badge inside My Subjects
+  await page.goto("/teacher/subjects");
+  await expect(page.getByRole("button", { name: "Reopen & Edit Scores" })).toBeVisible();
+  await expect(page.getByText("Upload Window: OPEN")).toBeVisible();
 
   await signOutViaUi(page);
 

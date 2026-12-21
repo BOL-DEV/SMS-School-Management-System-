@@ -71,3 +71,12 @@ export const classReleaseReportSchema = z.object({
   classArmId: z.string().uuid().nullable().optional(),
 });
 export type ClassReleaseReportDto = z.infer<typeof classReleaseReportSchema>;
+
+export const generateCustomStudentReportPdfSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  studentEnrollmentId: z.string().uuid(),
+  academicTermIds: z.array(z.string().uuid()).min(1, "Select at least one academic term"),
+});
+export type GenerateCustomStudentReportPdfDto = z.infer<
+  typeof generateCustomStudentReportPdfSchema
+>;
