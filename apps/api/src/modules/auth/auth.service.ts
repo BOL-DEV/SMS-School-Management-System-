@@ -9,7 +9,7 @@ import {
   type UploadImageAssetDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
-import { toAuthAccountDto } from "../../middleware/auth.js";
+import { hydrateAuthAccountDto } from "../../middleware/auth.js";
 import { storeMediaImage } from "../_shared/media-storage.js";
 import { SESSION_TTL_MS } from "../../security/cookies.js";
 import {
@@ -166,7 +166,7 @@ export async function loginWithPassword(
     });
   });
 
-  const dto = toAuthAccountDto(updatedAccount);
+  const dto = await hydrateAuthAccountDto(updatedAccount);
   return {
     response: {
       account: dto,
@@ -237,7 +237,7 @@ export async function changeOwnPassword(
     });
   });
 
-  const dto: AuthAccountDto = toAuthAccountDto(updatedAccount);
+  const dto: AuthAccountDto = await hydrateAuthAccountDto(updatedAccount);
   return {
     response: {
       account: dto,
@@ -279,7 +279,7 @@ export async function updateOwnProfile(
     ipAddress,
   });
 
-  return toAuthAccountDto(updated);
+  return hydrateAuthAccountDto(updated);
 }
 
 export async function uploadOwnProfileAvatar(

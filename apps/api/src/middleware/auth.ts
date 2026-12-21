@@ -26,31 +26,34 @@ export interface AuthenticatedRequest extends RequestWithContext {
 
 const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function toAuthAccountDto(record: {
-  id: string;
-  username: string;
-  fullName: string;
-  email: string | null;
-  phoneNumber: string | null;
-  avatarUrl: string | null;
-  scopeType: AccountScopeDto;
-  organizationId: string | null;
-  branchId: string | null;
-  status: "PENDING_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "LOCKED";
-  lastLoginAt: Date | null;
-  organization: { slug: string; name: string; logoUrl?: string | null } | null;
-  branch: {
-    slug: string;
-    name: string;
-    organization: { id: string; slug: string; name: string; logoUrl?: string | null };
-  } | null;
-  accountRoles: Array<{
-    role: {
+export function toAuthAccountDto(
+  record: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string | null;
+    phoneNumber: string | null;
+    avatarUrl: string | null;
+    scopeType: AccountScopeDto;
+    organizationId: string | null;
+    branchId: string | null;
+    status: "PENDING_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "LOCKED";
+    lastLoginAt: Date | null;
+    organization: { slug: string; name: string; logoUrl?: string | null } | null;
+    branch: {
+      slug: string;
       name: string;
-      rolePermissions: Array<{ permission: { key: string } }>;
-    };
-  }>;
-}): AuthAccountDto {
+      organization: { id: string; slug: string; name: string; logoUrl?: string | null };
+    } | null;
+    accountRoles: Array<{
+      role: {
+        name: string;
+        rolePermissions: Array<{ permission: { key: string } }>;
+      };
+    }>;
+  },
+  branchActiveTermIsPromotion: boolean | null = null,
+): AuthAccountDto {
   const roleNames = record.accountRoles.map((ar) => ar.role.name);
   const permissionSet = new Set<string>();
   for (const ar of record.accountRoles) {
@@ -74,11 +77,30 @@ export function toAuthAccountDto(record: {
     branchId: record.branchId,
     branchSlug: record.branch?.slug ?? null,
     branchName: record.branch?.name ?? null,
+    branchActiveTermIsPromotion,
     status: record.status,
     lastLoginAt: record.lastLoginAt ? record.lastLoginAt.toISOString() : null,
     roles: roleNames,
     permissions: [...permissionSet].sort(),
   };
+}
+
+export async function hydrateAuthAccountDto(
+  record: Parameters<typeof toAuthAccountDto>[0],
+): Promise<AuthAccountDto> {
+  let branchActiveTermIsPromotion: boolean | null = null;
+  if (record.scopeType === "BRANCH" && record.branchId) {
+    const activePromoTerm = await getPrismaClient().academicTerm.findFirst({
+      where: {
+        branchId: record.branchId,
+        status: "ACTIVE",
+        isPromotionTerm: true,
+      },
+      select: { id: true },
+    });
+    branchActiveTermIsPromotion = Boolean(activePromoTerm);
+  }
+  return toAuthAccountDto(record, branchActiveTermIsPromotion);
 }
 
 export async function authenticateSession(
@@ -172,7 +194,7 @@ export async function authenticateSession(
 
     (req as AuthenticatedRequest).auth = {
       sessionId: session.id,
-      account: toAuthAccountDto(account),
+      account: await hydrateAuthAccountDto(account),
     };
 
     next();

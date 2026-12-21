@@ -54,6 +54,9 @@ export type AppShellNavId =
   | "students"
   | "teachers"
   | "teacher"
+  | "teacher-classes"
+  | "teacher-subjects"
+  | "teacher-assignments"
   | "assessments"
   | "results"
   | "annual"
@@ -245,11 +248,8 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         account.permissions.includes("branch_settings.manage") ||
         account.permissions.includes("grading_scale.manage") ||
         account.permissions.includes("assessment.configure") ||
-        account.permissions.includes("students.view") ||
         account.permissions.includes("students.create") ||
         account.permissions.includes("students.update") ||
-        account.permissions.includes("students.enroll") ||
-        account.permissions.includes("teachers.view") ||
         account.permissions.includes("teachers.create") ||
         account.permissions.includes("teachers.assign") ||
         account.permissions.includes("results.approve") ||
@@ -257,7 +257,9 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         account.permissions.includes("reports.generate") ||
         account.permissions.includes("reports.publish") ||
         account.permissions.includes("portal.manage") ||
-        account.permissions.includes("accounts.create")),
+        account.permissions.includes("accounts.create") ||
+        account.permissions.includes("accounts.update") ||
+        account.permissions.includes("roles.manage")),
   );
 
   const canTeach = Boolean(
@@ -265,6 +267,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       (account.permissions.includes("results.enter") ||
         account.permissions.includes("results.review") ||
         account.permissions.includes("students.promote")),
+  );
+
+  const isPureTeacher = Boolean(
+    account?.scopeType === "BRANCH" && !isStudentPortalOnly && !canManageBranch && canTeach,
   );
 
   const rawNavEntries: NavEntry[] = [
@@ -389,9 +395,37 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "teacher",
       href: "/teacher",
-      label: "Teacher Workspace",
-      icon: UserCheck,
+      label: isPureTeacher ? "Overview" : "Teacher Workspace",
+      icon: isPureTeacher ? LayoutDashboard : UserCheck,
       group: "Overview",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canTeach,
+    },
+    {
+      id: "teacher-classes",
+      href: "/teacher/classes",
+      label: "My Class",
+      icon: School,
+      group: "School",
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canTeach &&
+        hasPerm("results.review", "students.promote"),
+    },
+    {
+      id: "teacher-subjects",
+      href: "/teacher/subjects",
+      label: "My Subjects",
+      icon: BookOpen,
+      group: "School",
+      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canTeach,
+    },
+    {
+      id: "teacher-assignments",
+      href: "/teacher/assignments",
+      label: "Assignments",
+      icon: ClipboardCheck,
+      group: "Academics",
       show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canTeach,
     },
     {
@@ -451,7 +485,8 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       show:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
-        (hasPerm("results.view", "results.approve", "results.publish") || canTeach),
+        canManageBranch &&
+        hasPerm("results.view", "results.approve", "results.publish"),
     },
     {
       id: "promotions",
@@ -462,11 +497,12 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       show:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
-        hasPerm("students.promote"),
+        hasPerm("students.promote") &&
+        Boolean(account?.branchActiveTermIsPromotion),
     },
     {
       id: "reports",
-      href: "/branch/reports",
+      href: isPureTeacher ? "/teacher/reports" : "/branch/reports",
       label: "Reports",
       icon: FileText,
       group: "Academics",
@@ -539,7 +575,9 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         ? "Organization Owner"
         : isStudentPortalOnly
           ? "Student Portal"
-          : "Branch Portal";
+          : isPureTeacher
+            ? "Teacher Portal"
+            : "Branch Portal";
 
   // Standalone Auth Shell: clean centered layout without dashboard sidebar links
   if (
