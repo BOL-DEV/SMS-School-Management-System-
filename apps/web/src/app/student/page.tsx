@@ -460,11 +460,19 @@ function StudentPortalContent() {
             aria-label="Select Academic Session"
             className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-mono-tabular"
           >
-            {overview.enrollments.map((enr) => (
-              <option key={enr.enrollmentId} value={enr.enrollmentId}>
-                {enr.academicSession.name} · {enr.currentClass ?? "Previous Class"}
-              </option>
-            ))}
+            {overview.enrollments.map((enr) => {
+              const tag =
+                enr.academicSession.status === "ACTIVE"
+                  ? "Active"
+                  : enr.academicSession.status === "DRAFT"
+                    ? "Upcoming"
+                    : "Past";
+              return (
+                <option key={enr.enrollmentId} value={enr.enrollmentId}>
+                  {enr.academicSession.name} · {enr.currentClass ?? "Previous Class"} ({tag})
+                </option>
+              );
+            })}
           </select>
         </div>
       )}

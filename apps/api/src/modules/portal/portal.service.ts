@@ -328,6 +328,18 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
     });
   }
 
+  const sessionStatusPriority = (status: string): number => {
+    if (status === "ACTIVE") return 0;
+    if (status === "COMPLETED") return 1;
+    if (status === "ARCHIVED") return 2;
+    return 3; // DRAFT / upcoming
+  };
+  enrollmentOverviews.sort(
+    (a, b) =>
+      sessionStatusPriority(a.academicSession.status) -
+      sessionStatusPriority(b.academicSession.status),
+  );
+
   return {
     student: {
       id: portalAccount.student.id,
