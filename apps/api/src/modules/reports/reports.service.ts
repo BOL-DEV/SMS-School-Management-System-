@@ -9,7 +9,13 @@ import {
   type GenerateReportBatchDto,
   type UpsertReportCommentDto,
 } from "@bolxolve/contracts";
-import { CALCULATION_POLICY_VERSION, evaluateGradingScale, roundHalfUp2dp } from "@bolxolve/utils";
+import {
+  CALCULATION_POLICY_VERSION,
+  computeCompetitionPositions,
+  evaluateGradingScale,
+  roundHalfUp2dp,
+  type RankedPosition,
+} from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { createInAppNotification } from "../notifications/notifications.service.js";
@@ -838,19 +844,129 @@ export async function revokeReportCard(
   };
 }
 
+export async function computeClassPositionsForTerms(params: {
+  branchId: string;
+  schoolClassId: string;
+  academicSessionId: string;
+  academicTermIds: string[];
+  includeSubjectPosition: boolean;
+  includeClassPosition: boolean;
+}): Promise<{
+  subjectPositionsByEnrollment: Map<string, Map<string, RankedPosition>>;
+  classPositionByEnrollment: Map<string, RankedPosition>;
+}> {
+  const subjectPositionsByEnrollment = new Map<string, Map<string, RankedPosition>>();
+  let classPositionByEnrollment = new Map<string, RankedPosition>();
+
+  if (
+    (!params.includeSubjectPosition && !params.includeClassPosition) ||
+    params.academicTermIds.length === 0
+  ) {
+    return { subjectPositionsByEnrollment, classPositionByEnrollment };
+  }
+
+  const prisma = getPrismaClient();
+  const rows = await prisma.studentSubjectResult.findMany({
+    where: {
+      branchId: params.branchId,
+      subjectTermStatus: "SCORED",
+      percentage: { not: null },
+      resultSheet: {
+        academicTermId: { in: params.academicTermIds },
+        status: "PUBLISHED",
+        classSubject: {
+          schoolClassId: params.schoolClassId,
+          academicSessionId: params.academicSessionId,
+        },
+      },
+    },
+    select: {
+      studentEnrollmentId: true,
+      percentage: true,
+      resultSheet: {
+        select: {
+          classSubject: {
+            select: { subject: { select: { code: true } } },
+          },
+        },
+      },
+    },
+  });
+
+  // Group enrollment -> subjectCode -> array of term percentages
+  const enrollSubjectScores = new Map<string, Map<string, number[]>>();
+  const subjectScoresByCode = new Map<string, Map<string, number[]>>();
+
+  for (const row of rows) {
+    const code = row.resultSheet.classSubject.subject.code;
+    const pct = Number(row.percentage);
+    if (!enrollSubjectScores.has(row.studentEnrollmentId)) {
+      enrollSubjectScores.set(row.studentEnrollmentId, new Map());
+    }
+    const perEnroll = enrollSubjectScores.get(row.studentEnrollmentId)!;
+    const arr = perEnroll.get(code) ?? [];
+    arr.push(pct);
+    perEnroll.set(code, arr);
+
+    if (!subjectScoresByCode.has(code)) {
+      subjectScoresByCode.set(code, new Map());
+    }
+    const perSub = subjectScoresByCode.get(code)!;
+    const subArr = perSub.get(row.studentEnrollmentId) ?? [];
+    subArr.push(pct);
+    perSub.set(row.studentEnrollmentId, subArr);
+  }
+
+  if (params.includeSubjectPosition) {
+    for (const [code, enrollMap] of subjectScoresByCode.entries()) {
+      const entries = [...enrollMap.entries()].map(([enrollmentId, arr]) => ({
+        key: enrollmentId,
+        score: roundHalfUp2dp(arr.reduce((s, p) => s + p, 0) / arr.length),
+      }));
+      const ranked = computeCompetitionPositions(entries);
+      for (const [enrollmentId, pos] of ranked.entries()) {
+        if (!subjectPositionsByEnrollment.has(enrollmentId)) {
+          subjectPositionsByEnrollment.set(enrollmentId, new Map());
+        }
+        subjectPositionsByEnrollment.get(enrollmentId)!.set(code, pos);
+      }
+    }
+  }
+
+  if (params.includeClassPosition) {
+    const overallEntries: Array<{ key: string; score: number }> = [];
+    for (const [enrollmentId, subMap] of enrollSubjectScores.entries()) {
+      const subjectAvgs = [...subMap.values()].map((arr) =>
+        roundHalfUp2dp(arr.reduce((s, p) => s + p, 0) / arr.length),
+      );
+      if (subjectAvgs.length > 0) {
+        overallEntries.push({
+          key: enrollmentId,
+          score: roundHalfUp2dp(subjectAvgs.reduce((s, v) => s + v, 0) / subjectAvgs.length),
+        });
+      }
+    }
+    classPositionByEnrollment = computeCompetitionPositions(overallEntries);
+  }
+
+  return { subjectPositionsByEnrollment, classPositionByEnrollment };
+}
+
 export async function buildCustomStudentReportPdfForEnrollment(params: {
   branchId: string;
   studentEnrollmentId: string;
   academicTermIds: string[];
   requiredStudentId?: string;
   verifyStaffActor?: AuthAccountDto;
+  includeSubjectPosition?: boolean;
+  includeClassPosition?: boolean;
 }): Promise<{ buffer: Buffer; fileName: string }> {
   const { branchId, studentEnrollmentId, academicTermIds, requiredStudentId, verifyStaffActor } =
     params;
   const prisma = getPrismaClient();
   const uniqueTermIds = [...new Set(academicTermIds)];
 
-  const [branch, enrollment] = await Promise.all([
+  const [branch, enrollment, branchSettings] = await Promise.all([
     prisma.branch.findUnique({
       where: { id: branchId },
       select: { name: true, organization: { select: { name: true } } },
@@ -875,6 +991,10 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
           },
         },
       },
+    }),
+    prisma.branchSettings.findUnique({
+      where: { branchId },
+      select: { showSubjectPosition: true, showClassPosition: true },
     }),
   ]);
 
@@ -932,7 +1052,28 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     );
   }
 
-  const { bands } = await resolveGradingBandsForSession(prisma, branchId);
+  const showSubPos =
+    params.includeSubjectPosition !== undefined
+      ? params.includeSubjectPosition
+      : Boolean(branchSettings?.showSubjectPosition);
+  const showClsPos =
+    params.includeClassPosition !== undefined
+      ? params.includeClassPosition
+      : Boolean(branchSettings?.showClassPosition);
+
+  const [{ bands }, positionData] = await Promise.all([
+    resolveGradingBandsForSession(prisma, branchId),
+    computeClassPositionsForTerms({
+      branchId,
+      schoolClassId: placement.schoolClassId,
+      academicSessionId: enrollment.academicSessionId,
+      academicTermIds: selectedTerms.map((t) => t.id),
+      includeSubjectPosition: showSubPos,
+      includeClassPosition: showClsPos,
+    }),
+  ]);
+  const mySubjectPositions = positionData.subjectPositionsByEnrollment.get(enrollment.id);
+  const myClassPosition = positionData.classPositionByEnrollment.get(enrollment.id) ?? null;
   const subjectResults = await prisma.studentSubjectResult.findMany({
     where: {
       branchId,
@@ -1019,15 +1160,18 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     `Branch: ${branch.name} | Session: ${enrollment.academicSession.name}`,
     `Period: ${periodLabel}`,
     `Student: ${fullName} (${enrollment.student.admissionNumber}) | Class: ${classLabel}`,
-    `Overall Average: ${overallDisplay !== null ? `${overallDisplay.toFixed(2)}%` : "N/A"}${overallGrade ? ` | Grade: ${overallGrade.gradeLabel} (${overallGrade.remark ?? ""})` : ""}`,
+    `Overall Average: ${overallDisplay !== null ? `${overallDisplay.toFixed(2)}%` : "N/A"}${overallGrade ? ` | Grade: ${overallGrade.gradeLabel} (${overallGrade.remark ?? ""})` : ""}${showClsPos && myClassPosition ? ` | Class Position: ${myClassPosition.label}` : ""}`,
     "--------------------------------------------------------------------",
     ...(subjectLines.length > 0
-      ? subjectLines.map(
-          (s) =>
-            `${s.code.padEnd(6)} ${s.name.slice(0, 22).padEnd(24)} ${
-              selectedTerms.length > 1 ? `${s.termCount}/${selectedTerms.length}T ` : ""
-            }${s.avgDisplay.toFixed(2)}%  ${s.gradeLabel ?? ""}`,
-        )
+      ? subjectLines.map((s) => {
+          const posPart =
+            showSubPos && mySubjectPositions?.get(s.code)
+              ? ` | Pos: ${mySubjectPositions.get(s.code)!.ordinal}`
+              : "";
+          return `${s.code.padEnd(6)} ${s.name.slice(0, 20).padEnd(22)} ${
+            selectedTerms.length > 1 ? `${s.termCount}/${selectedTerms.length}T ` : ""
+          }${s.avgDisplay.toFixed(2)}%  ${s.gradeLabel ?? ""}${posPart}`;
+        })
       : ["No published subject results found for the selected term(s)."]),
   ];
 
@@ -1050,6 +1194,8 @@ export async function generateCustomStudentReportPdf(
     studentEnrollmentId: input.studentEnrollmentId,
     academicTermIds: input.academicTermIds,
     verifyStaffActor: actor,
+    includeSubjectPosition: input.includeSubjectPosition,
+    includeClassPosition: input.includeClassPosition,
   });
 }
 

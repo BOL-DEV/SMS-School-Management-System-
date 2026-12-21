@@ -252,7 +252,13 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
   const [branchSettings, activeSession, activeTerm] = await Promise.all([
     prisma.branchSettings.findUnique({
       where: { branchId: actor.branchId },
-      select: { resultEntryMode: true, approvalMode: true, resultUploadOpen: true },
+      select: {
+        resultEntryMode: true,
+        approvalMode: true,
+        resultUploadOpen: true,
+        showSubjectPosition: true,
+        showClassPosition: true,
+      },
     }),
     prisma.academicSession.findFirst({
       where: { branchId: actor.branchId, status: "ACTIVE" },
@@ -638,6 +644,8 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       resultEntryMode: "CLASS_TEACHER",
       approvalMode: "REQUIRES_APPROVAL",
       resultUploadOpen: true,
+      showSubjectPosition: false,
+      showClassPosition: false,
     },
     activeSession,
     activeTerm,

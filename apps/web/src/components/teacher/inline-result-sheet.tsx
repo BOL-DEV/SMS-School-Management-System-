@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Lock, RefreshCw, RotateCcw, Send } from "lucide-react";
+import { computeCompetitionPositions } from "@bolxolve/utils";
 import {
   EmptyState,
   InlineLoadingState,
@@ -270,6 +271,47 @@ export function InlineResultSheet({
     (acc, c) => acc + Number(c.maxScore),
     0,
   );
+  const subjectPositions = computeCompetitionPositions(
+    sheet.studentSubjectResults.flatMap((row) => {
+      if (canActuallyEdit) {
+        let hasAny = false;
+        let sum = 0;
+        for (const comp of sheet.assessmentStructure.components) {
+          const draft = cellDrafts[`${row.id}:${comp.id}`];
+          if (draft?.entryStatus === "SCORED" && draft.score.trim() !== "") {
+            const num = Number(draft.score);
+            if (!Number.isNaN(num)) {
+              sum += num;
+              hasAny = true;
+            }
+          }
+        }
+        return hasAny
+          ? [
+              {
+                key: row.id,
+                score: totalMax > 0 ? Number(((sum / totalMax) * 100).toFixed(4)) : sum,
+              },
+            ]
+          : [];
+      }
+      if (row.percentage !== null) {
+        return [{ key: row.id, score: Number(Number(row.percentage).toFixed(4)) }];
+      }
+      if (row.totalScore !== null) {
+        return [
+          {
+            key: row.id,
+            score:
+              totalMax > 0
+                ? Number(((Number(row.totalScore) / totalMax) * 100).toFixed(4))
+                : Number(row.totalScore),
+          },
+        ];
+      }
+      return [];
+    }),
+  );
 
   return (
     <SectionCard
@@ -408,6 +450,7 @@ export function InlineResultSheet({
               <th className="px-4 py-3 text-right">Total</th>
               <th className="px-4 py-3 text-right">% (2dp)</th>
               <th className="px-4 py-3">Grade</th>
+              <th className="px-4 py-3 text-right">Subject Pos</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -468,6 +511,9 @@ export function InlineResultSheet({
                   </td>
                   <td className="px-4 py-3 font-mono-tabular font-bold">
                     {row.gradeLabel ?? "—"}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
+                    {subjectPositions.get(row.id)?.label ?? "—"}
                   </td>
                 </tr>
               );

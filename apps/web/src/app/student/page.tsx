@@ -49,15 +49,26 @@ interface PublishedReportCardItem {
   academicSession?: { id: string; name: string } | null;
 }
 
+interface OfferedSubjectRow {
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+}
+
 interface StudentEnrollmentOverview {
   enrollmentId: string;
   academicSession: { id: string; name: string; status: string };
   currentClass: string | null;
+  offeredSubjects?: OfferedSubjectRow[];
   publishedTermResults: PublishedTermResultRow[];
   publishedReportCards: PublishedReportCardItem[];
 }
 
 interface StudentOverviewDto {
+  positionPolicy?: {
+    showSubjectPosition: boolean;
+    showClassPosition: boolean;
+  };
   student: {
     id: string;
     admissionNumber: string;
@@ -95,6 +106,10 @@ function StudentPortalContent() {
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
   const [selectedTermKeys, setSelectedTermKeys] = useState<string[]>([]);
   const [downloadingCustom, setDownloadingCustom] = useState(false);
+  const [positions, setPositions] = useState<{
+    classPosition: string | null;
+    subjectPositions: Record<string, string>;
+  }>({ classPosition: null, subjectPositions: {} });
   const [loading, setLoading] = useState(true);
   const { setError } = useFeedback();
 
@@ -181,6 +196,43 @@ function StudentPortalContent() {
   useEffect(() => {
     setSelectedTermKeys(availableTerms.map((t) => t.key));
   }, [availableTerms]);
+
+  const showClassPosition = Boolean(overview?.positionPolicy?.showClassPosition);
+  const showSubjectPosition = Boolean(overview?.positionPolicy?.showSubjectPosition);
+
+  useEffect(() => {
+    if (!activeEnrollment || (!showClassPosition && !showSubjectPosition)) {
+      setPositions({ classPosition: null, subjectPositions: {} });
+      return;
+    }
+    const termIds = availableTerms
+      .filter((t) => selectedTermKeys.includes(t.key) && Boolean(t.id))
+      .map((t) => t.id!);
+    if (termIds.length === 0) {
+      setPositions({ classPosition: null, subjectPositions: {} });
+      return;
+    }
+    let active = true;
+    apiFetch<{ classPosition: string | null; subjectPositions: Record<string, string> }>(
+      "/api/v1/portal/me/positions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          studentEnrollmentId: activeEnrollment.enrollmentId,
+          academicTermIds: termIds,
+        }),
+      },
+    )
+      .then((res) => {
+        if (active) setPositions(res);
+      })
+      .catch(() => {
+        if (active) setPositions({ classPosition: null, subjectPositions: {} });
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeEnrollment, availableTerms, selectedTermKeys, showClassPosition, showSubjectPosition]);
 
   const toggleTermKey = (key: string) => {
     setSelectedTermKeys((prev) =>
@@ -304,8 +356,51 @@ function StudentPortalContent() {
         ? [...subjects].sort((a, b) => b.averageDisplay - a.averageDisplay)[0]
         : null;
 
-    return { subjects, overallAverage, highestSubject };
-  }, [filteredTermResults]);
+    const scoredMap = new Map(subjects.map((s) => [s.subjectCode, s]));
+    const offeredMap = new Map<
+      string,
+      {
+        subjectCode: string;
+        subjectName: string;
+        termCount: number;
+        termNames: string[];
+        averageDisplay: number | null;
+        gradeLabel: string | null;
+        gradeRemark: string | null;
+        hasScore: boolean;
+      }
+    >();
+
+    for (const off of activeEnrollment?.offeredSubjects ?? []) {
+      const scored = scoredMap.get(off.subjectCode);
+      if (scored) {
+        offeredMap.set(off.subjectCode, { ...scored, hasScore: true });
+      } else {
+        offeredMap.set(off.subjectCode, {
+          subjectCode: off.subjectCode,
+          subjectName: off.subjectName,
+          termCount: 0,
+          termNames: [],
+          averageDisplay: null,
+          gradeLabel: null,
+          gradeRemark: null,
+          hasScore: false,
+        });
+      }
+    }
+
+    for (const scored of subjects) {
+      if (!offeredMap.has(scored.subjectCode)) {
+        offeredMap.set(scored.subjectCode, { ...scored, hasScore: true });
+      }
+    }
+
+    const offeredRows = [...offeredMap.values()].sort((a, b) =>
+      a.subjectName.localeCompare(b.subjectName),
+    );
+
+    return { subjects, offeredRows, overallAverage, highestSubject };
+  }, [activeEnrollment, filteredTermResults]);
 
   const allReportCards = useMemo(() => {
     if (!overview) return [];
@@ -585,6 +680,68 @@ function StudentPortalContent() {
                   )}
                 </SectionCard>
               </div>
+
+              <SectionCard
+                title={`Offered Subjects (${combinedBreakdown.offeredRows.length})`}
+                description="Subjects registered for your class. Pending subjects appear here until their scores are published."
+                noPadding
+              >
+                {combinedBreakdown.offeredRows.length === 0 ? (
+                  <div className="p-6 text-xs text-[var(--text-muted)]">
+                    No subjects assigned to your class yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-4 py-3">Subject</th>
+                          <th className="px-4 py-3">Code</th>
+                          <th className="px-4 py-3">Result Status</th>
+                          <th className="px-4 py-3 text-right">Average %</th>
+                          {showSubjectPosition && (
+                            <th className="px-4 py-3 text-right">Subject Pos</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {combinedBreakdown.offeredRows.map((sub) => (
+                          <tr
+                            key={sub.subjectCode}
+                            className="hover:bg-[var(--bg-surface-container)]/40"
+                          >
+                            <td className="px-4 py-3 font-semibold">{sub.subjectName}</td>
+                            <td className="px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
+                              {sub.subjectCode}
+                            </td>
+                            <td className="px-4 py-3">
+                              {sub.hasScore ? (
+                                <StatusBadge status="PUBLISHED" dot>
+                                  Published
+                                </StatusBadge>
+                              ) : (
+                                <StatusBadge tone="neutral" dot>
+                                  Result Pending
+                                </StatusBadge>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
+                              {sub.averageDisplay !== null
+                                ? `${sub.averageDisplay.toFixed(2)}%`
+                                : "—"}
+                            </td>
+                            {showSubjectPosition && (
+                              <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
+                                {positions.subjectPositions[sub.subjectCode] ?? "—"}
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </SectionCard>
             </>
           )}
 
@@ -682,12 +839,15 @@ function StudentPortalContent() {
                   </div>
                   <div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Average Standing
+                      {showClassPosition ? "Overall & Class Position" : "Average Standing"}
                     </span>
                     <p className="text-sm font-mono-tabular font-bold mt-0.5 text-emerald-500">
                       {combinedBreakdown.overallAverage !== null
                         ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
                         : "—"}
+                      {showClassPosition && positions.classPosition
+                        ? ` · ${positions.classPosition}`
+                        : ""}
                     </p>
                   </div>
                 </div>
@@ -700,29 +860,37 @@ function StudentPortalContent() {
                         ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
                         : "—"
                     }
-                    subtext="Equal-weight across subjects"
+                    subtext="Equal-weight across scored subjects"
                     tone="success"
                   />
                   <KpiCard
                     label="Subjects Scored"
-                    value={combinedBreakdown.subjects.length}
+                    value={`${combinedBreakdown.subjects.length} / ${combinedBreakdown.offeredRows.length}`}
                     subtext={`Across ${selectedTermKeys.length} selected term(s)`}
                     tone="info"
                   />
                   <KpiCard
-                    label="Highest Subject"
+                    label={showClassPosition ? "Class Position" : "Highest Subject"}
                     value={
-                      combinedBreakdown.highestSubject
-                        ? `${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%`
-                        : "—"
+                      showClassPosition
+                        ? (positions.classPosition ?? "—")
+                        : combinedBreakdown.highestSubject
+                          ? `${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%`
+                          : "—"
                     }
-                    subtext={combinedBreakdown.highestSubject?.subjectName ?? "No scores yet"}
+                    subtext={
+                      showClassPosition
+                        ? (combinedBreakdown.highestSubject
+                            ? `Top subject: ${combinedBreakdown.highestSubject.subjectName} (${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%)`
+                            : "Across selected term(s)")
+                        : (combinedBreakdown.highestSubject?.subjectName ?? "No scores yet")
+                    }
                   />
                 </div>
 
-                {combinedBreakdown.subjects.length === 0 ? (
+                {combinedBreakdown.offeredRows.length === 0 ? (
                   <div className="p-6 rounded-[var(--radius-md)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-                    No published subject results for the selected session or term(s) yet.
+                    No subjects configured for this class session yet.
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
@@ -733,11 +901,14 @@ function StudentPortalContent() {
                           <th className="px-4 py-3">Code</th>
                           <th className="px-4 py-3">Terms Included</th>
                           <th className="px-4 py-3 text-right">Average % (2dp)</th>
+                          {showSubjectPosition && (
+                            <th className="px-4 py-3 text-right">Subject Pos</th>
+                          )}
                           <th className="px-4 py-3">Grade &amp; Remark</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {combinedBreakdown.subjects.map((sub) => (
+                        {combinedBreakdown.offeredRows.map((sub) => (
                           <tr
                             key={sub.subjectCode}
                             className="hover:bg-[var(--bg-surface-container)]/40"
@@ -747,18 +918,33 @@ function StudentPortalContent() {
                               {sub.subjectCode}
                             </td>
                             <td className="px-4 py-3 text-xs text-[var(--text-muted)]">
-                              {sub.termNames.join(" + ")}
+                              {sub.hasScore ? sub.termNames.join(" + ") : "Awaiting publication"}
                             </td>
                             <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
-                              {sub.averageDisplay.toFixed(2)}%
+                              {sub.averageDisplay !== null
+                                ? `${sub.averageDisplay.toFixed(2)}%`
+                                : "—"}
                             </td>
+                            {showSubjectPosition && (
+                              <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
+                                {positions.subjectPositions[sub.subjectCode] ?? "—"}
+                              </td>
+                            )}
                             <td className="px-4 py-3 text-xs">
-                              <span className="font-mono-tabular font-bold mr-2">
-                                {sub.gradeLabel ?? "—"}
-                              </span>
-                              <span className="text-[var(--text-muted)]">
-                                {sub.gradeRemark ?? ""}
-                              </span>
+                              {sub.hasScore ? (
+                                <>
+                                  <span className="font-mono-tabular font-bold mr-2">
+                                    {sub.gradeLabel ?? "—"}
+                                  </span>
+                                  <span className="text-[var(--text-muted)]">
+                                    {sub.gradeRemark ?? ""}
+                                  </span>
+                                </>
+                              ) : (
+                                <StatusBadge tone="neutral" dot>
+                                  Result Pending
+                                </StatusBadge>
+                              )}
                             </td>
                           </tr>
                         ))}

@@ -76,6 +76,8 @@ export const generateCustomStudentReportPdfSchema = z.object({
   branchId: z.string().uuid().optional(),
   studentEnrollmentId: z.string().uuid(),
   academicTermIds: z.array(z.string().uuid()).min(1, "Select at least one academic term"),
+  includeSubjectPosition: z.boolean().optional(),
+  includeClassPosition: z.boolean().optional(),
 });
 export type GenerateCustomStudentReportPdfDto = z.infer<
   typeof generateCustomStudentReportPdfSchema

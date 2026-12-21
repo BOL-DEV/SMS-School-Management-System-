@@ -297,6 +297,12 @@ export async function updateScopedBranchSettings(
         ? { allowSingleTermCumulative: input.allowSingleTermCumulative }
         : {}),
       ...(input.resultUploadOpen !== undefined ? { resultUploadOpen: input.resultUploadOpen } : {}),
+      ...(input.showSubjectPosition !== undefined
+        ? { showSubjectPosition: input.showSubjectPosition }
+        : {}),
+      ...(input.showClassPosition !== undefined
+        ? { showClassPosition: input.showClassPosition }
+        : {}),
     },
   });
 

@@ -36,6 +36,8 @@ interface BranchSettingsDto {
   annualResultMode: "REQUIRED" | "OPTIONAL";
   allowSingleTermCumulative: boolean;
   resultUploadOpen: boolean;
+  showSubjectPosition: boolean;
+  showClassPosition: boolean;
 }
 
 interface BranchAdminAccountItem {
@@ -316,7 +318,9 @@ export default function BranchSettingsPage() {
       initialSettings &&
       (settings.resultEntryMode !== initialSettings.resultEntryMode ||
         settings.approvalMode !== initialSettings.approvalMode ||
-        settings.resultUploadOpen !== initialSettings.resultUploadOpen),
+        settings.resultUploadOpen !== initialSettings.resultUploadOpen ||
+        settings.showSubjectPosition !== initialSettings.showSubjectPosition ||
+        settings.showClassPosition !== initialSettings.showClassPosition),
   );
 
   const isEditAdminDirty = (() => {
@@ -416,6 +420,55 @@ export default function BranchSettingsPage() {
                   <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
                 </select>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canEditPolicy}
+                  checked={settings.showSubjectPosition}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      showSubjectPosition: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">
+                    Show Per-Subject Position
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Include each student&apos;s rank per subject (e.g. 1st of 6) on Report Cards and
+                    Student Portal.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canEditPolicy}
+                  checked={settings.showClassPosition}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      showClassPosition: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">
+                    Show General Class Position
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Include overall class rank (e.g. 2nd of 6) on Report Cards and Student Portal.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {canEditPolicy && (

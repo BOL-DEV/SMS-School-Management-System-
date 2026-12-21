@@ -1087,6 +1087,8 @@ model BranchSettings {
   annualResultMode         AnnualResultMode         @default(REQUIRED) @map("annual_result_mode")
   allowSingleTermCumulative Boolean                 @default(false) @map("allow_single_term_cumulative")
   resultUploadOpen         Boolean                  @default(true) @map("result_upload_open")
+  showSubjectPosition      Boolean                  @default(false) @map("show_subject_position")
+  showClassPosition        Boolean                  @default(false) @map("show_class_position")
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
   branch             Branch          @relation("BranchSettings_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)

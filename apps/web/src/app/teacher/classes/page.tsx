@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
+import { computeCompetitionPositions } from "@bolxolve/utils";
 import {
   BookOpen,
   CheckCircle2,
@@ -491,6 +492,26 @@ function TeacherClassesContent() {
 
           {activeTab === "results" && (() => {
             const sessionTerms = workspace?.activeSession?.terms ?? [];
+            const studentRowsWithAvg = classStudents.map((st) => {
+              const matchingRows = st.authorizedResults.filter(
+                (r) =>
+                  r.percentage !== null &&
+                  (resultsTermFilter === "cumulative" ||
+                    r.academicTermId === resultsTermFilter),
+              );
+              const avg =
+                matchingRows.length > 0
+                  ? matchingRows.reduce((sum, r) => sum + (r.percentage ?? 0), 0) /
+                    matchingRows.length
+                  : null;
+              const distinctSubjects = new Set(matchingRows.map((r) => r.classSubjectId)).size;
+              return { st, avg, distinctSubjects };
+            });
+            const generalPositionMap = computeCompetitionPositions(
+              studentRowsWithAvg
+                .filter((x) => x.avg !== null)
+                .map((x) => ({ key: x.st.studentId, score: x.avg! })),
+            );
             return (
               <div className="space-y-6">
                 <SectionCard
@@ -543,25 +564,13 @@ function TeacherClassesContent() {
                                 ? "Cumulative Average (2dp)"
                                 : "Term Average (2dp)"}
                             </th>
+                            <th className="px-5 py-3">Class Pos</th>
                             <th className="px-5 py-3 text-right">Breakdown</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {classStudents.map((st) => {
-                            const matchingRows = st.authorizedResults.filter(
-                              (r) =>
-                                r.percentage !== null &&
-                                (resultsTermFilter === "cumulative" ||
-                                  r.academicTermId === resultsTermFilter),
-                            );
-                            const avg =
-                              matchingRows.length > 0
-                                ? matchingRows.reduce((sum, r) => sum + (r.percentage ?? 0), 0) /
-                                  matchingRows.length
-                                : null;
-                            const distinctSubjects = new Set(
-                              matchingRows.map((r) => r.classSubjectId),
-                            ).size;
+                          {studentRowsWithAvg.map(({ st, avg, distinctSubjects }) => {
+                            const posLabel = generalPositionMap.get(st.studentId)?.label ?? "—";
                             return (
                               <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
                                 <td className="px-5 py-3.5 font-semibold">{st.fullName}</td>
@@ -573,6 +582,9 @@ function TeacherClassesContent() {
                                 </td>
                                 <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
                                   {avg !== null ? `${avg.toFixed(2)}%` : "—"}
+                                </td>
+                                <td className="px-5 py-3.5 font-mono-tabular text-xs font-semibold">
+                                  {posLabel}
                                 </td>
                                 <td className="px-5 py-3.5 text-right">
                                   <SecondaryButton

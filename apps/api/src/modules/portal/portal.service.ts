@@ -12,7 +12,10 @@ import { hashPassword } from "../../security/password.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { allocateUniqueUsername } from "../../security/username.js";
 import { createSignedReportDownloadPath } from "../reports/pdf-storage.js";
-import { buildCustomStudentReportPdfForEnrollment } from "../reports/reports.service.js";
+import {
+  buildCustomStudentReportPdfForEnrollment,
+  computeClassPositionsForTerms,
+} from "../reports/reports.service.js";
 import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
 
 export async function getPortalSettings(actor: AuthAccountDto, requestedBranchId?: string) {
@@ -266,6 +269,21 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         })
       : [];
 
+    const offeredSubjects = enroll.classPlacements[0]
+      ? await prisma.classSubject.findMany({
+          where: {
+            branchId,
+            schoolClassId: enroll.classPlacements[0].schoolClassId,
+            academicSessionId: enroll.academicSessionId,
+            status: "ACTIVE",
+          },
+          include: {
+            subject: { select: { id: true, code: true, name: true } },
+          },
+          orderBy: [{ displayOrder: "asc" }, { subject: { name: "asc" } }],
+        })
+      : [];
+
     enrollmentOverviews.push({
       enrollmentId: enroll.id,
       academicSession: enroll.academicSession,
@@ -274,6 +292,11 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
             enroll.classPlacements[0].classArm ? ` (${enroll.classPlacements[0].classArm.name})` : ""
           }`
         : null,
+      offeredSubjects: offeredSubjects.map((cs) => ({
+        subjectId: cs.subject.id,
+        subjectCode: cs.subject.code,
+        subjectName: cs.subject.name,
+      })),
       publishedTermResults: publishedTermResults.map((r) => ({
         academicTermId: r.resultSheet.academicTerm.id,
         termName: r.resultSheet.academicTerm.name,
@@ -318,7 +341,72 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       email: portalAccount.student.email,
       phoneNumber: portalAccount.student.phoneNumber,
     },
+    positionPolicy: {
+      showSubjectPosition: Boolean(branchSettings?.showSubjectPosition),
+      showClassPosition: Boolean(branchSettings?.showClassPosition),
+    },
     enrollments: enrollmentOverviews,
+  };
+}
+
+export async function getOwnStudentPositions(
+  actor: AuthAccountDto,
+  input: GenerateCustomStudentReportPdfDto,
+) {
+  const { portalAccount, portalSettings, branchSettings } = await resolveOwnStudentPortalContext(actor);
+  if (!portalSettings.showPublishedResults) {
+    return { classPosition: null, subjectPositions: {} as Record<string, string> };
+  }
+
+  const showSubPos = Boolean(branchSettings?.showSubjectPosition);
+  const showClsPos = Boolean(branchSettings?.showClassPosition);
+  if (!showSubPos && !showClsPos) {
+    return { classPosition: null, subjectPositions: {} as Record<string, string> };
+  }
+
+  const prisma = getPrismaClient();
+  const enrollment = await prisma.studentEnrollment.findFirst({
+    where: {
+      id: input.studentEnrollmentId,
+      branchId: portalAccount.branchId,
+      studentId: portalAccount.studentId,
+    },
+    include: {
+      classPlacements: {
+        orderBy: { effectiveFrom: "desc" },
+        take: 1,
+        select: { schoolClassId: true },
+      },
+    },
+  });
+  const placement = enrollment?.classPlacements[0];
+  if (!enrollment || !placement) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Enrollment does not belong to your student record",
+    );
+  }
+
+  const posData = await computeClassPositionsForTerms({
+    branchId: portalAccount.branchId,
+    schoolClassId: placement.schoolClassId,
+    academicSessionId: enrollment.academicSessionId,
+    academicTermIds: [...new Set(input.academicTermIds)],
+    includeSubjectPosition: showSubPos,
+    includeClassPosition: showClsPos,
+  });
+
+  const subMap = posData.subjectPositionsByEnrollment.get(enrollment.id);
+  const subjectPositions: Record<string, string> = {};
+  if (subMap) {
+    for (const [code, pos] of subMap.entries()) {
+      subjectPositions[code] = pos.label;
+    }
+  }
+  return {
+    classPosition: posData.classPositionByEnrollment.get(enrollment.id)?.label ?? null,
+    subjectPositions,
   };
 }
 
@@ -326,7 +414,7 @@ export async function downloadOwnCustomReportPdf(
   actor: AuthAccountDto,
   input: GenerateCustomStudentReportPdfDto,
 ): Promise<{ buffer: Buffer; fileName: string }> {
-  const { portalAccount, portalSettings } = await resolveOwnStudentPortalContext(actor);
+  const { portalAccount, portalSettings, branchSettings } = await resolveOwnStudentPortalContext(actor);
   if (!portalSettings.showPublishedReportCards) {
     throw new ApiHttpError(
       403,
@@ -339,6 +427,8 @@ export async function downloadOwnCustomReportPdf(
     studentEnrollmentId: input.studentEnrollmentId,
     academicTermIds: input.academicTermIds,
     requiredStudentId: portalAccount.studentId,
+    includeSubjectPosition: Boolean(branchSettings?.showSubjectPosition),
+    includeClassPosition: Boolean(branchSettings?.showClassPosition),
   });
 }
 

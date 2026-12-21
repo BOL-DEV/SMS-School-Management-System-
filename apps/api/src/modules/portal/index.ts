@@ -15,6 +15,7 @@ import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js"
 import {
   downloadOwnCustomReportPdf,
   getOwnReportCardDownloadUrl,
+  getOwnStudentPositions,
   getOwnStudentPortalOverview,
   getPortalSettings,
   provisionStudentPortalAccount,
@@ -75,6 +76,21 @@ router.get(
       const authReq = req as AuthenticatedRequest;
       const overview = await getOwnStudentPortalOverview(authReq.auth!.account);
       res.status(200).json(overview);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/me/positions",
+  requirePermission(PERMISSIONS.PORTAL_SELF_ACCESS),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = generateCustomStudentReportPdfSchema.parse(req.body);
+      const data = await getOwnStudentPositions(authReq.auth!.account, input);
+      res.status(200).json(data);
     } catch (error) {
       next(error);
     }

@@ -259,10 +259,23 @@ test(
       const stuOverview = await stuAClient.request("GET", "/api/v1/portal/me/overview");
       assert.equal(stuOverview.status, 200);
       assert.equal(stuOverview.data.student.id, stuAId);
+      assert.deepEqual(stuOverview.data.positionPolicy, {
+        showSubjectPosition: false,
+        showClassPosition: false,
+      });
+      assert.equal(stuOverview.data.enrollments[0].offeredSubjects.length, 2);
       assert.equal(stuOverview.data.enrollments[0].publishedTermResults.length, 2);
       assert.ok(stuOverview.data.enrollments[0].publishedTermResults[0].academicTermId);
       assert.equal(stuOverview.data.enrollments[0].annualResult.overallAverageDisplay, 85);
       assert.equal(stuOverview.data.enrollments[0].publishedReportCards.length, 2);
+
+      // Positions default to hidden when branch visibility toggles are false
+      const hiddenPosRes = await stuAClient.request("POST", "/api/v1/portal/me/positions", {
+        studentEnrollmentId: enrollAId,
+        academicTermIds: [term1.id],
+      });
+      assert.equal(hiddenPosRes.status, 200);
+      assert.deepEqual(hiddenPosRes.data, { classPosition: null, subjectPositions: {} });
 
       const notifs = await stuAClient.request("GET", "/api/v1/notifications");
       assert.equal(notifs.status, 200);
@@ -326,6 +339,48 @@ test(
       assert.equal(stuCustomPdfRes.headers.get("content-type"), "application/pdf");
       const stuCustomPdfText = await stuCustomPdfRes.text();
       assert.ok(stuCustomPdfText.startsWith("%PDF-1.4"));
+
+      // Enable branch position toggles -> Student A sees computed class & per-subject positions
+      const branchesList = (await head.request("GET", "/api/v1/branches")).data.branches;
+      const targetBranchId = branchesList[0].id;
+      const toggleRes = await head.request("PUT", `/api/v1/branches/${targetBranchId}/settings`, {
+        showSubjectPosition: true,
+        showClassPosition: true,
+      });
+      assert.equal(toggleRes.status, 200);
+
+      const stuOverviewAfter = await stuAClient.request("GET", "/api/v1/portal/me/overview");
+      assert.deepEqual(stuOverviewAfter.data.positionPolicy, {
+        showSubjectPosition: true,
+        showClassPosition: true,
+      });
+
+      const shownPosRes = await stuAClient.request("POST", "/api/v1/portal/me/positions", {
+        studentEnrollmentId: enrollAId,
+        academicTermIds: [term1.id],
+      });
+      assert.equal(shownPosRes.status, 200);
+      assert.ok(typeof shownPosRes.data.classPosition === "string" && shownPosRes.data.classPosition.includes("of 2"));
+      assert.ok(shownPosRes.data.subjectPositions.MTH?.includes("of 2"));
+      assert.ok(shownPosRes.data.subjectPositions.ENG?.includes("of 2"));
+
+      // Teacher custom PDF with explicit position flags enabled returns valid PDF
+      const rankedPdfRes = await fetch(`${baseUrl}/api/v1/reports/custom-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: ctClient._cookieHeader(),
+          "x-csrf-token": ctClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: enrollAId,
+          academicTermIds: [term1.id],
+          includeSubjectPosition: true,
+          includeClassPosition: true,
+        }),
+      });
+      assert.equal(rankedPdfRes.status, 200);
+      assert.ok((await rankedPdfRes.text()).startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

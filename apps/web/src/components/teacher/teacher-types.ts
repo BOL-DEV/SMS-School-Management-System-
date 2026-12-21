@@ -45,6 +45,8 @@ export interface TeacherWorkspaceDto {
     resultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER";
     approvalMode: "DIRECT_PUBLISH" | "REQUIRES_APPROVAL";
     resultUploadOpen: boolean;
+    showSubjectPosition?: boolean;
+    showClassPosition?: boolean;
   };
   activeSession: {
     id: string;

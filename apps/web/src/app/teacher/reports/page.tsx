@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
+import { computeCompetitionPositions } from "@bolxolve/utils";
 import { CheckCircle2, Download, FileText, Layers, Search, Send } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -26,6 +27,8 @@ export default function TeacherReportsPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
+  const [includeSubjectPosition, setIncludeSubjectPosition] = useState(false);
+  const [includeClassPosition, setIncludeClassPosition] = useState(false);
   const [search, setSearch] = useState("");
   const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
@@ -35,6 +38,8 @@ export default function TeacherReportsPage() {
   const loadData = useCallback(async () => {
     const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
     setWorkspace(ws);
+    setIncludeSubjectPosition(Boolean(ws.branchSettings?.showSubjectPosition));
+    setIncludeClassPosition(Boolean(ws.branchSettings?.showClassPosition));
     const terms = ws.activeSession?.terms ?? [];
     setSelectedTermIds((prev) => {
       if (prev.length > 0) return prev;
@@ -90,7 +95,7 @@ export default function TeacherReportsPage() {
 
   const studentReportRows = useMemo(() => {
     const selectedSet = new Set(selectedTermIds);
-    return classStudents.map((st) => {
+    const base = classStudents.map((st) => {
       const publishedRows = st.authorizedResults.filter(
         (r) =>
           r.sheetStatus === "PUBLISHED" &&
@@ -118,6 +123,15 @@ export default function TeacherReportsPage() {
         overallAvg,
       };
     });
+    const positionMap = computeCompetitionPositions(
+      base
+        .filter((x) => x.overallAvg !== null)
+        .map((x) => ({ key: x.student.studentId, score: x.overallAvg! })),
+    );
+    return base.map((item) => ({
+      ...item,
+      positionLabel: positionMap.get(item.student.studentId)?.label ?? "—",
+    }));
   }, [classStudents, selectedTermIds]);
 
   const pagination = usePagination(studentReportRows, 10);
@@ -165,6 +179,8 @@ export default function TeacherReportsPage() {
         body: JSON.stringify({
           studentEnrollmentId,
           academicTermIds: selectedTermIds,
+          includeSubjectPosition,
+          includeClassPosition,
         }),
       });
       if (!response.ok) {
@@ -275,36 +291,57 @@ export default function TeacherReportsPage() {
                 No terms configured in this academic session yet.
               </p>
             ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                {sessionTerms.map((t) => {
-                  const checked = selectedTermIds.includes(t.id);
-                  return (
-                    <label
-                      key={t.id}
-                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[var(--radius-md)] border text-xs font-semibold cursor-pointer transition-colors ${
-                        checked
-                          ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/12 text-[var(--text-primary)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                      }`}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  {sessionTerms.map((t) => {
+                    const checked = selectedTermIds.includes(t.id);
+                    return (
+                      <label
+                        key={t.id}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[var(--radius-md)] border text-xs font-semibold cursor-pointer transition-colors ${
+                          checked
+                            ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/12 text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTerm(t.id)}
+                        />
+                        <span>{t.name}</span>
+                      </label>
+                    );
+                  })}
+                  {sessionTerms.length > 1 && (
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setSelectedTermIds(sessionTerms.map((t) => t.id))}
+                      className="py-1.5 px-3 text-xs"
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleTerm(t.id)}
-                      />
-                      <span>{t.name}</span>
-                    </label>
-                  );
-                })}
-                {sessionTerms.length > 1 && (
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setSelectedTermIds(sessionTerms.map((t) => t.id))}
-                    className="py-1.5 px-3 text-xs"
-                  >
-                    Select All ({sessionTerms.length})
-                  </SecondaryButton>
-                )}
+                      Select All ({sessionTerms.length})
+                    </SecondaryButton>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                  <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeSubjectPosition}
+                      onChange={(e) => setIncludeSubjectPosition(e.target.checked)}
+                    />
+                    <span>Include Per-Subject Position in PDF</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeClassPosition}
+                      onChange={(e) => setIncludeClassPosition(e.target.checked)}
+                    />
+                    <span>Include General Class Position in PDF</span>
+                  </label>
+                </div>
               </div>
             )}
           </SectionCard>
@@ -339,11 +376,12 @@ export default function TeacherReportsPage() {
                         <th className="px-5 py-3">Student</th>
                         <th className="px-5 py-3">Published Subjects</th>
                         <th className="px-5 py-3 text-right">Average</th>
+                        <th className="px-5 py-3">Class Position</th>
                         <th className="px-5 py-3 text-right">Report Card</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {pagination.paginatedItems.map(({ student: st, subjectCount, overallAvg }) => (
+                      {pagination.paginatedItems.map(({ student: st, subjectCount, overallAvg, positionLabel }) => (
                         <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
                           <td className="px-5 py-3.5">
                             <p className="font-semibold">{st.fullName}</p>
@@ -362,6 +400,9 @@ export default function TeacherReportsPage() {
                           </td>
                           <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
                             {overallAvg !== null ? `${overallAvg.toFixed(2)}%` : "—"}
+                          </td>
+                          <td className="px-5 py-3.5 font-mono-tabular text-xs font-semibold">
+                            {positionLabel}
                           </td>
                           <td className="px-5 py-3.5 text-right">
                             <SecondaryButton
