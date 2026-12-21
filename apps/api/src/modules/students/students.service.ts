@@ -1,7 +1,8 @@
-import { getPrismaClient } from "@bolxolve/database";
+import { getPrismaClient, type Prisma } from "@bolxolve/database";
 import {
   ERROR_CODES,
   type AuthAccountDto,
+  type BulkTransferPlacementsDto,
   type EnrollStudentDto,
   type RegisterStudentDto,
   type TransferPlacementDto,
@@ -145,6 +146,37 @@ export async function registerStudent(actor: AuthAccountDto, input: RegisterStud
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
 
+  const hasBranchCreate =
+    actor.permissions.includes("students.create") ||
+    actor.permissions.includes("platform.organizations.manage");
+
+  if (!hasBranchCreate) {
+    if (!input.initialEnrollment) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Class Teachers can only register students directly into their assigned class.",
+      );
+    }
+    const cta = await prisma.classTeacherAssignment.findFirst({
+      where: {
+        branchId,
+        schoolClassId: input.initialEnrollment.schoolClassId,
+        academicSessionId: input.initialEnrollment.academicSessionId,
+        status: "ACTIVE",
+        teacherProfile: { accountId: actor.id },
+      },
+      select: { id: true },
+    });
+    if (!cta) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "You can only register students into the active class assigned to you as Class Teacher.",
+      );
+    }
+  }
+
   if (input.initialEnrollment) {
     const canEnroll =
       actor.permissions.includes("students.enroll") ||
@@ -266,6 +298,141 @@ export async function enrollExistingStudent(
   });
 }
 
+async function transferPlacementTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    actor: AuthAccountDto;
+    branchId: string;
+    enrollmentId: string;
+    targetClassId: string;
+    targetClassArmId?: string | null;
+    effectiveDate: Date;
+    changeReason: TransferPlacementDto["changeReason"];
+  },
+) {
+  const { actor, branchId, enrollmentId, targetClassId, targetClassArmId, effectiveDate, changeReason } =
+    params;
+  const [current, targetClass] = await Promise.all([
+    tx.studentClassPlacement.findFirst({
+      where: {
+        branchId,
+        studentEnrollmentId: enrollmentId,
+        effectiveTo: null,
+      },
+      include: {
+        schoolClass: { select: { id: true, name: true } },
+        studentEnrollment: {
+          select: {
+            id: true,
+            status: true,
+            student: {
+              select: { id: true, firstName: true, lastName: true, admissionNumber: true },
+            },
+          },
+        },
+        _count: {
+          select: {
+            subjectResults: true,
+            promotionRecordsAsSource: true,
+          },
+        },
+      },
+    }),
+    tx.schoolClass.findFirst({
+      where: { id: targetClassId, branchId },
+      select: { id: true, name: true, code: true },
+    }),
+  ]);
+
+  if (!current) {
+    throw new ApiHttpError(
+      404,
+      ERROR_CODES.NOT_FOUND,
+      "No active open class placement found for this enrollment",
+    );
+  }
+  if (current.studentEnrollment.status !== "ACTIVE") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      "Only ACTIVE student enrollments can be reassigned to another class",
+    );
+  }
+  if (!targetClass) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target class not found in this branch");
+  }
+
+  const nextArmId = targetClassArmId ?? null;
+  if (current.schoolClassId === targetClass.id && current.classArmId === nextArmId) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `${current.studentEnrollment.student.firstName} ${current.studentEnrollment.student.lastName} is already placed in ${targetClass.name}`,
+    );
+  }
+
+  // Same-day or retroactive mistake correction when no results/promotions are bound to the placement
+  if (effectiveDate <= current.effectiveFrom) {
+    if (current._count.subjectResults > 0 || current._count.promotionRecordsAsSource > 0) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Current class placement already has academic records; choose a transfer date after the placement start date",
+      );
+    }
+
+    const updatedPlacement = await tx.studentClassPlacement.update({
+      where: { id: current.id },
+      data: {
+        schoolClassId: targetClass.id,
+        classArmId: nextArmId,
+        changeReason,
+        recordedByAccountId: actor.id,
+      },
+      include: {
+        schoolClass: { select: { id: true, name: true, code: true } },
+        classArm: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    return {
+      closedPlacement: null,
+      newPlacement: updatedPlacement,
+      student: current.studentEnrollment.student,
+      previousClassName: current.schoolClass.name,
+    };
+  }
+
+  const previousEffectiveTo = subtractOneDayUtc(effectiveDate);
+  const closed = await tx.studentClassPlacement.update({
+    where: { id: current.id },
+    data: { effectiveTo: previousEffectiveTo },
+  });
+
+  const created = await tx.studentClassPlacement.create({
+    data: {
+      branchId,
+      studentEnrollmentId: enrollmentId,
+      schoolClassId: targetClass.id,
+      classArmId: nextArmId,
+      effectiveFrom: effectiveDate,
+      changeReason,
+      recordedByAccountId: actor.id,
+    },
+    include: {
+      schoolClass: { select: { id: true, name: true, code: true } },
+      classArm: { select: { id: true, name: true, code: true } },
+    },
+  });
+
+  return {
+    closedPlacement: closed,
+    newPlacement: created,
+    student: current.studentEnrollment.student,
+    previousClassName: current.schoolClass.name,
+  };
+}
+
 export async function transferStudentPlacement(
   actor: AuthAccountDto,
   enrollmentId: string,
@@ -276,127 +443,17 @@ export async function transferStudentPlacement(
   const effectiveDate = parseIsoDateUtc(input.effectiveDate);
   const prisma = getPrismaClient();
 
-  const result = await prisma.$transaction(async (tx) => {
-    const [current, targetClass] = await Promise.all([
-      tx.studentClassPlacement.findFirst({
-        where: {
-          branchId,
-          studentEnrollmentId: enrollmentId,
-          effectiveTo: null,
-        },
-        include: {
-          schoolClass: { select: { id: true, name: true } },
-          studentEnrollment: {
-            select: {
-              id: true,
-              status: true,
-              student: {
-                select: { id: true, firstName: true, lastName: true, admissionNumber: true },
-              },
-            },
-          },
-          _count: {
-            select: {
-              subjectResults: true,
-              promotionRecordsAsSource: true,
-            },
-          },
-        },
-      }),
-      tx.schoolClass.findFirst({
-        where: { id: input.targetClassId, branchId },
-        select: { id: true, name: true, code: true },
-      }),
-    ]);
-
-    if (!current) {
-      throw new ApiHttpError(
-        404,
-        ERROR_CODES.NOT_FOUND,
-        "No active open class placement found for this enrollment",
-      );
-    }
-    if (current.studentEnrollment.status !== "ACTIVE") {
-      throw new ApiHttpError(
-        409,
-        ERROR_CODES.CONFLICT,
-        "Only ACTIVE student enrollments can be reassigned to another class",
-      );
-    }
-    if (!targetClass) {
-      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target class not found in this branch");
-    }
-
-    const nextArmId = input.targetClassArmId ?? null;
-    if (current.schoolClassId === targetClass.id && current.classArmId === nextArmId) {
-      throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Student is already placed in that class");
-    }
-
-    // Same-day or retroactive mistake correction when no results/promotions are bound to the placement
-    if (effectiveDate <= current.effectiveFrom) {
-      if (
-        current._count.subjectResults > 0 ||
-        current._count.promotionRecordsAsSource > 0
-      ) {
-        throw new ApiHttpError(
-          409,
-          ERROR_CODES.CONFLICT,
-          "Current class placement already has academic records; choose a transfer date after the placement start date",
-        );
-      }
-
-      const updatedPlacement = await tx.studentClassPlacement.update({
-        where: { id: current.id },
-        data: {
-          schoolClassId: targetClass.id,
-          classArmId: nextArmId,
-          changeReason: input.changeReason,
-          recordedByAccountId: actor.id,
-        },
-        include: {
-          schoolClass: { select: { id: true, name: true, code: true } },
-          classArm: { select: { id: true, name: true, code: true } },
-        },
-      });
-
-      return {
-        closedPlacement: null,
-        newPlacement: updatedPlacement,
-        student: current.studentEnrollment.student,
-        previousClassName: current.schoolClass.name,
-      };
-    }
-
-    const previousEffectiveTo = subtractOneDayUtc(effectiveDate);
-
-    const closed = await tx.studentClassPlacement.update({
-      where: { id: current.id },
-      data: { effectiveTo: previousEffectiveTo },
-    });
-
-    const created = await tx.studentClassPlacement.create({
-      data: {
-        branchId,
-        studentEnrollmentId: enrollmentId,
-        schoolClassId: targetClass.id,
-        classArmId: nextArmId,
-        effectiveFrom: effectiveDate,
-        changeReason: input.changeReason,
-        recordedByAccountId: actor.id,
-      },
-      include: {
-        schoolClass: { select: { id: true, name: true, code: true } },
-        classArm: { select: { id: true, name: true, code: true } },
-      },
-    });
-
-    return {
-      closedPlacement: closed,
-      newPlacement: created,
-      student: current.studentEnrollment.student,
-      previousClassName: current.schoolClass.name,
-    };
-  });
+  const result = await prisma.$transaction((tx) =>
+    transferPlacementTx(tx, {
+      actor,
+      branchId,
+      enrollmentId,
+      targetClassId: input.targetClassId,
+      targetClassArmId: input.targetClassArmId,
+      effectiveDate,
+      changeReason: input.changeReason,
+    }),
+  );
 
   await recordBranchAudit(actor, branchId, {
     actionType: "STUDENT_CLASS_REASSIGNED",
@@ -409,6 +466,43 @@ export async function transferStudentPlacement(
     closedPlacement: result.closedPlacement,
     newPlacement: result.newPlacement,
   };
+}
+
+export async function bulkTransferStudentPlacements(
+  actor: AuthAccountDto,
+  input: BulkTransferPlacementsDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const effectiveDate = parseIsoDateUtc(input.effectiveDate);
+  const uniqueEnrollmentIds = Array.from(new Set(input.enrollmentIds));
+  const prisma = getPrismaClient();
+
+  const transfers = await prisma.$transaction(async (tx) => {
+    const outcomes = [];
+    for (const enrollmentId of uniqueEnrollmentIds) {
+      const outcome = await transferPlacementTx(tx, {
+        actor,
+        branchId,
+        enrollmentId,
+        targetClassId: input.targetClassId,
+        targetClassArmId: input.targetClassArmId,
+        effectiveDate,
+        changeReason: input.changeReason,
+      });
+      outcomes.push(outcome);
+    }
+    return outcomes;
+  });
+
+  const targetName = transfers[0]?.newPlacement.schoolClass.name ?? "destination class";
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_CLASS_BULK_REASSIGNED",
+    targetType: "SCHOOL_CLASS",
+    targetId: input.targetClassId,
+    summary: `Bulk reassigned ${transfers.length} student(s) to ${targetName}`,
+  });
+
+  return { count: transfers.length, targetClassName: targetName };
 }
 
 export async function withdrawStudentEnrollment(

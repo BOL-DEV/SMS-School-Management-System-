@@ -61,23 +61,49 @@ export const transferPlacementSchema = z.object({
 });
 export type TransferPlacementDto = z.infer<typeof transferPlacementSchema>;
 
-export const promoteStudentsSchema = z.object({
+export const bulkTransferPlacementsSchema = z.object({
   branchId: z.string().uuid().optional(),
-  promotionTermId: z.string().uuid(),
-  targetAcademicSessionId: z.string().uuid(),
-  promotionDate: z.string().regex(isoDateRegex).optional(),
-  items: z
-    .array(
-      z.object({
-        studentId: z.string().uuid(),
-        sourceEnrollmentId: z.string().uuid(),
-        targetClassId: z.string().uuid(),
-        targetClassArmId: z.string().uuid().nullable().optional(),
-        note: z.string().trim().max(500).optional(),
-      }),
-    )
-    .min(1),
+  enrollmentIds: z.array(z.string().uuid()).min(1, "Select at least one student"),
+  targetClassId: z.string().uuid(),
+  targetClassArmId: z.string().uuid().nullable().optional(),
+  effectiveDate: z.string().regex(isoDateRegex, "Use YYYY-MM-DD date format"),
+  changeReason: z
+    .enum(["INTRA_SESSION_TRANSFER", "REPEAT", "MANUAL_PLACEMENT"])
+    .default("MANUAL_PLACEMENT"),
 });
+export type BulkTransferPlacementsDto = z.infer<typeof bulkTransferPlacementsSchema>;
+
+export const promoteStudentItemSchema = z.object({
+  studentId: z.string().uuid(),
+  sourceEnrollmentId: z.string().uuid(),
+  action: z.enum(["PROMOTE", "GRADUATE"]).default("PROMOTE"),
+  targetClassId: z.string().uuid().optional(),
+  targetClassArmId: z.string().uuid().nullable().optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const promoteStudentsSchema = z
+  .object({
+    branchId: z.string().uuid().optional(),
+    promotionTermId: z.string().uuid(),
+    targetAcademicSessionId: z.string().uuid().optional(),
+    autoCreateNextSession: z.boolean().default(false).optional(),
+    promotionDate: z.string().regex(isoDateRegex).optional(),
+    items: z.array(promoteStudentItemSchema).min(1),
+  })
+  .refine(
+    (data) =>
+      data.items.every(
+        (item) =>
+          item.action === "GRADUATE" ||
+          (Boolean(item.targetClassId) &&
+            (Boolean(data.targetAcademicSessionId) || Boolean(data.autoCreateNextSession))),
+      ),
+    {
+      message:
+        "Target academic session (or auto-create next session) and destination class are required for promoted or repeating students.",
+    },
+  );
 export const withdrawEnrollmentSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });

@@ -111,6 +111,9 @@ export default function BranchStudentsPage() {
     existingUsername?: string;
   } | null>(null);
   const [portalPassword, setPortalPassword] = useState("");
+  const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<string[]>([]);
+  const [bulkReassignOpen, setBulkReassignOpen] = useState(false);
+  const [bulkClassId, setBulkClassId] = useState("");
   const [submittingAction, setSubmittingAction] = useState(false);
 
   const refreshData = useCallback(async () => {
@@ -199,6 +202,37 @@ export default function BranchStudentsPage() {
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to reassign student class");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleBulkReassignClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (selectedEnrollmentIds.length === 0 || !bulkClassId) return;
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ count: number; targetClassName: string }>(
+        "/api/v1/students/bulk-transfer",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            enrollmentIds: selectedEnrollmentIds,
+            targetClassId: bulkClassId,
+            effectiveDate: new Date().toISOString().slice(0, 10),
+            changeReason: "MANUAL_PLACEMENT",
+          }),
+        },
+      );
+      setNotice(`Reassigned ${res.count} student(s) to ${res.targetClassName}.`);
+      setSelectedEnrollmentIds([]);
+      setBulkClassId("");
+      setBulkReassignOpen(false);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to bulk reassign students");
     } finally {
       setSubmittingAction(false);
     }
@@ -310,6 +344,18 @@ export default function BranchStudentsPage() {
 
   const studentsPagination = usePagination(filteredStudents, 10);
 
+  const pageActiveEnrollmentIds = studentsPagination.paginatedItems
+    .map((st) => {
+      const latest = st.enrollments[0];
+      const activePlacement = latest?.classPlacements.find((p) => p.effectiveTo === null);
+      return latest?.status === "ACTIVE" && activePlacement ? latest.id : null;
+    })
+    .filter((id): id is string => Boolean(id));
+
+  const allPageSelected =
+    pageActiveEnrollmentIds.length > 0 &&
+    pageActiveEnrollmentIds.every((id) => selectedEnrollmentIds.includes(id));
+
   return (
     <AppShell activeNav="students" account={account}>
       <PageHeader
@@ -378,6 +424,19 @@ export default function BranchStudentsPage() {
                 </option>
               ))}
             </select>
+            {canReassignClass && selectedEnrollmentIds.length > 0 && (
+              <PrimaryButton
+                type="button"
+                onClick={() => {
+                  setBulkClassId("");
+                  setBulkReassignOpen(true);
+                }}
+                className="py-1.5 px-3 text-xs"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>Bulk Reassign ({selectedEnrollmentIds.length})</span>
+              </PrimaryButton>
+            )}
           </div>
         }
       >
@@ -401,6 +460,27 @@ export default function BranchStudentsPage() {
             <table className="w-full text-left border-collapse text-sm">
               <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 <tr>
+                  {canReassignClass && (
+                    <th className="px-4 py-3 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all students on page"
+                        checked={allPageSelected}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedEnrollmentIds((prev) =>
+                              Array.from(new Set([...prev, ...pageActiveEnrollmentIds])),
+                            );
+                          } else {
+                            setSelectedEnrollmentIds((prev) =>
+                              prev.filter((id) => !pageActiveEnrollmentIds.includes(id)),
+                            );
+                          }
+                        }}
+                        className="rounded border-[var(--border-subtle)]"
+                      />
+                    </th>
+                  )}
                   <th className="px-5 py-3">Admission #</th>
                   <th className="px-5 py-3">Student Name</th>
                   <th className="px-5 py-3">Session</th>
@@ -416,8 +496,34 @@ export default function BranchStudentsPage() {
                   const activePlacement = latestEnrollment?.classPlacements.find(
                     (p) => p.effectiveTo === null,
                   );
+                  const selectableEnrollmentId =
+                    latestEnrollment?.status === "ACTIVE" && activePlacement
+                      ? latestEnrollment.id
+                      : null;
+                  const isChecked = selectableEnrollmentId
+                    ? selectedEnrollmentIds.includes(selectableEnrollmentId)
+                    : false;
                   return (
                     <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
+                      {canReassignClass && (
+                        <td className="px-4 py-3.5">
+                          <input
+                            type="checkbox"
+                            disabled={!selectableEnrollmentId}
+                            aria-label={`Select ${st.lastName} ${st.firstName}`}
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (!selectableEnrollmentId) return;
+                              setSelectedEnrollmentIds((prev) =>
+                                e.target.checked
+                                  ? Array.from(new Set([...prev, selectableEnrollmentId]))
+                                  : prev.filter((id) => id !== selectableEnrollmentId),
+                              );
+                            }}
+                            className="rounded border-[var(--border-subtle)] disabled:opacity-40"
+                          />
+                        </td>
+                      )}
                       <td className="px-5 py-3.5 font-mono-tabular text-xs font-medium">
                         {st.admissionNumber}
                       </td>
@@ -656,6 +762,43 @@ export default function BranchStudentsPage() {
               disabled={!admNo.trim() || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
             >
               Admit Student
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={bulkReassignOpen}
+        onClose={() => setBulkReassignOpen(false)}
+        title={`Bulk Reassign Class (${selectedEnrollmentIds.length} Student(s))`}
+        subtitle="Move selected active students cleanly (for start-of-session reshuffling or corrections) while preserving historical session records."
+      >
+        <form onSubmit={handleBulkReassignClass} className="space-y-4 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Destination Class</label>
+            <select
+              required
+              aria-label="Bulk Destination Class"
+              value={bulkClassId}
+              onChange={(e) => setBulkClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Select destination class...</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setBulkReassignOpen(false)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submittingAction || !bulkClassId}>
+              {submittingAction
+                ? "Reassigning..."
+                : `Reassign ${selectedEnrollmentIds.length} Student(s)`}
             </PrimaryButton>
           </div>
         </form>

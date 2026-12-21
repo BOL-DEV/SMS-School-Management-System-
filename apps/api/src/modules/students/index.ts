@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  bulkTransferPlacementsSchema,
   enrollStudentSchema,
   PERMISSIONS,
   promoteStudentsSchema,
@@ -17,6 +18,7 @@ import {
 } from "../../middleware/auth.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
+  bulkTransferStudentPlacements,
   enrollExistingStudent,
   getStudentDetail,
   listStudents,
@@ -49,7 +51,11 @@ router.get("/", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (req, res, n
 
 router.post(
   "/",
-  requirePermission(PERMISSIONS.STUDENTS_CREATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(
+    PERMISSIONS.STUDENTS_CREATE,
+    PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
   try {
     const authReq = req as AuthenticatedRequest;
@@ -112,6 +118,21 @@ router.post(
         branchId,
       );
       res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/bulk-transfer",
+  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = bulkTransferPlacementsSchema.parse(req.body);
+      const result = await bulkTransferStudentPlacements(authReq.auth!.account, input);
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

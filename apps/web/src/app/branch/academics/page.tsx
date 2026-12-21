@@ -40,6 +40,10 @@ interface ClassItem {
   id: string;
   name: string;
   code: string;
+  isGraduatingClass?: boolean;
+  allowNextClassPromotion?: boolean;
+  defaultNextClassId?: string | null;
+  defaultNextClass?: { id: string; name: string; code: string } | null;
 }
 
 interface SubjectItem {
@@ -52,6 +56,7 @@ interface ClassSubjectItem {
   id: string;
   schoolClass: { id: string; name: string };
   subject: { id: string; name: string; code: string };
+  academicSession?: { id: string; name: string; status: string };
 }
 
 function deriveClassCode(name: string): string {
@@ -117,6 +122,21 @@ export default function BranchAcademicsPage() {
   const [termPromo, setTermPromo] = useState(false);
 
   const [className, setClassName] = useState("");
+  const [classIsGraduating, setClassIsGraduating] = useState(false);
+  const [classAllowNextPromotion, setClassAllowNextPromotion] = useState(false);
+  const [classDefaultNextClassId, setClassDefaultNextClassId] = useState("");
+
+  const [editClassId, setEditClassId] = useState<string | null>(null);
+  const [editClassName, setEditClassName] = useState("");
+  const [editClassIsGraduating, setEditClassIsGraduating] = useState(false);
+  const [editClassAllowNextPromotion, setEditClassAllowNextPromotion] = useState(false);
+  const [editClassDefaultNextClassId, setEditClassDefaultNextClassId] = useState("");
+  const [editClassInitial, setEditClassInitial] = useState<{
+    name: string;
+    isGraduatingClass: boolean;
+    allowNextClassPromotion: boolean;
+    defaultNextClassId: string;
+  } | null>(null);
 
   const [subjectName, setSubjectName] = useState("");
   const [subjectSessionId, setSubjectSessionId] = useState("");
@@ -310,13 +330,53 @@ export default function BranchAcademicsPage() {
     try {
       await apiFetch("/api/v1/academics/classes", {
         method: "POST",
-        body: JSON.stringify({ name: trimmed, code: deriveClassCode(trimmed) }),
+        body: JSON.stringify({
+          name: trimmed,
+          code: deriveClassCode(trimmed),
+          isGraduatingClass: classIsGraduating,
+          allowNextClassPromotion: classIsGraduating ? classAllowNextPromotion : false,
+          defaultNextClassId:
+            classIsGraduating && !classAllowNextPromotion
+              ? null
+              : classDefaultNextClassId || null,
+        }),
       });
       setClassName("");
+      setClassIsGraduating(false);
+      setClassAllowNextPromotion(false);
+      setClassDefaultNextClassId("");
       setNotice("Class added.");
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create class");
+    }
+  };
+
+  const handleUpdateClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editClassId) return;
+    setError(null);
+    setNotice(null);
+    const trimmed = editClassName.trim();
+    if (!trimmed) return;
+    try {
+      await apiFetch(`/api/v1/academics/classes/${editClassId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: trimmed,
+          isGraduatingClass: editClassIsGraduating,
+          allowNextClassPromotion: editClassIsGraduating ? editClassAllowNextPromotion : false,
+          defaultNextClassId:
+            editClassIsGraduating && !editClassAllowNextPromotion
+              ? null
+              : editClassDefaultNextClassId || null,
+        }),
+      });
+      setEditClassId(null);
+      setNotice(`Updated class ${trimmed}.`);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update class");
     }
   };
 
@@ -695,7 +755,10 @@ export default function BranchAcademicsPage() {
           {tab === "classes" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
               <div className="space-y-4">
-                <SectionCard title="Create Class">
+                <SectionCard
+                  title="Create Class"
+                  description="Set graduation behavior and optional default next class."
+                >
                   <form onSubmit={handleCreateClass} className="space-y-3 text-xs">
                     <div className="space-y-1">
                       <label className="font-semibold block">Class Name</label>
@@ -704,10 +767,60 @@ export default function BranchAcademicsPage() {
                         required
                         value={className}
                         onChange={(e) => setClassName(e.target.value)}
-                        placeholder="e.g. JSS 1 or SS 1 Science"
+                        placeholder="e.g. JSS 1, JSS 3, SS 3"
                         className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                       />
                     </div>
+                    <label className="flex items-center gap-2 font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={classIsGraduating}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setClassIsGraduating(checked);
+                          if (!checked) setClassAllowNextPromotion(false);
+                        }}
+                      />
+                      <span>Graduating Class (e.g. Primary 6, JSS 3, SS 3)</span>
+                    </label>
+                    {classIsGraduating && (
+                      <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 p-2.5 space-y-1.5">
+                        <label className="flex items-center gap-2 font-medium cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={classAllowNextPromotion}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setClassAllowNextPromotion(checked);
+                              if (!checked) setClassDefaultNextClassId("");
+                            }}
+                          />
+                          <span>Also allow moving to next class (e.g. JSS 3 → SS 1)</span>
+                        </label>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {classAllowNextPromotion
+                            ? "Teachers can either graduate students or promote them to the next class."
+                            : "Terminal class (e.g. Primary 6, SS 3): students graduate or repeat only."}
+                        </p>
+                      </div>
+                    )}
+                    {(!classIsGraduating || classAllowNextPromotion) && classes.length > 0 && (
+                      <div className="space-y-1">
+                        <label className="font-semibold block">Default Next Class (Optional)</label>
+                        <select
+                          value={classDefaultNextClassId}
+                          onChange={(e) => setClassDefaultNextClassId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                        >
+                          <option value="">None (pick during promotion)</option>
+                          {classes.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <PrimaryButton type="submit" disabled={!className.trim()} className="w-full">
                       Add Class
                     </PrimaryButton>
@@ -780,7 +893,7 @@ export default function BranchAcademicsPage() {
 
               <SectionCard
                 title={`Configured Classes (${classes.length})`}
-                description="Classes and subjects offered."
+                description="Progression setup and subjects offered. Subjects carry forward automatically to new sessions."
                 className="lg:col-span-2"
                 noPadding
               >
@@ -788,17 +901,40 @@ export default function BranchAcademicsPage() {
                   <table className="w-full text-left border-collapse text-sm">
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
-                        <th className="px-5 py-3">Class Name</th>
+                        <th className="px-5 py-3">Class &amp; Progression</th>
                         <th className="px-5 py-3">Subjects Offered</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {classes.map((c) => {
-                        const classOfferings = classSubjects.filter((cs) => cs.schoolClass.id === c.id);
+                        const classOfferings = classSubjects.filter(
+                          (cs) =>
+                            cs.schoolClass.id === c.id &&
+                            (!subjectSessionId ||
+                              !cs.academicSession?.id ||
+                              cs.academicSession.id === subjectSessionId),
+                        );
                         return (
                           <tr key={c.id}>
-                            <td className="px-5 py-3.5 font-semibold">{c.name}</td>
-                            <td className="px-5 py-3.5">
+                            <td className="px-5 py-3.5 align-top">
+                              <div className="font-semibold">{c.name}</div>
+                              <div className="flex flex-wrap gap-1.5 mt-1">
+                                {c.isGraduatingClass ? (
+                                  <StatusBadge tone="warning">
+                                    {c.allowNextClassPromotion
+                                      ? "Graduating + Next Class"
+                                      : "Graduating Only"}
+                                  </StatusBadge>
+                                ) : null}
+                                {c.defaultNextClass && (!c.isGraduatingClass || c.allowNextClassPromotion) ? (
+                                  <StatusBadge tone="neutral">
+                                    Next: {c.defaultNextClass.name}
+                                  </StatusBadge>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5 align-top">
                               {classOfferings.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">
                                   {classOfferings.map((cs) => (
@@ -825,6 +961,30 @@ export default function BranchAcademicsPage() {
                               ) : (
                                 <span className="text-xs text-[var(--text-muted)]">No subjects added</span>
                               )}
+                            </td>
+                            <td className="px-5 py-3.5 text-right align-top">
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  const isGrad = Boolean(c.isGraduatingClass);
+                                  const allowNext = Boolean(c.allowNextClassPromotion);
+                                  const nextId = c.defaultNextClassId ?? "";
+                                  setEditClassId(c.id);
+                                  setEditClassName(c.name);
+                                  setEditClassIsGraduating(isGrad);
+                                  setEditClassAllowNextPromotion(allowNext);
+                                  setEditClassDefaultNextClassId(nextId);
+                                  setEditClassInitial({
+                                    name: c.name.trim(),
+                                    isGraduatingClass: isGrad,
+                                    allowNextClassPromotion: allowNext,
+                                    defaultNextClassId: nextId,
+                                  });
+                                }}
+                                className="py-1.5 px-2.5 text-xs"
+                              >
+                                Edit
+                              </SecondaryButton>
                             </td>
                           </tr>
                         );
@@ -1024,6 +1184,96 @@ export default function BranchAcademicsPage() {
                   editTermStart === editTermInitial.startDate &&
                   editTermEnd === editTermInitial.endDate &&
                   editTermPromo === editTermInitial.promo)
+              }
+            >
+              Save Changes
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editClassId)}
+        onClose={() => setEditClassId(null)}
+        title="Edit Class"
+        subtitle="Update class name, graduation rules, and default next class."
+      >
+        <form onSubmit={handleUpdateClass} className="space-y-4 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold block">Class Name</label>
+            <input
+              type="text"
+              required
+              value={editClassName}
+              onChange={(e) => setEditClassName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <label className="flex items-center gap-2 font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={editClassIsGraduating}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setEditClassIsGraduating(checked);
+                if (!checked) setEditClassAllowNextPromotion(false);
+              }}
+            />
+            <span>Graduating Class (e.g. Primary 6, JSS 3, SS 3)</span>
+          </label>
+          {editClassIsGraduating && (
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 p-2.5 space-y-1.5">
+              <label className="flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editClassAllowNextPromotion}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setEditClassAllowNextPromotion(checked);
+                    if (!checked) setEditClassDefaultNextClassId("");
+                  }}
+                />
+                <span>Also allow moving to next class (e.g. JSS 3 → SS 1)</span>
+              </label>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {editClassAllowNextPromotion
+                  ? "Teachers can either graduate students or promote them to the next class."
+                  : "Terminal class (e.g. Primary 6, SS 3): students graduate or repeat only."}
+              </p>
+            </div>
+          )}
+          {(!editClassIsGraduating || editClassAllowNextPromotion) && (
+            <div className="space-y-1">
+              <label className="font-semibold block">Default Next Class (Optional)</label>
+              <select
+                value={editClassDefaultNextClassId}
+                onChange={(e) => setEditClassDefaultNextClassId(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="">None (pick during promotion)</option>
+                {classes
+                  .filter((cls) => cls.id !== editClassId)
+                  .map((cls) => (
+                    <option key={cls.id} value={cls.id}>
+                      {cls.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setEditClassId(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                !editClassInitial ||
+                !editClassName.trim() ||
+                (editClassName.trim() === editClassInitial.name &&
+                  editClassIsGraduating === editClassInitial.isGraduatingClass &&
+                  editClassAllowNextPromotion === editClassInitial.allowNextClassPromotion &&
+                  editClassDefaultNextClassId === editClassInitial.defaultNextClassId)
               }
             >
               Save Changes

@@ -275,6 +275,84 @@ test(
       assert.equal(promoted.status, 201);
       assert.equal(promoted.data.promotions[0].targetPlacement.changeReason, "PROMOTION");
       assert.equal(promoted.data.promotions[0].targetPlacement.schoolClassId, pri6.id);
+
+      // 5. Start-of-session Bulk Shuffling (move promoted enrollment into another class) + Graduation workflow
+      const pri6b = (
+        await head.request("POST", "/api/v1/academics/classes", { name: "Primary 6B", code: "PR6B" })
+      ).data.schoolClass;
+      const promotedEnrollmentId = promoted.data.promotions[0].targetEnrollment.id;
+      const bulkMoved = await head.request("POST", "/api/v1/students/bulk-transfer", {
+        enrollmentIds: [promotedEnrollmentId],
+        targetClassId: pri6b.id,
+        effectiveDate: "2027-09-01",
+        changeReason: "MANUAL_PLACEMENT",
+      });
+      assert.equal(bulkMoved.status, 200);
+      assert.equal(bulkMoved.data.count, 1);
+
+      // Second student in Primary 5: graduating a non-graduating class is rejected (422);
+      // once configured as Graduating + Can Promote, graduating succeeds (201)
+      const gradStuRes = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-GR-${suffix}`,
+        firstName: "Ngozi",
+        lastName: "Grad",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: pri5.id,
+          enrollmentDate: "2026-09-05",
+        },
+      });
+      assert.equal(gradStuRes.status, 201);
+      const nonGradRes = await ctClient.request("POST", "/api/v1/students/promotions", {
+        promotionTermId: t2.id,
+        items: [
+          {
+            studentId: gradStuRes.data.student.id,
+            sourceEnrollmentId: gradStuRes.data.enrollment.id,
+            action: "GRADUATE",
+            note: "Not yet a graduating class",
+          },
+        ],
+      });
+      assert.equal(nonGradRes.status, 422);
+
+      const markGradRes = await head.request("PATCH", `/api/v1/academics/classes/${pri5.id}`, {
+        isGraduatingClass: true,
+        allowNextClassPromotion: true,
+        defaultNextClassId: pri6.id,
+      });
+      assert.equal(markGradRes.status, 200);
+      assert.equal(markGradRes.data.schoolClass.isGraduatingClass, true);
+      assert.equal(markGradRes.data.schoolClass.allowNextClassPromotion, true);
+
+      const gradRes = await ctClient.request("POST", "/api/v1/students/promotions", {
+        promotionTermId: t2.id,
+        items: [
+          {
+            studentId: gradStuRes.data.student.id,
+            sourceEnrollmentId: gradStuRes.data.enrollment.id,
+            action: "GRADUATE",
+            note: "Completed studies",
+          },
+        ],
+      });
+      assert.equal(gradRes.status, 201);
+      assert.equal(gradRes.data.graduated[0].student.status, "GRADUATED");
+
+      // Creating a follow-on session automatically carries over active class subjects from prior session
+      const s3Res = await head.request("POST", "/api/v1/academics/sessions", {
+        name: "2028/2029",
+        startDate: "2028-09-01",
+        endDate: "2029-07-31",
+      });
+      assert.equal(s3Res.status, 201);
+      const s3Offerings = (
+        await head.request(
+          "GET",
+          `/api/v1/academics/class-subjects?academicSessionId=${s3Res.data.session.id}`,
+        )
+      ).data.classSubjects;
+      assert.equal(s3Offerings.length >= 2, true);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {
