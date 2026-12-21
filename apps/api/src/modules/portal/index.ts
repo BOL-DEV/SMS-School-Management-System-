@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  generateCustomStudentReportPdfSchema,
   PERMISSIONS,
   provisionStudentPortalSchema,
   updatePortalSettingsSchema,
@@ -12,6 +13,7 @@ import {
 } from "../../middleware/auth.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
+  downloadOwnCustomReportPdf,
   getOwnReportCardDownloadUrl,
   getOwnStudentPortalOverview,
   getPortalSettings,
@@ -73,6 +75,23 @@ router.get(
       const authReq = req as AuthenticatedRequest;
       const overview = await getOwnStudentPortalOverview(authReq.auth!.account);
       res.status(200).json(overview);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/me/custom-pdf",
+  requirePermission(PERMISSIONS.PORTAL_SELF_ACCESS),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = generateCustomStudentReportPdfSchema.parse(req.body);
+      const result = await downloadOwnCustomReportPdf(authReq.auth!.account, input);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
+      res.status(200).send(result.buffer);
     } catch (error) {
       next(error);
     }

@@ -308,6 +308,24 @@ test(
       assert.equal(customPdfHttpRes.headers.get("content-type"), "application/pdf");
       const customPdfText = await customPdfHttpRes.text();
       assert.ok(customPdfText.startsWith("%PDF-1.4"));
+
+      // Student A can download their own self-service multi-term/single-term custom PDF report card
+      const stuCustomPdfRes = await fetch(`${baseUrl}/api/v1/portal/me/custom-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: stuAClient._cookieHeader(),
+          "x-csrf-token": stuAClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: enrollAId,
+          academicTermIds: [term1.id],
+        }),
+      });
+      assert.equal(stuCustomPdfRes.status, 200);
+      assert.equal(stuCustomPdfRes.headers.get("content-type"), "application/pdf");
+      const stuCustomPdfText = await stuCustomPdfRes.text();
+      assert.ok(stuCustomPdfText.startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

@@ -1,21 +1,30 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { Award, BookOpen, Calculator, Download, FileText, GraduationCap, Layers } from "lucide-react";
+import {
+  Award,
+  BookOpen,
+  Download,
+  FileText,
+  GraduationCap,
+  Layers,
+  Printer,
+  User,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
   InlineLoadingState,
   KpiCard,
-  PageHeader,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
-import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { ApiClientError, apiFetch, getCsrfTokenFromDocument } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
 interface PublishedTermResultRow {
@@ -40,35 +49,46 @@ interface PublishedReportCardItem {
   academicSession?: { id: string; name: string } | null;
 }
 
+interface StudentEnrollmentOverview {
+  enrollmentId: string;
+  academicSession: { id: string; name: string; status: string };
+  currentClass: string | null;
+  publishedTermResults: PublishedTermResultRow[];
+  publishedReportCards: PublishedReportCardItem[];
+}
+
 interface StudentOverviewDto {
   student: {
     id: string;
     admissionNumber: string;
     firstName: string;
     lastName: string;
+    gender?: string | null;
+    dateOfBirth?: string | null;
+    email?: string | null;
+    phoneNumber?: string | null;
   };
-  enrollments: Array<{
-    enrollmentId: string;
-    academicSession: { id: string; name: string; status: string };
-    currentClass: string | null;
-    publishedTermResults: PublishedTermResultRow[];
-    publishedReportCards: PublishedReportCardItem[];
-  }>;
+  enrollments: StudentEnrollmentOverview[];
 }
 
 function getTermKey(row: PublishedTermResultRow): string {
   return row.academicTermId ?? row.termName;
 }
 
+function getInitials(firstName: string, lastName: string): string {
+  return `${firstName[0] ?? ""}${lastName[0] ?? ""}`.toUpperCase() || "ST";
+}
+
 export default function StudentPortalPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<StudentOverviewDto | null>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "results" | "cumulative" | "history">(
+  const [activeTab, setActiveTab] = useState<"overview" | "results" | "history" | "profile">(
     "overview",
   );
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
   const [selectedTermKeys, setSelectedTermKeys] = useState<string[]>([]);
+  const [downloadingCustom, setDownloadingCustom] = useState(false);
   const [loading, setLoading] = useState(true);
   const { setError } = useFeedback();
 
@@ -82,8 +102,19 @@ export default function StudentPortalPage() {
           const data = await apiFetch<StudentOverviewDto>("/api/v1/portal/me/overview");
           if (active) {
             setOverview(data);
-            if (data.enrollments[0]) {
-              setSelectedEnrollmentId(data.enrollments[0].enrollmentId);
+            const preferredEnrollment =
+              data.enrollments.find(
+                (e) =>
+                  e.academicSession.status === "ACTIVE" &&
+                  (e.publishedTermResults.length > 0 || e.publishedReportCards.length > 0),
+              ) ??
+              data.enrollments.find((e) => e.academicSession.status === "ACTIVE") ??
+              data.enrollments.find(
+                (e) => e.publishedTermResults.length > 0 || e.publishedReportCards.length > 0,
+              ) ??
+              data.enrollments[0];
+            if (preferredEnrollment) {
+              setSelectedEnrollmentId(preferredEnrollment.enrollmentId);
             }
           }
         } catch (err) {
@@ -117,12 +148,13 @@ export default function StudentPortalPage() {
   // Distinct terms present in the student's published records for the chosen session
   const availableTerms = useMemo(() => {
     if (!activeEnrollment) return [];
-    const seen = new Map<string, { key: string; name: string; sequence: number }>();
+    const seen = new Map<string, { key: string; id?: string; name: string; sequence: number }>();
     for (const row of activeEnrollment.publishedTermResults) {
       const key = getTermKey(row);
       if (!seen.has(key)) {
         seen.set(key, {
           key,
+          id: row.academicTermId,
           name: row.termName,
           sequence: row.termSequence ?? 0,
         });
@@ -131,7 +163,6 @@ export default function StudentPortalPage() {
     return [...seen.values()].sort((a, b) => a.sequence - b.sequence);
   }, [activeEnrollment]);
 
-  // Whenever the active session/enrollment changes, default to all available terms in that session
   useEffect(() => {
     setSelectedTermKeys(availableTerms.map((t) => t.key));
   }, [availableTerms]);
@@ -154,14 +185,55 @@ export default function StudentPortalPage() {
     }
   };
 
+  const handleDownloadCustomTermPdf = async () => {
+    if (!activeEnrollment || !overview) return;
+    const termIds = availableTerms
+      .filter((t) => selectedTermKeys.includes(t.key) && Boolean(t.id))
+      .map((t) => t.id!);
+    if (termIds.length === 0) return;
+
+    setDownloadingCustom(true);
+    setError(null);
+    try {
+      const csrf = getCsrfTokenFromDocument();
+      const response = await fetch("/api/v1/portal/me/custom-pdf", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "content-type": "application/json",
+          ...(csrf ? { "x-csrf-token": csrf } : {}),
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: activeEnrollment.enrollmentId,
+          academicTermIds: termIds,
+        }),
+      });
+      if (!response.ok) {
+        const errPayload = await response.json().catch(() => null);
+        throw new Error(errPayload?.error?.message ?? "Failed to generate report card PDF");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${overview.student.admissionNumber}-report-card.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to download report card PDF");
+    } finally {
+      setDownloadingCustom(false);
+    }
+  };
+
   const filteredTermResults = useMemo(() => {
-    if (!activeEnrollment) return [];
-    if (selectedTermKeys.length === 0) return [];
+    if (!activeEnrollment || selectedTermKeys.length === 0) return [];
     const selectedSet = new Set(selectedTermKeys);
     return activeEnrollment.publishedTermResults.filter((r) => selectedSet.has(getTermKey(r)));
   }, [activeEnrollment, selectedTermKeys]);
 
-  // Dynamically combine whatever terms the student picked (e.g. First + Third Term, or 2nd + 3rd Term if mid-year joiner)
   const combinedBreakdown = useMemo(() => {
     const bySubject = new Map<
       string,
@@ -170,6 +242,8 @@ export default function StudentPortalPage() {
         subjectName: string;
         scores: number[];
         termNames: string[];
+        gradeLabel: string | null;
+        gradeRemark: string | null;
       }
     >();
 
@@ -180,6 +254,8 @@ export default function StudentPortalPage() {
         subjectName: row.subjectName,
         scores: [],
         termNames: [],
+        gradeLabel: row.gradeLabel,
+        gradeRemark: row.gradeRemark,
       };
       existing.scores.push(row.percentageDisplay);
       existing.termNames.push(row.termName);
@@ -195,6 +271,8 @@ export default function StudentPortalPage() {
           termCount: item.scores.length,
           termNames: item.termNames,
           averageDisplay: Math.round(avg * 100) / 100,
+          gradeLabel: item.scores.length === 1 ? item.gradeLabel : null,
+          gradeRemark: item.scores.length === 1 ? item.gradeRemark : null,
         };
       })
       .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
@@ -206,11 +284,35 @@ export default function StudentPortalPage() {
           ) / 100
         : null;
 
-    return { subjects, overallAverage };
+    const highestSubject =
+      subjects.length > 0
+        ? [...subjects].sort((a, b) => b.averageDisplay - a.averageDisplay)[0]
+        : null;
+
+    return { subjects, overallAverage, highestSubject };
   }, [filteredTermResults]);
 
-  const totalPublishedCards =
-    overview?.enrollments.reduce((acc, e) => acc + e.publishedReportCards.length, 0) ?? 0;
+  const allReportCards = useMemo(() => {
+    if (!overview) return [];
+    return overview.enrollments.flatMap((enr) =>
+      enr.publishedReportCards.map((card) => ({
+        card,
+        enrollmentId: enr.enrollmentId,
+        sessionName: enr.academicSession.name,
+        className: enr.currentClass,
+      })),
+    );
+  }, [overview]);
+
+  const selectedTermLabels = availableTerms
+    .filter((t) => selectedTermKeys.includes(t.key))
+    .map((t) => t.name);
+  const activePeriodLabel =
+    selectedTermLabels.length === 0
+      ? "No term selected"
+      : selectedTermLabels.length === 1
+        ? selectedTermLabels[0]!
+        : selectedTermLabels.join(" + ");
 
   return (
     <AppShell
@@ -226,15 +328,15 @@ export default function StudentPortalPage() {
         )
       }
     >
-      {/* Horizontal Navigation & Session / Previous Class Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-3 mb-5">
+      {/* Stitch 4-Tab Horizontal Navigation + Session Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-3 mb-6 print:hidden">
         <nav aria-label="Student Portal Navigation" className="flex flex-wrap items-center gap-2">
           {(
             [
               { id: "overview", label: "Overview" },
               { id: "results", label: "My Results" },
-              { id: "cumulative", label: "Combined Average" },
-              { id: "history", label: "Previous Sessions" },
+              { id: "history", label: "Academic History" },
+              { id: "profile", label: "My Profile" },
             ] as const
           ).map((tab) => (
             <button
@@ -278,294 +380,397 @@ export default function StudentPortalPage() {
         />
       ) : (
         <div className="space-y-6">
-          <PageHeader
-            breadcrumbs={[
-              account?.branchName ?? "Branch",
-              "Student Portal",
-              activeEnrollment?.academicSession.name ?? "Records",
-            ]}
-            title={`Welcome, ${overview.student.firstName} ${overview.student.lastName}`}
-            subtitle={`Admission No: ${overview.student.admissionNumber}${
-              activeEnrollment?.currentClass ? ` · Class: ${activeEnrollment.currentClass}` : ""
-            }`}
-            meta={
-              <StatusBadge status="ENROLLED" dot>
-                ENROLLED
-              </StatusBadge>
-            }
-            actions={
-              activeEnrollment && activeEnrollment.publishedReportCards[0] ? (
-                <PrimaryButton
-                  type="button"
-                  onClick={() =>
-                    void handleDownloadPdf(activeEnrollment.publishedReportCards[0].id)
-                  }
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
-                    Download{" "}
-                    {activeEnrollment.publishedReportCards[0].academicTerm?.name ??
-                      activeEnrollment.publishedReportCards[0].reportScope}{" "}
-                    PDF
-                  </span>
-                </PrimaryButton>
-              ) : undefined
-            }
-          />
-
-          {/* 4-Card Summary Grid (Self-Only, No Class Rank / Position) */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard
-              label="Class in Session"
-              value={activeEnrollment?.currentClass ?? "Previous Class"}
-              subtext={activeEnrollment?.academicSession.name ?? "Academic Record"}
-              icon={<GraduationCap className="w-4 h-4" />}
-            />
-            <KpiCard
-              label="Published Results"
-              value={filteredTermResults.filter((r) => r.status === "SCORED").length}
-              subtext={`Across ${selectedTermKeys.length} selected term(s)`}
-              icon={<BookOpen className="w-4 h-4" />}
-              tone="info"
-            />
-            <KpiCard
-              label="Combined Average"
-              value={
-                combinedBreakdown.overallAverage !== null
-                  ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
-                  : "—"
-              }
-              subtext="Live average of your selected terms"
-              icon={<Award className="w-4 h-4" />}
-              tone="success"
-            />
-            <KpiCard
-              label="Report Card PDFs"
-              value={totalPublishedCards}
-              subtext={`${overview.enrollments.length} session(s) on file`}
-              icon={<FileText className="w-4 h-4" />}
-            />
-          </section>
-
-          {/* Dynamic Term Combination Selector (shown across Overview, Results & Combined Average) */}
-          {activeTab !== "history" && activeEnrollment && availableTerms.length > 0 && (
-            <SectionCard
-              title="Term Combination Selector"
-              description="Select one term or any combination of terms (e.g. First + Third Term) to dynamically view and average your results."
-              actions={
-                selectedTermKeys.length < availableTerms.length ? (
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setSelectedTermKeys(availableTerms.map((t) => t.key))}
-                    className="py-1 px-2.5 text-[11px]"
-                  >
-                    Select All Terms
-                  </SecondaryButton>
-                ) : undefined
-              }
-            >
-              <div className="flex flex-wrap gap-2">
-                {availableTerms.map((t) => {
-                  const checked = selectedTermKeys.includes(t.key);
-                  return (
-                    <button
-                      key={t.key}
-                      type="button"
-                      aria-pressed={checked}
-                      onClick={() => toggleTermKey(t.key)}
-                      className={`px-3.5 py-1.5 rounded-[var(--radius-md)] border text-xs font-semibold transition-colors ${
-                        checked
-                          ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/15 text-[var(--text-primary)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {checked ? "✓ " : ""}
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </SectionCard>
-          )}
-
-          {activeTab === "overview" && activeEnrollment && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <SectionCard
-                title={`Report Cards · ${activeEnrollment.academicSession.name}`}
-                description={`Class: ${activeEnrollment.currentClass ?? "Session Record"}`}
-                className="lg:col-span-7"
-                noPadding
-              >
-                {activeEnrollment.publishedReportCards.length === 0 ? (
-                  <div className="p-5 text-xs text-[var(--text-muted)]">
-                    No published report card PDFs for {activeEnrollment.academicSession.name} yet.
+          {/* Stitch Student Identity Hero Card */}
+          {activeTab !== "profile" && (
+            <section className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 flex flex-wrap items-center justify-between gap-6 print:hidden">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center text-lg font-bold shrink-0">
+                  {getInitials(overview.student.firstName, overview.student.lastName)}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-xl font-bold tracking-tight">
+                      Welcome back, {overview.student.firstName} {overview.student.lastName}
+                    </h1>
+                    <StatusBadge status="ENROLLED" dot>
+                      Enrolled
+                    </StatusBadge>
                   </div>
-                ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
-                    {activeEnrollment.publishedReportCards.map((card) => (
-                      <div
-                        key={card.id}
-                        className="px-5 py-4 flex items-center justify-between gap-4"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold">
-                            {activeEnrollment.academicSession.name} ·{" "}
-                            {card.academicTerm?.name ?? card.reportScope} Report Card
-                          </p>
-                          <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                            Version v{card.versionNumber} · {card.fileName ?? "Signed PDF"}
-                          </p>
-                        </div>
-                        <PrimaryButton type="button" onClick={() => void handleDownloadPdf(card.id)}>
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download PDF</span>
-                        </PrimaryButton>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </SectionCard>
-
-              <SectionCard
-                title="Selected Terms Summary"
-                description="Equal-weight average across only your selected terms"
-                className="lg:col-span-5"
-              >
-                <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--text-muted)]">
-                      {selectedTermKeys.length} Term(s) Selected
-                    </span>
-                    <SecondaryButton
-                      type="button"
-                      onClick={() => setActiveTab("cumulative")}
-                      className="py-1 px-2.5 text-[11px]"
-                    >
-                      <Calculator className="w-3 h-3" />
-                      <span>Subject Breakdown</span>
-                    </SecondaryButton>
-                  </div>
-                  <p className="text-2xl font-bold font-mono-tabular">
-                    {combinedBreakdown.overallAverage !== null
-                      ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
-                      : "—"}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Across {combinedBreakdown.subjects.length} subject(s) with recorded scores.
+                  <p className="font-mono-tabular text-xs text-[var(--text-muted)]">
+                    {activeEnrollment?.currentClass ?? "Student Record"} ·{" "}
+                    {activeEnrollment?.academicSession.name ?? "Session"} ·{" "}
+                    {account?.branchName ?? "Branch"} · Adm: {overview.student.admissionNumber}
                   </p>
                 </div>
-              </SectionCard>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {activeEnrollment && availableTerms.length > 0 && (
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => setActiveTab("results")}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>View Published Report Card</span>
+                  </PrimaryButton>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* OVERVIEW TAB */}
+          {activeTab === "overview" && activeEnrollment && (
+            <>
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <KpiCard
+                  label="Class in Session"
+                  value={activeEnrollment.currentClass ?? "Previous Class"}
+                  subtext={activeEnrollment.academicSession.name}
+                  icon={<GraduationCap className="w-4 h-4" />}
+                />
+                <KpiCard
+                  label="Published Results"
+                  value={filteredTermResults.filter((r) => r.status === "SCORED").length}
+                  subtext={`Across ${selectedTermKeys.length} selected term(s)`}
+                  icon={<BookOpen className="w-4 h-4" />}
+                  tone="info"
+                />
+                <KpiCard
+                  label="Overall Average"
+                  value={
+                    combinedBreakdown.overallAverage !== null
+                      ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                      : "—"
+                  }
+                  subtext={activePeriodLabel}
+                  icon={<Award className="w-4 h-4" />}
+                  tone="success"
+                />
+                <KpiCard
+                  label="Available Report Cards"
+                  value={allReportCards.length}
+                  subtext={`${overview.enrollments.length} session(s) on file`}
+                  icon={<FileText className="w-4 h-4" />}
+                />
+              </section>
+
+              {/* Stitch Two-Column Companion Summary (7 + 5) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <SectionCard
+                  title="Available Report Cards"
+                  description="Official published report cards across your academic sessions."
+                  className="lg:col-span-7"
+                  noPadding
+                  actions={
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setActiveTab("results")}
+                      className="py-1 px-2.5 text-xs"
+                    >
+                      View all
+                    </SecondaryButton>
+                  }
+                >
+                  {allReportCards.length === 0 ? (
+                    <div className="p-6 text-xs text-[var(--text-muted)]">
+                      No published report card PDFs available yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border-subtle)]">
+                      {allReportCards.slice(0, 4).map(({ card, enrollmentId, sessionName, className }) => (
+                        <div
+                          key={card.id}
+                          className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold">
+                              {sessionName} · {card.academicTerm?.name ?? card.reportScope}
+                            </p>
+                            <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
+                              {className ?? "Class Record"} · Version v{card.versionNumber}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => {
+                                setSelectedEnrollmentId(enrollmentId);
+                                setActiveTab("results");
+                              }}
+                              className="py-1 px-2.5 text-xs"
+                            >
+                              View Report
+                            </SecondaryButton>
+                            <PrimaryButton
+                              type="button"
+                              onClick={() => void handleDownloadPdf(card.id)}
+                              className="py-1 px-3 text-xs"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>PDF</span>
+                            </PrimaryButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </SectionCard>
+
+                <SectionCard
+                  title="Custom Term Combination"
+                  description="Select 1, 2, or 3 terms to calculate your average and download a combined PDF."
+                  className="lg:col-span-5"
+                >
+                  {availableTerms.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      No published subject results for {activeEnrollment.academicSession.name} yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap gap-2">
+                        {availableTerms.map((t) => {
+                          const checked = selectedTermKeys.includes(t.key);
+                          return (
+                            <button
+                              key={t.key}
+                              type="button"
+                              aria-pressed={checked}
+                              onClick={() => toggleTermKey(t.key)}
+                              className={`px-3 py-1.5 rounded-[var(--radius-md)] border text-xs font-semibold transition-colors ${
+                                checked
+                                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/15 text-[var(--text-primary)]"
+                                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                              }`}
+                            >
+                              {checked ? "✓ " : ""}
+                              {t.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1.5">
+                        <span className="text-xs font-semibold text-[var(--text-muted)]">
+                          {activePeriodLabel}
+                        </span>
+                        <p className="text-2xl font-bold font-mono-tabular">
+                          {combinedBreakdown.overallAverage !== null
+                            ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                            : "—"}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Across {combinedBreakdown.subjects.length} subject(s)
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <PrimaryButton
+                          type="button"
+                          disabled={selectedTermKeys.length === 0 || downloadingCustom}
+                          onClick={() => void handleDownloadCustomTermPdf()}
+                          className="flex-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{downloadingCustom ? "Generating..." : "Download PDF"}</span>
+                        </PrimaryButton>
+                        <SecondaryButton type="button" onClick={() => setActiveTab("results")}>
+                          Full Report Sheet
+                        </SecondaryButton>
+                      </div>
+                    </div>
+                  )}
+                </SectionCard>
+              </div>
+            </>
+          )}
+
+          {/* MY RESULTS (INTERACTIVE REPORT CARD SHEET + TERM COMBINATION) */}
+          {activeTab === "results" && activeEnrollment && (
+            <div className="space-y-5">
+              {/* Term Filter & Print/PDF Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  {availableTerms.map((t) => {
+                    const checked = selectedTermKeys.includes(t.key);
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        aria-pressed={checked}
+                        onClick={() => toggleTermKey(t.key)}
+                        className={`px-3 py-1.5 rounded-[var(--radius-md)] border text-xs font-semibold transition-colors ${
+                          checked
+                            ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/15 text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {checked ? "✓ " : ""}
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <SecondaryButton type="button" onClick={() => window.print()}>
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print Report</span>
+                  </SecondaryButton>
+                  <PrimaryButton
+                    type="button"
+                    disabled={
+                      downloadingCustom ||
+                      !availableTerms.some((t) => selectedTermKeys.includes(t.key) && Boolean(t.id))
+                    }
+                    onClick={() => void handleDownloadCustomTermPdf()}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{downloadingCustom ? "Generating PDF..." : "Download Official PDF"}</span>
+                  </PrimaryButton>
+                </div>
+              </div>
+
+              {/* Stitch Term Report Card Sheet (Zero Class Position per SO-04) */}
+              <article className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+                  <div>
+                    <h2 className="text-lg font-bold">
+                      {account?.organizationName ?? "School"} — {account?.branchName ?? "Branch"}
+                    </h2>
+                    <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
+                      Official Academic Report Card · {activeEnrollment.academicSession.name}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status="PUBLISHED" dot>
+                      Published
+                    </StatusBadge>
+                    <span className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-xs font-mono-tabular">
+                      {activePeriodLabel}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 rounded-[var(--radius-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-4">
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Student Name
+                    </span>
+                    <p className="text-sm font-semibold mt-0.5">
+                      {overview.student.firstName} {overview.student.lastName}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Admission Number
+                    </span>
+                    <p className="text-xs font-mono-tabular mt-1">
+                      {overview.student.admissionNumber}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Class
+                    </span>
+                    <p className="text-xs font-mono-tabular mt-1">
+                      {activeEnrollment.currentClass ?? "Session Record"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Average Standing
+                    </span>
+                    <p className="text-sm font-mono-tabular font-bold mt-0.5 text-emerald-500">
+                      {combinedBreakdown.overallAverage !== null
+                        ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                        : "—"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <KpiCard
+                    label="Overall Average"
+                    value={
+                      combinedBreakdown.overallAverage !== null
+                        ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                        : "—"
+                    }
+                    subtext="Equal-weight across subjects"
+                    tone="success"
+                  />
+                  <KpiCard
+                    label="Subjects Scored"
+                    value={combinedBreakdown.subjects.length}
+                    subtext={`Across ${selectedTermKeys.length} selected term(s)`}
+                    tone="info"
+                  />
+                  <KpiCard
+                    label="Highest Subject"
+                    value={
+                      combinedBreakdown.highestSubject
+                        ? `${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%`
+                        : "—"
+                    }
+                    subtext={combinedBreakdown.highestSubject?.subjectName ?? "No scores yet"}
+                  />
+                </div>
+
+                {combinedBreakdown.subjects.length === 0 ? (
+                  <div className="p-6 rounded-[var(--radius-md)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+                    No published subject results for the selected session or term(s) yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-4 py-3">Subject</th>
+                          <th className="px-4 py-3">Code</th>
+                          <th className="px-4 py-3">Terms Included</th>
+                          <th className="px-4 py-3 text-right">Average % (2dp)</th>
+                          <th className="px-4 py-3">Grade &amp; Remark</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {combinedBreakdown.subjects.map((sub) => (
+                          <tr
+                            key={sub.subjectCode}
+                            className="hover:bg-[var(--bg-surface-container)]/40"
+                          >
+                            <td className="px-4 py-3 font-semibold">{sub.subjectName}</td>
+                            <td className="px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
+                              {sub.subjectCode}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-[var(--text-muted)]">
+                              {sub.termNames.join(" + ")}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
+                              {sub.averageDisplay.toFixed(2)}%
+                            </td>
+                            <td className="px-4 py-3 text-xs">
+                              <span className="font-mono-tabular font-bold mr-2">
+                                {sub.gradeLabel ?? "—"}
+                              </span>
+                              <span className="text-[var(--text-muted)]">
+                                {sub.gradeRemark ?? ""}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </article>
             </div>
           )}
 
-          {(activeTab === "overview" || activeTab === "results") && activeEnrollment && (
-            <SectionCard
-              title={`Published Subject Results (${filteredTermResults.length})`}
-              description={`${activeEnrollment.academicSession.name} · Percentages displayed to 2 decimal places`}
-              noPadding
-            >
-              {filteredTermResults.length === 0 ? (
-                <div className="p-6 text-xs text-[var(--text-muted)]">
-                  Select one or more terms above (or wait for your branch to publish results).
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-5 py-3">Term</th>
-                        <th className="px-5 py-3">Subject</th>
-                        <th className="px-5 py-3 text-right">Total Score</th>
-                        <th className="px-5 py-3 text-right">% (2dp)</th>
-                        <th className="px-5 py-3">Grade &amp; Remark</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {filteredTermResults.map((row, idx) => (
-                        <tr
-                          key={`${row.termName}-${row.subjectCode}-${idx}`}
-                          className="hover:bg-[var(--bg-surface-container)]/40"
-                        >
-                          <td className="px-5 py-3.5 text-xs font-medium">{row.termName}</td>
-                          <td className="px-5 py-3.5 font-semibold">
-                            {row.subjectName}{" "}
-                            <span className="font-mono-tabular text-xs font-normal text-[var(--text-muted)]">
-                              ({row.subjectCode})
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right font-mono-tabular">
-                            {row.totalScore !== null ? row.totalScore : "—"}
-                          </td>
-                          <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
-                            {row.percentageDisplay !== null
-                              ? `${row.percentageDisplay.toFixed(2)}%`
-                              : "—"}
-                          </td>
-                          <td className="px-5 py-3.5 text-xs">
-                            <span className="font-mono-tabular font-bold mr-2">
-                              {row.gradeLabel ?? "—"}
-                            </span>
-                            <span className="text-[var(--text-muted)]">
-                              {row.gradeRemark ?? ""}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </SectionCard>
-          )}
-
-          {activeTab === "cumulative" && activeEnrollment && (
-            <SectionCard
-              title="Dynamic Subject-by-Subject Combined Average"
-              description="Calculated dynamically across only the terms you selected above. Terms you did not enroll in are never treated as zero."
-              noPadding
-            >
-              {combinedBreakdown.subjects.length === 0 ? (
-                <div className="p-6 text-xs text-[var(--text-muted)]">
-                  Select at least one term with published subject scores above to view combined averages.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-5 py-3">Subject</th>
-                        <th className="px-5 py-3">Terms Included</th>
-                        <th className="px-5 py-3 text-right">Combined Average % (2dp)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {combinedBreakdown.subjects.map((sub) => (
-                        <tr key={sub.subjectCode}>
-                          <td className="px-5 py-3.5 font-semibold">
-                            {sub.subjectName}{" "}
-                            <span className="font-mono-tabular text-xs font-normal text-[var(--text-muted)]">
-                              ({sub.subjectCode})
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
-                            {sub.termNames.join(" + ")}
-                          </td>
-                          <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
-                            {sub.averageDisplay.toFixed(2)}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </SectionCard>
-          )}
-
+          {/* ACADEMIC HISTORY TAB */}
           {activeTab === "history" && (
             <SectionCard
-              title={`All Sessions & Previous Classes (${overview.enrollments.length})`}
-              description="View results and download report card PDFs from every previous class and academic session."
+              title={`Academic History (${overview.enrollments.length} Sessions)`}
+              description="Inspect results and download official report cards across previous classes and academic sessions."
               noPadding
             >
               <div className="divide-y divide-[var(--border-subtle)]">
@@ -594,7 +799,7 @@ export default function StudentPortalPage() {
                           setActiveTab("results");
                         }}
                       >
-                        Inspect Class Results
+                        Open Report Card
                       </SecondaryButton>
                     </div>
 
@@ -620,6 +825,91 @@ export default function StudentPortalPage() {
                 ))}
               </div>
             </SectionCard>
+          )}
+
+          {/* MY PROFILE TAB (Matching Stitch) */}
+          {activeTab === "profile" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <SectionCard
+                title="Student Identity Record"
+                description="Academic and enrollment details are managed by school administration."
+                className="lg:col-span-7"
+                actions={<StatusBadge tone="neutral">Read-only</StatusBadge>}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 pb-3 border-b border-[var(--border-subtle)]">
+                    <div className="w-11 h-11 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center font-bold">
+                      {getInitials(overview.student.firstName, overview.student.lastName)}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold">
+                        {overview.student.firstName} {overview.student.lastName}
+                      </p>
+                      <p className="font-mono-tabular text-xs text-[var(--text-muted)]">
+                        {overview.student.admissionNumber}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 text-xs">
+                    <div>
+                      <span className="text-[var(--text-muted)] block">Current Class</span>
+                      <span className="font-semibold text-sm mt-0.5 block">
+                        {activeEnrollment?.currentClass ?? "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-muted)] block">Enrollment Status</span>
+                      <span className="font-semibold text-sm mt-0.5 block text-emerald-500">
+                        Active · Enrolled
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-muted)] block">Date of Birth</span>
+                      <span className="font-mono-tabular mt-0.5 block">
+                        {overview.student.dateOfBirth ?? "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-muted)] block">Gender</span>
+                      <span className="mt-0.5 block">{overview.student.gender ?? "—"}</span>
+                    </div>
+                  </div>
+                </div>
+              </SectionCard>
+
+              <SectionCard
+                title="Account & Security"
+                description="Manage your portal password and profile details."
+                className="lg:col-span-5"
+              >
+                <div className="space-y-4 text-xs">
+                  <div>
+                    <span className="text-[var(--text-muted)] block">Portal Username</span>
+                    <span className="font-mono-tabular font-semibold mt-0.5 block">
+                      @{account?.username}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-muted)] block">Email Address</span>
+                    <span className="mt-0.5 block">
+                      {account?.email ?? overview.student.email ?? "Not set"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-muted)] block">Phone Number</span>
+                    <span className="font-mono-tabular mt-0.5 block">
+                      {account?.phoneNumber ?? overview.student.phoneNumber ?? "Not set"}
+                    </span>
+                  </div>
+                  <Link href="/profile" className="block pt-1">
+                    <PrimaryButton type="button" className="w-full">
+                      <User className="w-3.5 h-3.5" />
+                      <span>Edit Profile &amp; Password</span>
+                    </PrimaryButton>
+                  </Link>
+                </div>
+              </SectionCard>
+            </div>
           )}
         </div>
       )}

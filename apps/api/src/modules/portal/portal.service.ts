@@ -2,6 +2,7 @@ import { getPrismaClient } from "@bolxolve/database";
 import {
   ERROR_CODES,
   type AuthAccountDto,
+  type GenerateCustomStudentReportPdfDto,
   type ProvisionStudentPortalDto,
   type UpdatePortalSettingsDto,
 } from "@bolxolve/contracts";
@@ -11,6 +12,7 @@ import { hashPassword } from "../../security/password.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { allocateUniqueUsername } from "../../security/username.js";
 import { createSignedReportDownloadPath } from "../reports/pdf-storage.js";
+import { buildCustomStudentReportPdfForEnrollment } from "../reports/reports.service.js";
 import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
 
 export async function getPortalSettings(actor: AuthAccountDto, requestedBranchId?: string) {
@@ -309,9 +311,35 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       admissionNumber: portalAccount.student.admissionNumber,
       firstName: portalAccount.student.firstName,
       lastName: portalAccount.student.lastName,
+      gender: portalAccount.student.gender,
+      dateOfBirth: portalAccount.student.dateOfBirth
+        ? portalAccount.student.dateOfBirth.toISOString().slice(0, 10)
+        : null,
+      email: portalAccount.student.email,
+      phoneNumber: portalAccount.student.phoneNumber,
     },
     enrollments: enrollmentOverviews,
   };
+}
+
+export async function downloadOwnCustomReportPdf(
+  actor: AuthAccountDto,
+  input: GenerateCustomStudentReportPdfDto,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const { portalAccount, portalSettings } = await resolveOwnStudentPortalContext(actor);
+  if (!portalSettings.showPublishedReportCards) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Report card downloads are currently disabled on the student portal",
+    );
+  }
+  return buildCustomStudentReportPdfForEnrollment({
+    branchId: portalAccount.branchId,
+    studentEnrollmentId: input.studentEnrollmentId,
+    academicTermIds: input.academicTermIds,
+    requiredStudentId: portalAccount.studentId,
+  });
 }
 
 export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId: string) {

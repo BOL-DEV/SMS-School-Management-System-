@@ -838,13 +838,17 @@ export async function revokeReportCard(
   };
 }
 
-export async function generateCustomStudentReportPdf(
-  actor: AuthAccountDto,
-  input: GenerateCustomStudentReportPdfDto,
-): Promise<{ buffer: Buffer; fileName: string }> {
-  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+export async function buildCustomStudentReportPdfForEnrollment(params: {
+  branchId: string;
+  studentEnrollmentId: string;
+  academicTermIds: string[];
+  requiredStudentId?: string;
+  verifyStaffActor?: AuthAccountDto;
+}): Promise<{ buffer: Buffer; fileName: string }> {
+  const { branchId, studentEnrollmentId, academicTermIds, requiredStudentId, verifyStaffActor } =
+    params;
   const prisma = getPrismaClient();
-  const uniqueTermIds = [...new Set(input.academicTermIds)];
+  const uniqueTermIds = [...new Set(academicTermIds)];
 
   const [branch, enrollment] = await Promise.all([
     prisma.branch.findUnique({
@@ -852,7 +856,11 @@ export async function generateCustomStudentReportPdf(
       select: { name: true, organization: { select: { name: true } } },
     }),
     prisma.studentEnrollment.findFirst({
-      where: { id: input.studentEnrollmentId, branchId },
+      where: {
+        id: studentEnrollmentId,
+        branchId,
+        ...(requiredStudentId ? { studentId: requiredStudentId } : {}),
+      },
       include: {
         student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
         academicSession: {
@@ -871,7 +879,13 @@ export async function generateCustomStudentReportPdf(
   ]);
 
   if (!branch || !enrollment) {
-    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
+    throw new ApiHttpError(
+      requiredStudentId ? 403 : 404,
+      requiredStudentId ? ERROR_CODES.FORBIDDEN : ERROR_CODES.NOT_FOUND,
+      requiredStudentId
+        ? "Enrollment does not belong to your student record"
+        : "Student enrollment not found in branch",
+    );
   }
 
   const placement = enrollment.classPlacements[0];
@@ -879,29 +893,31 @@ export async function generateCustomStudentReportPdf(
     throw new ApiHttpError(422, ERROR_CODES.CONSTRAINT_VIOLATION, "Student has no class placement");
   }
 
-  const hasBranchReportAccess =
-    actor.permissions.includes(PERMISSIONS.REPORTS_GENERATE) ||
-    actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
-    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
-    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+  if (verifyStaffActor) {
+    const hasBranchReportAccess =
+      verifyStaffActor.permissions.includes(PERMISSIONS.REPORTS_GENERATE) ||
+      verifyStaffActor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
+      verifyStaffActor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+      verifyStaffActor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
 
-  if (!hasBranchReportAccess) {
-    const cta = await prisma.classTeacherAssignment.findFirst({
-      where: {
-        branchId,
-        academicSessionId: enrollment.academicSessionId,
-        schoolClassId: placement.schoolClassId,
-        status: "ACTIVE",
-        teacherProfile: { accountId: actor.id },
-      },
-      select: { id: true },
-    });
-    if (!cta) {
-      throw new ApiHttpError(
-        403,
-        ERROR_CODES.FORBIDDEN,
-        "Only Branch Administrators or the active Class Teacher assigned to this student's class can download custom report cards.",
-      );
+    if (!hasBranchReportAccess) {
+      const cta = await prisma.classTeacherAssignment.findFirst({
+        where: {
+          branchId,
+          academicSessionId: enrollment.academicSessionId,
+          schoolClassId: placement.schoolClassId,
+          status: "ACTIVE",
+          teacherProfile: { accountId: verifyStaffActor.id },
+        },
+        select: { id: true },
+      });
+      if (!cta) {
+        throw new ApiHttpError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          "Only Branch Administrators or the active Class Teacher assigned to this student's class can download custom report cards.",
+        );
+      }
     }
   }
 
@@ -1022,6 +1038,19 @@ export async function generateCustomStudentReportPdf(
     buffer: buildReportCardPdfBuffer(pdfLines),
     fileName: `${enrollment.student.admissionNumber}-${safeSlug}.pdf`,
   };
+}
+
+export async function generateCustomStudentReportPdf(
+  actor: AuthAccountDto,
+  input: GenerateCustomStudentReportPdfDto,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  return buildCustomStudentReportPdfForEnrollment({
+    branchId,
+    studentEnrollmentId: input.studentEnrollmentId,
+    academicTermIds: input.academicTermIds,
+    verifyStaffActor: actor,
+  });
 }
 
 export async function getAdminReportCardDownloadUrl(
