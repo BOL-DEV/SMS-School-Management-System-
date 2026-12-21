@@ -231,11 +231,11 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await signOutViaUi(page);
 
-  // 7. Verify Student Portal: published 86.00% result, zero class rank/position (SO-04), signed PDF download
+  // 7. Verify Student Portal: sidebar navigation, published 86.00% result, zero class rank/position (SO-04)
   await signInViaUi(page, seeded.student.username, seeded.student.password);
   await expect(page).toHaveURL(/\/student/);
   await expect(page.getByText(seeded.studentName).first()).toBeVisible();
-  await page.getByRole("button", { name: "My Results" }).click();
+  await page.getByRole("link", { name: "My Results" }).first().click();
   await expect(page.getByText(/86(\.00)?/).first()).toBeVisible();
   const portalBodyText = await page.locator("main").innerText();
   expect(portalBodyText).not.toMatch(/Class Rank|Class Position/i);

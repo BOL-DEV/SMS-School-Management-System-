@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
   Award,
@@ -79,18 +79,33 @@ function getInitials(firstName: string, lastName: string): string {
   return `${firstName[0] ?? ""}${lastName[0] ?? ""}`.toUpperCase() || "ST";
 }
 
-export default function StudentPortalPage() {
+function StudentPortalContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const resolvedTab: "overview" | "results" | "history" | "profile" =
+    tabParam === "results" || tabParam === "history" || tabParam === "profile"
+      ? tabParam
+      : "overview";
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<StudentOverviewDto | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "results" | "history" | "profile">(
-    "overview",
+    resolvedTab,
   );
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
   const [selectedTermKeys, setSelectedTermKeys] = useState<string[]>([]);
   const [downloadingCustom, setDownloadingCustom] = useState(false);
   const [loading, setLoading] = useState(true);
   const { setError } = useFeedback();
+
+  useEffect(() => {
+    setActiveTab(resolvedTab);
+  }, [resolvedTab]);
+
+  const navigateTab = (tab: "overview" | "results" | "history" | "profile") => {
+    setActiveTab(tab);
+    router.replace(tab === "overview" ? "/student" : `/student?tab=${tab}`, { scroll: false });
+  };
 
   useEffect(() => {
     let active = true;
@@ -314,9 +329,16 @@ export default function StudentPortalPage() {
         ? selectedTermLabels[0]!
         : selectedTermLabels.join(" + ");
 
+  const activeNav =
+    activeTab === "results"
+      ? "student-results"
+      : activeTab === "history"
+        ? "student-history"
+        : "student";
+
   return (
     <AppShell
-      activeNav="student"
+      activeNav={activeNav}
       account={account}
       topMeta={
         overview && (
@@ -328,33 +350,15 @@ export default function StudentPortalPage() {
         )
       }
     >
-      {/* Stitch 4-Tab Horizontal Navigation + Session Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-3 mb-6 print:hidden">
-        <nav aria-label="Student Portal Navigation" className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: "overview", label: "Overview" },
-              { id: "results", label: "My Results" },
-              { id: "history", label: "Academic History" },
-              { id: "profile", label: "My Profile" },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold transition-colors ${
-                activeTab === tab.id
-                  ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
-                  : "bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-
-        {overview && overview.enrollments.length > 0 && (
+      {/* Session / Previous Class Switcher Header */}
+      {overview && overview.enrollments.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3 mb-6 print:hidden">
+          <div className="text-xs text-[var(--text-muted)]">
+            Showing records for{" "}
+            <strong className="text-[var(--text-primary)]">
+              {activeEnrollment?.academicSession.name ?? "Academic Session"}
+            </strong>
+          </div>
           <select
             value={activeEnrollment?.enrollmentId ?? ""}
             onChange={(e) => setSelectedEnrollmentId(e.target.value)}
@@ -367,8 +371,8 @@ export default function StudentPortalPage() {
               </option>
             ))}
           </select>
-        )}
-      </div>
+        </div>
+      )}
 
       {loading ? (
         <InlineLoadingState label="Loading your published academic records..." />
@@ -408,7 +412,7 @@ export default function StudentPortalPage() {
                 {activeEnrollment && availableTerms.length > 0 && (
                   <PrimaryButton
                     type="button"
-                    onClick={() => setActiveTab("results")}
+                    onClick={() => navigateTab("results")}
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>View Published Report Card</span>
@@ -464,7 +468,7 @@ export default function StudentPortalPage() {
                   actions={
                     <SecondaryButton
                       type="button"
-                      onClick={() => setActiveTab("results")}
+                      onClick={() => navigateTab("results")}
                       className="py-1 px-2.5 text-xs"
                     >
                       View all
@@ -495,7 +499,7 @@ export default function StudentPortalPage() {
                               type="button"
                               onClick={() => {
                                 setSelectedEnrollmentId(enrollmentId);
-                                setActiveTab("results");
+                                navigateTab("results");
                               }}
                               className="py-1 px-2.5 text-xs"
                             >
@@ -573,7 +577,7 @@ export default function StudentPortalPage() {
                           <Download className="w-3.5 h-3.5" />
                           <span>{downloadingCustom ? "Generating..." : "Download PDF"}</span>
                         </PrimaryButton>
-                        <SecondaryButton type="button" onClick={() => setActiveTab("results")}>
+                        <SecondaryButton type="button" onClick={() => navigateTab("results")}>
                           Full Report Sheet
                         </SecondaryButton>
                       </div>
@@ -796,7 +800,7 @@ export default function StudentPortalPage() {
                         type="button"
                         onClick={() => {
                           setSelectedEnrollmentId(enr.enrollmentId);
-                          setActiveTab("results");
+                          navigateTab("results");
                         }}
                       >
                         Open Report Card
@@ -914,5 +918,19 @@ export default function StudentPortalPage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+export default function StudentPortalPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)]">
+          <InlineLoadingState label="Loading Student Portal..." />
+        </div>
+      }
+    >
+      <StudentPortalContent />
+    </Suspense>
   );
 }

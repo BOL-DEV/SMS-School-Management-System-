@@ -19,6 +19,7 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -64,6 +65,8 @@ export type AppShellNavId =
   | "reports"
   | "branch-settings"
   | "student"
+  | "student-results"
+  | "student-history"
   | "login"
   | "profile"
   | "change-password";
@@ -540,9 +543,27 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     {
       id: "student",
       href: "/student",
-      label: "Student Portal",
+      label: "Overview",
       icon: GraduationCap,
       group: "Overview",
+      show:
+        account?.scopeType === "BRANCH" && Boolean(account.permissions.includes("portal.self_access")),
+    },
+    {
+      id: "student-results",
+      href: "/student?tab=results",
+      label: "My Results",
+      icon: FileText,
+      group: "Academics",
+      show:
+        account?.scopeType === "BRANCH" && Boolean(account.permissions.includes("portal.self_access")),
+    },
+    {
+      id: "student-history",
+      href: "/student?tab=history",
+      label: "Academic History",
+      icon: Layers,
+      group: "Academics",
       show:
         account?.scopeType === "BRANCH" && Boolean(account.permissions.includes("portal.self_access")),
     },
@@ -625,80 +646,6 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         <main className="flex-1 flex items-center justify-center w-full px-4 py-8">
           <div className="w-full">{children}</div>
         </main>
-      </div>
-    );
-  }
-
-  // Stitch Student Portal uses a dedicated horizontal top navigation shell without admin sidebar
-  if (isStudentPortalOnly && activeNav === "student") {
-    return (
-      <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <header className="sticky top-0 z-30 h-[56px] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight">BOLXOLVE</span>
-                <span className="hidden sm:inline-block text-[var(--border-strong)]">/</span>
-                <span className="hidden sm:inline-block text-xs font-medium text-[var(--text-muted)] truncate">
-                  {account?.organizationName ?? "School"}
-                  {account?.branchName ? ` — ${account.branchName}` : ""}
-                </span>
-              </div>
-            </div>
-            <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-semibold">
-              Student Portal
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {topMeta}
-            {account && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setNotifOpen((prev) => !prev)}
-                  aria-label="Toggle notifications"
-                  className="relative inline-flex items-center justify-center p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
-                >
-                  <Bell className="h-4 w-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-mono-tabular text-[10px] font-bold flex items-center justify-center">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-                {notifOpen && (
-                  <NotificationsDropdown
-                    notifications={notifications}
-                    unreadCount={unreadCount}
-                    onMarkAllRead={handleMarkAllRead}
-                  />
-                )}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle color theme"
-              className="inline-flex items-center justify-center p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{signingOut ? "Signing out..." : "Sign Out"}</span>
-            </button>
-          </div>
-        </header>
-        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-6">{children}</main>
       </div>
     );
   }
