@@ -7,6 +7,9 @@ import {
   type CreateReportTemplateDto,
   type GenerateCustomStudentReportPdfDto,
   type GenerateReportBatchDto,
+  type PreviewSampleTemplateDto,
+  type ReportTemplateDefinitionDto,
+  type UpsertBranchReportTemplateDto,
   type UpsertReportCommentDto,
 } from "@bolxolve/contracts";
 import {
@@ -25,12 +28,16 @@ import {
   resolveGradingBandsForSession,
 } from "../results/cumulative.service.js";
 import {
-  buildReportCardPdfBuffer,
   createSignedReportDownloadPath,
   readReportPdfArtifact,
   storeReportPdfArtifact,
   verifySignedReportDownload,
 } from "./pdf-storage.js";
+import {
+  renderReportCardPdf,
+  sanitizeAndValidateCustomPdfScript,
+  type ReportPdfPayload,
+} from "./report-pdf-renderer.js";
 
 export async function listReportTemplates(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -59,6 +66,25 @@ export async function createReportTemplate(actor: AuthAccountDto, input: CreateR
       },
     });
 
+    if (input.definition.mode === "custom") {
+      if (!actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)) {
+        throw new ApiHttpError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          "Only Platform Super Administrators can attach custom PDFKit scripts.",
+        );
+      }
+      try {
+        sanitizeAndValidateCustomPdfScript(input.definition.customPdfScript ?? "");
+      } catch (err) {
+        throw new ApiHttpError(
+          400,
+          ERROR_CODES.VALIDATION_ERROR,
+          err instanceof Error ? err.message : "Invalid custom PDFKit script",
+        );
+      }
+    }
+
     const version = await tx.reportCardTemplateVersion.create({
       data: {
         branchId,
@@ -72,6 +98,267 @@ export async function createReportTemplate(actor: AuthAccountDto, input: CreateR
 
     return { template, version };
   });
+}
+
+export async function getActiveBranchTemplate(
+  actor: AuthAccountDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const activeVersion = await prisma.reportCardTemplateVersion.findFirst({
+    where: { branchId, status: "ACTIVE" },
+    include: {
+      template: { select: { id: true, name: true, description: true } },
+    },
+    orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+  });
+
+  return { activeVersion };
+}
+
+export async function upsertAndActivateBranchTemplate(
+  actor: AuthAccountDto,
+  input: UpsertBranchReportTemplateDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  if (input.definition.mode === "custom") {
+    if (!actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only Platform Super Administrators can configure custom PDFKit scripts.",
+      );
+    }
+    try {
+      sanitizeAndValidateCustomPdfScript(input.definition.customPdfScript ?? "");
+    } catch (err) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        err instanceof Error ? err.message : "Invalid custom PDFKit script",
+      );
+    }
+  }
+
+  return prisma.$transaction(async (tx) => {
+    let template = await tx.reportCardTemplate.findFirst({
+      where: { branchId, name: input.name },
+    });
+    if (!template) {
+      template = await tx.reportCardTemplate.create({
+        data: {
+          branchId,
+          name: input.name,
+          description: input.description ?? null,
+          createdByAccountId: actor.id,
+        },
+      });
+    } else if (input.description !== undefined) {
+      template = await tx.reportCardTemplate.update({
+        where: { id: template.id },
+        data: { description: input.description },
+      });
+    }
+
+    const latestVersion = await tx.reportCardTemplateVersion.findFirst({
+      where: { templateId: template.id },
+      orderBy: { versionNumber: "desc" },
+      select: { versionNumber: true },
+    });
+    const nextVersion = (latestVersion?.versionNumber ?? 0) + 1;
+
+    if (input.activate) {
+      await tx.reportCardTemplateVersion.updateMany({
+        where: { branchId, status: "ACTIVE" },
+        data: { status: "RETIRED" },
+      });
+    }
+
+    const version = await tx.reportCardTemplateVersion.create({
+      data: {
+        branchId,
+        templateId: template.id,
+        versionNumber: nextVersion,
+        definition: input.definition as Prisma.InputJsonValue,
+        status: input.activate ? "ACTIVE" : "DRAFT",
+        activatedAt: input.activate ? new Date() : null,
+        createdByAccountId: actor.id,
+      },
+      include: {
+        template: { select: { id: true, name: true, description: true } },
+      },
+    });
+
+    return { template, version };
+  });
+}
+
+export async function generateSampleReportPdf(
+  actor: AuthAccountDto,
+  input: PreviewSampleTemplateDto,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  if (input.definition?.mode === "custom") {
+    if (!actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only Platform Super Administrators can preview custom PDFKit scripts.",
+      );
+    }
+  }
+
+  const [branch, branchSettings, activeTemplate, gradingResolved] = await Promise.all([
+    prisma.branch.findUniqueOrThrow({
+      where: { id: branchId },
+      include: { organization: { select: { name: true, logoUrl: true } } },
+    }),
+    prisma.branchSettings.findUnique({
+      where: { branchId },
+      select: { showSubjectPosition: true, showClassPosition: true },
+    }),
+    prisma.reportCardTemplateVersion.findFirst({
+      where: { branchId, status: "ACTIVE" },
+      orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+      select: { definition: true },
+    }),
+    resolveGradingBandsForSession(prisma, branchId).catch(() => ({ bands: [] })),
+  ]);
+
+  const templateDefinition = (
+    input.definition ??
+    (activeTemplate?.definition as Partial<ReportTemplateDefinitionDto> | undefined)
+  );
+
+  const samplePayload: ReportPdfPayload = {
+    scope: "TERM",
+    school: {
+      organizationName: branch.organization.name,
+      branchName: branch.name,
+      address: branch.address,
+      phone: branch.phoneNumber,
+      logoUrl: branch.organization.logoUrl,
+    },
+    sessionName: "2026/2027",
+    periodLabel: "First Term (Sample Preview)",
+    student: {
+      admissionNumber: "ADM-SAMPLE-001",
+      fullName: "Bello Zainab Amina",
+      className: "JSS 1",
+    },
+    summary: {
+      overallAverage: 83.25,
+      gradeLabel: "A1",
+      gradeRemark: "Excellent",
+      cumulativeAverage: 83.25,
+      cumulativeStatus: "PROGRESSIVE",
+      classPosition: "2nd of 28",
+      showSubjectPosition: Boolean(branchSettings?.showSubjectPosition),
+      showClassPosition: Boolean(branchSettings?.showClassPosition),
+      subjectCount: 4,
+    },
+    assessmentColumns: [
+      { code: "CA1", title: "First CA", maxScore: 20 },
+      { code: "CA2", title: "Second CA", maxScore: 20 },
+      { code: "EXAM", title: "Examination", maxScore: 60 },
+    ],
+    subjects: [
+      {
+        code: "MTH",
+        name: "Mathematics",
+        status: "SCORED",
+        componentScores: { CA1: 18, CA2: 17, EXAM: 53 },
+        totalScore: 88,
+        maxTotalScore: 100,
+        percentageDisplay: 88,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: "1st of 28",
+      },
+      {
+        code: "ENG",
+        name: "English Language",
+        status: "SCORED",
+        componentScores: { CA1: 16, CA2: 16, EXAM: 49 },
+        totalScore: 81,
+        maxTotalScore: 100,
+        percentageDisplay: 81,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: "3rd of 28",
+      },
+      {
+        code: "BSC",
+        name: "Basic Science",
+        status: "SCORED",
+        componentScores: { CA1: 17, CA2: 15, EXAM: 50 },
+        totalScore: 82,
+        maxTotalScore: 100,
+        percentageDisplay: 82,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: "2nd of 28",
+      },
+      {
+        code: "CIV",
+        name: "Civic Education",
+        status: "SCORED",
+        componentScores: { CA1: 16, CA2: 16, EXAM: 50 },
+        totalScore: 82,
+        maxTotalScore: 100,
+        percentageDisplay: 82,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: "4th of 28",
+      },
+    ],
+    comments: [
+      {
+        type: "CLASS_TEACHER",
+        body: "Consistent academic focus throughout the term. Keep it up.",
+      },
+      {
+        type: "BRANCH_HEAD",
+        body: "Commendable overall performance.",
+      },
+    ],
+    gradingBands:
+      gradingResolved.bands.length > 0
+        ? gradingResolved.bands.map((b) => ({
+            gradeLabel: b.gradeLabel,
+            minScore: b.minPercentage,
+            maxScore: b.maxPercentage,
+            remark: b.remark,
+          }))
+        : [
+            { gradeLabel: "A1", minScore: 75, maxScore: 100, remark: "Excellent" },
+            { gradeLabel: "B2", minScore: 70, maxScore: 74.99, remark: "Very Good" },
+            { gradeLabel: "C4", minScore: 60, maxScore: 69.99, remark: "Credit" },
+            { gradeLabel: "P7", minScore: 45, maxScore: 59.99, remark: "Pass" },
+            { gradeLabel: "F9", minScore: 0, maxScore: 44.99, remark: "Fail" },
+          ],
+    templateDefinition,
+  };
+
+  try {
+    const buffer = await renderReportCardPdf(samplePayload, { throwOnCustomError: true });
+    return {
+      buffer,
+      fileName: `sample-report-card-${branch.code ?? "branch"}.pdf`,
+    };
+  } catch (err) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      err instanceof Error ? err.message : "Sample report PDF rendering failed",
+    );
+  }
 }
 
 export async function activateTemplateVersion(
@@ -92,7 +379,7 @@ export async function activateTemplateVersion(
     }
 
     await tx.reportCardTemplateVersion.updateMany({
-      where: { templateId, status: "ACTIVE", id: { not: target.id } },
+      where: { branchId, status: "ACTIVE", id: { not: target.id } },
       data: { status: "RETIRED" },
     });
 
@@ -271,15 +558,17 @@ export async function generateReportBatch(
   const prepared = await prisma.$transaction(async (tx) => {
     const branch = await tx.branch.findUniqueOrThrow({
       where: { id: branchId },
-      include: { organization: { select: { id: true, name: true } } },
+      include: { organization: { select: { id: true, name: true, logoUrl: true } } },
     });
 
-    const tmplVer = await resolveOrProvisionActiveTemplateVersionTx(
-      tx,
-      branchId,
-      actor.id,
-      input.templateVersionId,
-    );
+    const [tmplVer, branchSettings, resolvedGrading] = await Promise.all([
+      resolveOrProvisionActiveTemplateVersionTx(tx, branchId, actor.id, input.templateVersionId),
+      tx.branchSettings.findUnique({
+        where: { branchId },
+        select: { showSubjectPosition: true, showClassPosition: true },
+      }),
+      resolveGradingBandsForSession(tx, branchId).catch(() => ({ bands: [] })),
+    ]);
 
     let resolvedSessionId = input.academicSessionId ?? null;
     let termRecord = null;
@@ -389,7 +678,28 @@ export async function generateReportBatch(
       },
     });
 
-    const generatedCards = [];
+    const generatedCards: Array<{
+      card: { id: string; [key: string]: unknown };
+      storageKey: string;
+      pdfPayload: ReportPdfPayload;
+    }> = [];
+
+    const showSubjectPos = Boolean(branchSettings?.showSubjectPosition);
+    const showClassPos = Boolean(branchSettings?.showClassPosition);
+    const positionData =
+      input.reportScope === "TERM" && termRecord && (showSubjectPos || showClassPos)
+        ? await computeClassPositionsForTerms({
+            branchId,
+            schoolClassId: input.schoolClassId,
+            academicSessionId: resolvedSessionId,
+            academicTermIds: [termRecord.id],
+            includeSubjectPosition: showSubjectPos,
+            includeClassPosition: showClassPos,
+          })
+        : {
+            subjectPositionsByEnrollment: new Map<string, Map<string, RankedPosition>>(),
+            classPositionByEnrollment: new Map<string, RankedPosition>(),
+          };
 
     for (const placement of placements) {
       const enrollment = placement.studentEnrollment;
@@ -406,8 +716,20 @@ export async function generateReportBatch(
             },
           },
           include: {
+            assessmentScores: {
+              include: {
+                assessmentComponent: {
+                  select: { code: true, name: true, maxScore: true, displayOrder: true },
+                },
+              },
+            },
             resultSheet: {
               include: {
+                assessmentStructure: {
+                  include: {
+                    components: { orderBy: { displayOrder: "asc" } },
+                  },
+                },
                 classSubject: { include: { subject: { select: { name: true, code: true } } } },
               },
             },
@@ -496,21 +818,80 @@ export async function generateReportBatch(
           },
         });
 
-        const pdfLines = [
-          `BOLXOLVE SCHOOL REPORT CARD (TERM) - ${branch.organization.name}`,
-          `Branch: ${branch.name} | Session: ${sessionRecord.name} | ${termRecord.name}`,
-          `Student: ${student.lastName} ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
-          `Term Overall Avg: ${snapshot.termOverallDisplay ?? "N/A"}% | Progressive Cumulative: ${snapshot.cumulativeToDateDisplay ?? "N/A"}% (${snapshot.cumulativeStatus})`,
-          "--------------------------------------------------------------------",
-          ...snapshot.subjects.map(
-            (s) =>
-              `${s.subjectCode.padEnd(6)} ${s.subjectName.slice(0, 22).padEnd(24)} ${s.status.padEnd(10)} ${s.percentageDisplay !== null ? `${s.percentageDisplay.toFixed(2)}%` : "—"}  ${s.gradeLabel ?? ""}`,
-          ),
-          ...snapshot.comments.map((c) => `${c.type}: ${c.body}`),
-        ];
+        const firstStructureComponents = subjectRows.find(
+          (r) => r.resultSheet.assessmentStructure.components.length > 0,
+        )?.resultSheet.assessmentStructure.components;
+
+        const enrollmentSubjectPos = positionData.subjectPositionsByEnrollment.get(enrollment.id);
+        const enrollmentClassPos = positionData.classPositionByEnrollment.get(enrollment.id) ?? null;
+
+        const pdfPayload: ReportPdfPayload = {
+          scope: "TERM",
+          school: {
+            organizationName: branch.organization.name,
+            branchName: branch.name,
+            address: branch.address,
+            phone: branch.phoneNumber,
+            logoUrl: branch.organization.logoUrl,
+          },
+          sessionName: sessionRecord.name,
+          periodLabel: termRecord.name,
+          student: {
+            admissionNumber: student.admissionNumber,
+            fullName: `${student.lastName} ${student.firstName}`,
+            className: snapshot.className,
+          },
+          summary: {
+            overallAverage: snapshot.termOverallDisplay,
+            cumulativeAverage: snapshot.cumulativeToDateDisplay,
+            cumulativeStatus: snapshot.cumulativeStatus,
+            classPosition: enrollmentClassPos?.label ?? null,
+            showSubjectPosition: showSubjectPos,
+            showClassPosition: showClassPos,
+            subjectCount: snapshot.subjects.length,
+          },
+          assessmentColumns: firstStructureComponents?.map((c) => ({
+            code: c.code,
+            title: c.name,
+            maxScore: Number(c.maxScore),
+          })),
+          subjects: subjectRows
+            .map((r) => {
+              const compMap: Record<string, number | null> = {};
+              for (const sc of r.assessmentScores) {
+                compMap[sc.assessmentComponent.code] =
+                  sc.entryStatus === "SCORED" && sc.score !== null ? Number(sc.score) : null;
+              }
+              return {
+                code: r.resultSheet.classSubject.subject.code,
+                name: r.resultSheet.classSubject.subject.name,
+                status: r.subjectTermStatus,
+                componentScores: compMap,
+                totalScore: r.totalScore !== null ? Number(r.totalScore) : null,
+                percentageDisplay:
+                  r.percentage !== null ? roundHalfUp2dp(Number(r.percentage)) : null,
+                gradeLabel: r.gradeLabel,
+                gradeRemark: r.gradeRemark,
+                subjectPosition:
+                  showSubjectPos
+                    ? (enrollmentSubjectPos?.get(r.resultSheet.classSubject.subject.code)?.ordinal ??
+                      null)
+                    : null,
+              };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          comments: snapshot.comments,
+          gradingBands: resolvedGrading.bands.map((b) => ({
+            gradeLabel: b.gradeLabel,
+            minScore: b.minPercentage,
+            maxScore: b.maxPercentage,
+            remark: b.remark,
+          })),
+          templateDefinition: tmplVer.definition as Partial<ReportTemplateDefinitionDto>,
+        };
 
         const publishedCard = shouldPublish ? await publishCardTx(tx, card.id, actor.id) : card;
-        generatedCards.push({ card: publishedCard, storageKey, pdfLines });
+        generatedCards.push({ card: publishedCard, storageKey, pdfPayload });
       } else {
         // Auto-compute / refresh AnnualResult beneath the hood when generating ANNUAL report cards
         let annual = await tx.annualResult.findFirst({
@@ -589,20 +970,52 @@ export async function generateReportBatch(
           },
         });
 
-        const pdfLines = [
-          `BOLXOLVE ANNUAL REPORT CARD - ${branch.organization.name}`,
-          `Branch: ${branch.name} | Session: ${sessionRecord.name}`,
-          `Student: ${student.lastName} ${student.firstName} (${student.admissionNumber}) | Class: ${snapshot.className}`,
-          `Annual Cumulative Overall: ${snapshot.overallAverageDisplay.toFixed(2)}% | Grade: ${snapshot.gradeLabel ?? ""}`,
-          "--------------------------------------------------------------------",
-          ...snapshot.subjects.map(
-            (s) =>
-              `${s.subjectCode.padEnd(6)} ${s.subjectName.slice(0, 22).padEnd(24)} Terms:${s.eligibleTermCount}  ${s.cumulativeAverageDisplay.toFixed(2)}%  ${s.gradeLabel ?? ""}`,
-          ),
-        ];
+        const pdfPayload: ReportPdfPayload = {
+          scope: "ANNUAL",
+          school: {
+            organizationName: branch.organization.name,
+            branchName: branch.name,
+            address: branch.address,
+            phone: branch.phoneNumber,
+            logoUrl: branch.organization.logoUrl,
+          },
+          sessionName: sessionRecord.name,
+          periodLabel: `Annual Result · ${sessionRecord.name}`,
+          student: {
+            admissionNumber: student.admissionNumber,
+            fullName: `${student.lastName} ${student.firstName}`,
+            className: snapshot.className,
+          },
+          summary: {
+            overallAverage: snapshot.overallAverageDisplay,
+            gradeLabel: snapshot.gradeLabel,
+            gradeRemark: snapshot.gradeRemark,
+            showSubjectPosition: false,
+            showClassPosition: false,
+            subjectCount: snapshot.subjects.length,
+          },
+          subjects: snapshot.subjects
+            .map((s) => ({
+              code: s.subjectCode,
+              name: s.subjectName,
+              status: "SCORED",
+              termCount: s.eligibleTermCount,
+              percentageDisplay: s.cumulativeAverageDisplay,
+              gradeLabel: s.gradeLabel,
+              gradeRemark: s.gradeRemark,
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          gradingBands: resolvedGrading.bands.map((b) => ({
+            gradeLabel: b.gradeLabel,
+            minScore: b.minPercentage,
+            maxScore: b.maxPercentage,
+            remark: b.remark,
+          })),
+          templateDefinition: tmplVer.definition as Partial<ReportTemplateDefinitionDto>,
+        };
 
         const publishedCard = shouldPublish ? await publishCardTx(tx, card.id, actor.id) : card;
-        generatedCards.push({ card: publishedCard, storageKey, pdfLines });
+        generatedCards.push({ card: publishedCard, storageKey, pdfPayload });
       }
     }
 
@@ -621,7 +1034,7 @@ export async function generateReportBatch(
   // Persist PDF binaries outside DB transaction and update recorded byte counts
   const finalCards = [];
   for (const item of prepared.generatedCards) {
-    const buf = buildReportCardPdfBuffer(item.pdfLines);
+    const buf = await renderReportCardPdf(item.pdfPayload);
     await storeReportPdfArtifact(item.storageKey, buf);
     const updatedCard = await prisma.generatedReportCard.update({
       where: { id: item.card.id },
@@ -966,10 +1379,15 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
   const prisma = getPrismaClient();
   const uniqueTermIds = [...new Set(academicTermIds)];
 
-  const [branch, enrollment, branchSettings] = await Promise.all([
+  const [branch, enrollment, branchSettings, activeTemplateVersion] = await Promise.all([
     prisma.branch.findUnique({
       where: { id: branchId },
-      select: { name: true, organization: { select: { name: true } } },
+      select: {
+        name: true,
+        address: true,
+        phoneNumber: true,
+        organization: { select: { name: true, logoUrl: true } },
+      },
     }),
     prisma.studentEnrollment.findFirst({
       where: {
@@ -995,6 +1413,11 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     prisma.branchSettings.findUnique({
       where: { branchId },
       select: { showSubjectPosition: true, showClassPosition: true },
+    }),
+    prisma.reportCardTemplateVersion.findFirst({
+      where: { branchId, status: "ACTIVE" },
+      orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+      select: { definition: true },
     }),
   ]);
 
@@ -1074,29 +1497,53 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
   ]);
   const mySubjectPositions = positionData.subjectPositionsByEnrollment.get(enrollment.id);
   const myClassPosition = positionData.classPositionByEnrollment.get(enrollment.id) ?? null;
-  const subjectResults = await prisma.studentSubjectResult.findMany({
-    where: {
-      branchId,
-      studentEnrollmentId: enrollment.id,
-      resultSheet: {
-        academicTermId: { in: selectedTerms.map((t) => t.id) },
-        status: "PUBLISHED",
-      },
-    },
-    include: {
-      resultSheet: {
-        include: {
-          academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
-          classSubject: { include: { subject: { select: { id: true, name: true, code: true } } } },
+  const [subjectResults, comments] = await Promise.all([
+    prisma.studentSubjectResult.findMany({
+      where: {
+        branchId,
+        studentEnrollmentId: enrollment.id,
+        resultSheet: {
+          academicTermId: { in: selectedTerms.map((t) => t.id) },
+          status: "PUBLISHED",
         },
       },
-    },
-    orderBy: { resultSheet: { academicTerm: { sequenceNumber: "asc" } } },
-  });
+      include: {
+        assessmentScores: {
+          include: {
+            assessmentComponent: {
+              select: { code: true, name: true, maxScore: true, displayOrder: true },
+            },
+          },
+        },
+        resultSheet: {
+          include: {
+            academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+            assessmentStructure: {
+              include: { components: { orderBy: { displayOrder: "asc" } } },
+            },
+            classSubject: { include: { subject: { select: { id: true, name: true, code: true } } } },
+          },
+        },
+      },
+      orderBy: { resultSheet: { academicTerm: { sequenceNumber: "asc" } } },
+    }),
+    selectedTerms.length === 1
+      ? prisma.reportCardComment.findMany({
+          where: { studentEnrollmentId: enrollment.id, academicTermId: selectedTerms[0]!.id },
+          select: { commentType: true, body: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const bySubject = new Map<
     string,
-    { code: string; name: string; percentages: number[]; singleScore: number | null }
+    {
+      code: string;
+      name: string;
+      percentages: number[];
+      singleScore: number | null;
+      componentScores: Record<string, number | null>;
+    }
   >();
 
   for (const row of subjectResults) {
@@ -1107,39 +1554,46 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       name: sub.name,
       percentages: [],
       singleScore: null,
+      componentScores: {},
     };
     entry.percentages.push(Number(row.percentage));
-    if (selectedTerms.length === 1 && row.totalScore !== null) {
-      entry.singleScore = Number(row.totalScore);
+    if (selectedTerms.length === 1) {
+      if (row.totalScore !== null) {
+        entry.singleScore = Number(row.totalScore);
+      }
+      for (const sc of row.assessmentScores) {
+        entry.componentScores[sc.assessmentComponent.code] =
+          sc.entryStatus === "SCORED" && sc.score !== null ? Number(sc.score) : null;
+      }
     }
     bySubject.set(sub.id, entry);
   }
 
-  const subjectLines: Array<{
-    code: string;
-    name: string;
-    termCount: number;
-    avgDisplay: number;
-    gradeLabel: string | null;
-  }> = [];
-
+  const subjectRowsPayload: ReportPdfPayload["subjects"] = [];
   for (const item of [...bySubject.values()].sort((a, b) => a.name.localeCompare(b.name))) {
     const rawAvg = item.percentages.reduce((s, p) => s + p, 0) / item.percentages.length;
     const avgDisplay = roundHalfUp2dp(rawAvg);
     const grade = bands.length > 0 ? evaluateGradingScale(avgDisplay, bands) : null;
-    subjectLines.push({
+    subjectRowsPayload.push({
       code: item.code,
       name: item.name,
+      status: "SCORED",
+      componentScores: selectedTerms.length === 1 ? item.componentScores : undefined,
+      totalScore: selectedTerms.length === 1 ? item.singleScore : null,
       termCount: item.percentages.length,
-      avgDisplay,
+      totalSelectedTerms: selectedTerms.length,
+      percentageDisplay: avgDisplay,
       gradeLabel: grade?.gradeLabel ?? null,
+      gradeRemark: grade?.remark ?? null,
+      subjectPosition: showSubPos ? (mySubjectPositions?.get(item.code)?.ordinal ?? null) : null,
     });
   }
 
   const overallDisplay =
-    subjectLines.length > 0
+    subjectRowsPayload.length > 0
       ? roundHalfUp2dp(
-          subjectLines.reduce((sum, s) => sum + s.avgDisplay, 0) / subjectLines.length,
+          subjectRowsPayload.reduce((sum, s) => sum + (s.percentageDisplay ?? 0), 0) /
+            subjectRowsPayload.length,
         )
       : null;
   const overallGrade =
@@ -1154,32 +1608,60 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
 
   const classLabel = `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`;
   const fullName = `${enrollment.student.lastName} ${enrollment.student.firstName}`;
+  const singleTermComponents =
+    selectedTerms.length === 1
+      ? subjectResults.find((r) => r.resultSheet.assessmentStructure.components.length > 0)
+          ?.resultSheet.assessmentStructure.components
+      : undefined;
 
-  const pdfLines = [
-    `BOLXOLVE SCHOOL REPORT CARD - ${branch.organization.name}`,
-    `Branch: ${branch.name} | Session: ${enrollment.academicSession.name}`,
-    `Period: ${periodLabel}`,
-    `Student: ${fullName} (${enrollment.student.admissionNumber}) | Class: ${classLabel}`,
-    `Overall Average: ${overallDisplay !== null ? `${overallDisplay.toFixed(2)}%` : "N/A"}${overallGrade ? ` | Grade: ${overallGrade.gradeLabel} (${overallGrade.remark ?? ""})` : ""}${showClsPos && myClassPosition ? ` | Class Position: ${myClassPosition.label}` : ""}`,
-    "--------------------------------------------------------------------",
-    ...(subjectLines.length > 0
-      ? subjectLines.map((s) => {
-          const posPart =
-            showSubPos && mySubjectPositions?.get(s.code)
-              ? ` | Pos: ${mySubjectPositions.get(s.code)!.ordinal}`
-              : "";
-          return `${s.code.padEnd(6)} ${s.name.slice(0, 20).padEnd(22)} ${
-            selectedTerms.length > 1 ? `${s.termCount}/${selectedTerms.length}T ` : ""
-          }${s.avgDisplay.toFixed(2)}%  ${s.gradeLabel ?? ""}${posPart}`;
-        })
-      : ["No published subject results found for the selected term(s)."]),
-  ];
+  const payload: ReportPdfPayload = {
+    scope: selectedTerms.length === 1 ? "TERM" : "CUSTOM",
+    school: {
+      organizationName: branch.organization.name,
+      branchName: branch.name,
+      address: branch.address,
+      phone: branch.phoneNumber,
+      logoUrl: branch.organization.logoUrl,
+    },
+    sessionName: enrollment.academicSession.name,
+    periodLabel,
+    student: {
+      admissionNumber: enrollment.student.admissionNumber,
+      fullName,
+      className: classLabel,
+    },
+    summary: {
+      overallAverage: overallDisplay,
+      gradeLabel: overallGrade?.gradeLabel ?? null,
+      gradeRemark: overallGrade?.remark ?? null,
+      classPosition: showClsPos ? (myClassPosition?.label ?? null) : null,
+      showSubjectPosition: showSubPos,
+      showClassPosition: showClsPos,
+      subjectCount: subjectRowsPayload.length,
+    },
+    assessmentColumns: singleTermComponents?.map((c) => ({
+      code: c.code,
+      title: c.name,
+      maxScore: Number(c.maxScore),
+    })),
+    subjects: subjectRowsPayload,
+    comments: comments.map((c) => ({ type: c.commentType, body: c.body })),
+    gradingBands: bands.map((b) => ({
+      gradeLabel: b.gradeLabel,
+      minScore: b.minPercentage,
+      maxScore: b.maxPercentage,
+      remark: b.remark,
+    })),
+    templateDefinition: activeTemplateVersion?.definition as
+      | Partial<ReportTemplateDefinitionDto>
+      | undefined,
+  };
 
   const safeSlug = selectedTerms
     .map((t) => t.name.replace(/[^a-zA-Z0-9]+/g, "_"))
     .join("-");
   return {
-    buffer: buildReportCardPdfBuffer(pdfLines),
+    buffer: await renderReportCardPdf(payload),
     fileName: `${enrollment.student.admissionNumber}-${safeSlug}.pdf`,
   };
 }

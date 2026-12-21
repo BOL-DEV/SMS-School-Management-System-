@@ -5,7 +5,9 @@ import {
   generateCustomStudentReportPdfSchema,
   generateReportBatchSchema,
   PERMISSIONS,
+  previewSampleTemplateSchema,
   revokeReportCardSchema,
+  upsertBranchReportTemplateSchema,
   upsertReportCommentSchema,
 } from "@bolxolve/contracts";
 import {
@@ -21,6 +23,8 @@ import {
   createReportTemplate,
   generateCustomStudentReportPdf,
   generateReportBatch,
+  generateSampleReportPdf,
+  getActiveBranchTemplate,
   getAdminReportCardDownloadUrl,
   listReportCards,
   listReportTemplates,
@@ -28,6 +32,7 @@ import {
   revokeReportCard,
   streamSignedReportPdf,
   triggerClassPartialReportRelease,
+  upsertAndActivateBranchTemplate,
   upsertReportComment,
 } from "./reports.service.js";
 
@@ -57,20 +62,79 @@ router.get("/download/:cardId", async (req, res, next) => {
 
 router.use(authenticateSession, requireCsrf);
 
-router.get("/templates", requirePermission(PERMISSIONS.REPORTS_VIEW), async (req, res, next) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
-    const templates = await listReportTemplates(authReq.auth!.account, branchId);
-    res.status(200).json({ templates });
-  } catch (error) {
-    next(error);
-  }
-});
+router.get(
+  "/templates",
+  requirePermission(PERMISSIONS.REPORTS_VIEW, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const templates = await listReportTemplates(authReq.auth!.account, branchId);
+      res.status(200).json({ templates });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/templates/active",
+  requirePermission(PERMISSIONS.REPORTS_VIEW, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await getActiveBranchTemplate(authReq.auth!.account, branchId);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/templates/branch",
+  requirePermission(
+    PERMISSIONS.REPORTS_MANAGE_TEMPLATES,
+    PERMISSIONS.REPORTS_ACTIVATE_TEMPLATES,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = upsertBranchReportTemplateSchema.parse(req.body);
+      const result = await upsertAndActivateBranchTemplate(authReq.auth!.account, input);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/templates/sample-pdf",
+  requirePermission(
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.REPORTS_MANAGE_TEMPLATES,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = previewSampleTemplateSchema.parse(req.body);
+      const result = await generateSampleReportPdf(authReq.auth!.account, input);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${result.fileName}"`);
+      res.status(200).send(result.buffer);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/templates",
-  requirePermission(PERMISSIONS.REPORTS_MANAGE_TEMPLATES),
+  requirePermission(PERMISSIONS.REPORTS_MANAGE_TEMPLATES, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -85,7 +149,7 @@ router.post(
 
 router.post(
   "/templates/:templateId/versions/:versionId/activate",
-  requirePermission(PERMISSIONS.REPORTS_ACTIVATE_TEMPLATES),
+  requirePermission(PERMISSIONS.REPORTS_ACTIVATE_TEMPLATES, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

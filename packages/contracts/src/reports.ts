@@ -1,24 +1,58 @@
 import { z } from "zod";
 
+export const reportTemplateDefinitionSchema = z.object({
+  mode: z.enum(["preset", "custom"]).default("preset"),
+  preset: z.enum(["modern", "classic", "minimal"]).default("modern"),
+  primaryColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Primary color must be a valid hex color (e.g. #1e3a8a)")
+    .default("#1e3a8a"),
+  motto: z.string().trim().max(180).optional(),
+  headerSubtitle: z.string().trim().max(180).optional(),
+  footerNote: z.string().trim().max(300).optional(),
+  classTeacherSignatureLabel: z.string().trim().max(80).default("Class Teacher's Signature"),
+  principalSignatureLabel: z.string().trim().max(80).default("Principal / Head of School"),
+  showAttendanceSection: z.boolean().default(false),
+  showComments: z.boolean().default(true),
+  showGradingScaleLegend: z.boolean().default(true),
+  showGradeRemark: z.boolean().default(true),
+  customPdfScript: z.string().max(100_000).optional(),
+});
+export type ReportTemplateDefinitionDto = z.infer<typeof reportTemplateDefinitionSchema>;
+
 export const createReportTemplateSchema = z.object({
   branchId: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(500).optional(),
-  definition: z
-    .object({
-      showAttendanceSection: z.boolean().default(false),
-      showComments: z.boolean().default(true),
-      showGradingScaleLegend: z.boolean().default(true),
-      headerSubtitle: z.string().trim().max(180).optional(),
-      footerNote: z.string().trim().max(300).optional(),
-    })
-    .default({
-      showAttendanceSection: false,
-      showComments: true,
-      showGradingScaleLegend: true,
-    }),
+  definition: reportTemplateDefinitionSchema.default({
+    mode: "preset",
+    preset: "modern",
+    primaryColor: "#1e3a8a",
+    classTeacherSignatureLabel: "Class Teacher's Signature",
+    principalSignatureLabel: "Principal / Head of School",
+    showAttendanceSection: false,
+    showComments: true,
+    showGradingScaleLegend: true,
+    showGradeRemark: true,
+  }),
 });
 export type CreateReportTemplateDto = z.infer<typeof createReportTemplateSchema>;
+
+export const upsertBranchReportTemplateSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  name: z.string().trim().min(2).max(120).default("Branch Official Report Card"),
+  description: z.string().trim().max(500).optional(),
+  activate: z.boolean().default(true),
+  definition: reportTemplateDefinitionSchema,
+});
+export type UpsertBranchReportTemplateDto = z.infer<typeof upsertBranchReportTemplateSchema>;
+
+export const previewSampleTemplateSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  definition: reportTemplateDefinitionSchema.optional(),
+});
+export type PreviewSampleTemplateDto = z.infer<typeof previewSampleTemplateSchema>;
 
 export const upsertReportCommentSchema = z.object({
   branchId: z.string().uuid().optional(),

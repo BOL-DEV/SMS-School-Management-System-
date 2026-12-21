@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 
 interface ReportCardRow {
   id: string;
@@ -491,6 +492,15 @@ export default function BranchReportsPage() {
               onPageSizeChange={cardsPagination.setPageSize}
             />
           </SectionCard>
+
+          <BranchReportTemplateStudio
+            mode="branch"
+            branchName={account?.branchName ?? undefined}
+            canEdit={
+              Boolean(account?.permissions.includes("reports.manage-templates")) ||
+              Boolean(account?.permissions.includes("reports.activate-templates"))
+            }
+          />
         </div>
       )}
 

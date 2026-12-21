@@ -381,6 +381,100 @@ test(
       });
       assert.equal(rankedPdfRes.status, 200);
       assert.ok((await rankedPdfRes.text()).startsWith("%PDF-1.4"));
+
+      // Branch Head configures & activates a classic visual report card template + downloads sample PDF
+      const presetSaveRes = await head.request("PUT", "/api/v1/reports/templates/branch", {
+        name: "Branch Official Report Card",
+        activate: true,
+        definition: {
+          mode: "preset",
+          preset: "classic",
+          primaryColor: "#0f522b",
+          motto: "Knowledge and Character",
+          footerNote: "Official Branch Copy",
+          showGradingScaleLegend: true,
+          showGradeRemark: true,
+          showComments: true,
+        },
+      });
+      assert.equal(presetSaveRes.status, 200);
+      assert.equal(presetSaveRes.data.version.definition.preset, "classic");
+
+      const samplePresetPdfRes = await fetch(`${baseUrl}/api/v1/reports/templates/sample-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: head._cookieHeader(),
+          "x-csrf-token": head.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          definition: { mode: "preset", preset: "classic", primaryColor: "#0f522b" },
+        }),
+      });
+      assert.equal(samplePresetPdfRes.status, 200);
+      assert.ok((await samplePresetPdfRes.text()).startsWith("%PDF-1.4"));
+
+      // Non-platform Branch Head cannot save a custom PDFKit script (403)
+      const forbiddenCustomSave = await head.request("PUT", "/api/v1/reports/templates/branch", {
+        name: "Unauthorized Script",
+        activate: true,
+        definition: {
+          mode: "custom",
+          preset: "modern",
+          primaryColor: "#1e3a8a",
+          customPdfScript: `async function renderReportCardPDF(doc) { doc.text("Hi", 40, 40); }`,
+        },
+      });
+      assert.equal(forbiddenCustomSave.status, 403);
+
+      // Platform Super Admin activates a custom PDFKit script for the branch and previews sample + real student PDF
+      const customSaveRes = await ws.platClient.request("PUT", "/api/v1/reports/templates/branch", {
+        branchId: targetBranchId,
+        name: "Branch Custom Script",
+        activate: true,
+        definition: {
+          mode: "custom",
+          preset: "modern",
+          primaryColor: "#1e3a8a",
+          customPdfScript: `async function renderReportCardPDF(doc, report, school, helpers) {
+            doc.font("Helvetica-Bold").fontSize(14).text(school.organizationName + " - " + school.branchName, 36, 40);
+            doc.font("Helvetica").fontSize(11).text(report.student.fullName + " (" + helpers.formatPercent(report.summary.overallAverage) + ")", 36, 65);
+          }`,
+        },
+      });
+      assert.equal(customSaveRes.status, 200);
+      assert.equal(customSaveRes.data.version.definition.mode, "custom");
+
+      const sampleCustomPdfRes = await fetch(`${baseUrl}/api/v1/reports/templates/sample-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: ws.platClient._cookieHeader(),
+          "x-csrf-token": ws.platClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          branchId: targetBranchId,
+          definition: customSaveRes.data.version.definition,
+        }),
+      });
+      assert.equal(sampleCustomPdfRes.status, 200);
+      assert.ok((await sampleCustomPdfRes.text()).startsWith("%PDF-1.4"));
+
+      // Real student custom PDF renders cleanly using the newly activated custom PDFKit script
+      const studentWithCustomPdfRes = await fetch(`${baseUrl}/api/v1/portal/me/custom-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: stuAClient._cookieHeader(),
+          "x-csrf-token": stuAClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: enrollAId,
+          academicTermIds: [term1.id],
+        }),
+      });
+      assert.equal(studentWithCustomPdfRes.status, 200);
+      assert.ok((await studentWithCustomPdfRes.text()).startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

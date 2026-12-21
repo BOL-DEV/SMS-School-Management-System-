@@ -45,6 +45,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 import type {
   OrganizationBranchControlDetail,
 } from "@/lib/platform-types";
@@ -2179,91 +2180,100 @@ export default function PlatformBranchDetailPage() {
 
           {/* 9. BRANCH SETTINGS */}
           {activeSection === "settings" && (
-            <SectionCard
-              title="Branch Workflow Settings"
-              description="Configure result-entry mode, approval gates, and cumulative/annual rules for this branch."
-              className="max-w-2xl"
-            >
-              <form onSubmit={handleSaveBranchSettings} className="space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Result Entry Mode</label>
-                    <select
-                      value={resultEntryMode}
-                      onChange={(e) =>
-                        setResultEntryMode(e.target.value as "CLASS_TEACHER" | "SUBJECT_TEACHER")
-                      }
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      <option value="SUBJECT_TEACHER">SUBJECT_TEACHER</option>
-                      <option value="CLASS_TEACHER">CLASS_TEACHER</option>
-                    </select>
+            <div className="space-y-6">
+              <SectionCard
+                title="Branch Workflow Settings"
+                description="Configure result-entry mode, approval gates, and cumulative/annual rules for this branch."
+                className="max-w-2xl"
+              >
+                <form onSubmit={handleSaveBranchSettings} className="space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Result Entry Mode</label>
+                      <select
+                        value={resultEntryMode}
+                        onChange={(e) =>
+                          setResultEntryMode(e.target.value as "CLASS_TEACHER" | "SUBJECT_TEACHER")
+                        }
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="SUBJECT_TEACHER">SUBJECT_TEACHER</option>
+                        <option value="CLASS_TEACHER">CLASS_TEACHER</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Approval Mode</label>
+                      <select
+                        value={approvalMode}
+                        onChange={(e) =>
+                          setApprovalMode(e.target.value as "DIRECT_PUBLISH" | "REQUIRES_APPROVAL")
+                        }
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
+                        <option value="DIRECT_PUBLISH">DIRECT_PUBLISH</option>
+                      </select>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Approval Mode</label>
-                    <select
-                      value={approvalMode}
-                      onChange={(e) =>
-                        setApprovalMode(e.target.value as "DIRECT_PUBLISH" | "REQUIRES_APPROVAL")
-                      }
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
-                      <option value="DIRECT_PUBLISH">DIRECT_PUBLISH</option>
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Cumulative Visibility Policy</label>
+                      <select
+                        value={cumulativeVisibilityMode}
+                        onChange={(e) =>
+                          setCumulativeVisibilityMode(
+                            e.target.value as
+                              | "AFTER_EACH_TERM_PUBLICATION"
+                              | "MANUAL_RELEASE"
+                              | "ANNUAL_ONLY",
+                          )
+                        }
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="AFTER_EACH_TERM_PUBLICATION">AFTER_EACH_TERM_PUBLICATION</option>
+                        <option value="MANUAL_RELEASE">MANUAL_RELEASE</option>
+                        <option value="ANNUAL_ONLY">ANNUAL_ONLY</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Annual Result Policy</label>
+                      <select
+                        value={annualResultMode}
+                        onChange={(e) =>
+                          setAnnualResultMode(e.target.value as "REQUIRED" | "OPTIONAL")
+                        }
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="REQUIRED">REQUIRED</option>
+                        <option value="OPTIONAL">OPTIONAL</option>
+                      </select>
+                    </div>
                   </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Cumulative Visibility Policy</label>
-                    <select
-                      value={cumulativeVisibilityMode}
-                      onChange={(e) =>
-                        setCumulativeVisibilityMode(
-                          e.target.value as
-                            | "AFTER_EACH_TERM_PUBLICATION"
-                            | "MANUAL_RELEASE"
-                            | "ANNUAL_ONLY",
-                        )
-                      }
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      <option value="AFTER_EACH_TERM_PUBLICATION">AFTER_EACH_TERM_PUBLICATION</option>
-                      <option value="MANUAL_RELEASE">MANUAL_RELEASE</option>
-                      <option value="ANNUAL_ONLY">ANNUAL_ONLY</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Annual Result Policy</label>
-                    <select
-                      value={annualResultMode}
-                      onChange={(e) =>
-                        setAnnualResultMode(e.target.value as "REQUIRED" | "OPTIONAL")
-                      }
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      <option value="REQUIRED">REQUIRED</option>
-                      <option value="OPTIONAL">OPTIONAL</option>
-                    </select>
-                  </div>
-                </div>
 
-                <PrimaryButton
-                  type="submit"
-                  disabled={
-                    !detail.branch.branchSettings ||
-                    (resultEntryMode === detail.branch.branchSettings.resultEntryMode &&
-                      approvalMode === detail.branch.branchSettings.approvalMode &&
-                      cumulativeVisibilityMode ===
-                        detail.branch.branchSettings.cumulativeVisibilityMode &&
-                      annualResultMode === detail.branch.branchSettings.annualResultMode)
-                  }
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save Branch Settings</span>
-                </PrimaryButton>
-              </form>
-            </SectionCard>
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      !detail.branch.branchSettings ||
+                      (resultEntryMode === detail.branch.branchSettings.resultEntryMode &&
+                        approvalMode === detail.branch.branchSettings.approvalMode &&
+                        cumulativeVisibilityMode ===
+                          detail.branch.branchSettings.cumulativeVisibilityMode &&
+                        annualResultMode === detail.branch.branchSettings.annualResultMode)
+                    }
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Branch Settings</span>
+                  </PrimaryButton>
+                </form>
+              </SectionCard>
+
+              <BranchReportTemplateStudio
+                mode="platform"
+                branchId={detail.branch.id}
+                branchName={detail.branch.name}
+                canEdit
+              />
+            </div>
           )}
 
           {/* 10. BRANCH ACTIVITY */}
