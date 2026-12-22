@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AuthAccountDto, NotificationItemDto } from "@bolxolve/contracts";
 import {
   Activity,
@@ -134,6 +134,39 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
   const [globalSearchResults, setGlobalSearchResults] = useState<GlobalSearchResultItem[]>([]);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalSearching, setGlobalSearching] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (notifRef.current && !notifRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(target)) {
+        setProfileMenuOpen(false);
+      }
+      if (searchRef.current && !searchRef.current.contains(target)) {
+        setGlobalSearchOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setNotifOpen(false);
+        setProfileMenuOpen(false);
+        setGlobalSearchOpen(false);
+        setMobileOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -875,13 +908,13 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* 56px Sticky Top Header */}
-        <header className="h-[56px] shrink-0 sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="h-[56px] shrink-0 sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation"
-              className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
+              className="md:hidden inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -892,14 +925,14 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                 </span>
               ) : (
                 <span
-                  className="h-4 w-36 rounded bg-[var(--bg-surface-container)] animate-pulse inline-block"
+                  className="h-4 w-28 sm:w-36 rounded bg-[var(--bg-surface-container)] animate-pulse inline-block"
                   aria-label="Loading workspace context"
                 />
               )}
               {account?.branchName && (
                 <>
-                  <span className="text-[var(--border-strong)]">/</span>
-                  <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-semibold truncate">
+                  <span className="hidden sm:inline text-[var(--border-strong)]">/</span>
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-semibold truncate">
                     {account.branchName}
                   </span>
                 </>
@@ -913,7 +946,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           </div>
 
           {canUsePlatformSearch && (
-            <div className="relative flex-1 max-w-md hidden sm:block">
+            <div ref={searchRef} className="relative flex-1 max-w-md hidden sm:block">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
@@ -986,10 +1019,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
             </div>
           )}
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {topMeta}
             {account && (
-              <div className="relative">
+              <div ref={notifRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {
@@ -997,7 +1030,8 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                     setProfileMenuOpen(false);
                   }}
                   aria-label={`Notifications (${unreadCount} unread)`}
-                  className="relative p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+                  aria-expanded={notifOpen}
+                  className="relative h-8 w-8 sm:h-auto sm:w-auto sm:p-1.5 inline-flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
                 >
                   <Bell className="h-4 w-4" />
                   {unreadCount > 0 && (
@@ -1011,22 +1045,25 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                     notifications={notifications}
                     unreadCount={unreadCount}
                     onMarkAllRead={handleMarkAllRead}
+                    onClose={() => setNotifOpen(false)}
                   />
                 )}
               </div>
             )}
 
             {account ? (
-              <div className="relative">
+              <div ref={profileRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {
                     setProfileMenuOpen((prev) => !prev);
                     setNotifOpen(false);
                   }}
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium"
+                  aria-expanded={profileMenuOpen}
+                  aria-label="Account menu"
+                  className="inline-flex items-center gap-2 p-1 sm:px-2.5 sm:py-1 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium"
                 >
-                  <span className="w-5 h-5 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-[10px] font-bold overflow-hidden">
+                  <span className="w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-[var(--brand-secondary)] text-[var(--bg-canvas)] flex items-center justify-center text-[10px] font-bold overflow-hidden">
                     {account.avatarUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -1041,10 +1078,10 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                   <span className="hidden lg:inline truncate max-w-[140px]">
                     {account.roles[0] ?? account.scopeType}
                   </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  <ChevronDown className="hidden sm:inline w-3.5 h-3.5 text-[var(--text-muted)]" />
                 </button>
                 {profileMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-60 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-xl z-50 space-y-1 text-xs">
+                  <div className="fixed right-3 top-[62px] w-60 sm:absolute sm:right-0 sm:top-full sm:mt-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-xl z-50 space-y-1 text-xs">
                     <div className="px-2.5 py-2 border-b border-[var(--border-subtle)]">
                       <p className="font-semibold truncate">{account.fullName}</p>
                       <p className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
@@ -1075,7 +1112,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
               </div>
             ) : (
               <div
-                className="h-7 w-28 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] animate-pulse"
+                className="h-7 w-16 sm:w-28 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] animate-pulse"
                 aria-hidden="true"
               />
             )}
@@ -1084,7 +1121,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
               onClick={toggleTheme}
               aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
               title={isDark ? "Switch to Soft Ivory (Light)" : "Switch to Midnight (Dark)"}
-              className="p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+              className="h-8 w-8 sm:h-auto sm:w-auto sm:p-1.5 inline-flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -1103,29 +1140,45 @@ function NotificationsDropdown({
   notifications,
   unreadCount,
   onMarkAllRead,
+  onClose,
 }: {
   notifications: NotificationItemDto[];
   unreadCount: number;
   onMarkAllRead: (e: FormEvent) => Promise<void>;
+  onClose: () => void;
 }) {
   return (
-    <div className="absolute right-0 mt-2 w-80 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xl z-50 space-y-2">
-      <div className="flex items-center justify-between">
+    <div
+      role="dialog"
+      aria-label="Notifications"
+      className="fixed left-3 right-3 top-[62px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xl z-50 space-y-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold">Notifications</span>
-        {unreadCount > 0 && (
+        <div className="flex items-center gap-2.5">
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={(e) => void onMarkAllRead(e)}
+              className="text-[11px] underline text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Mark all read
+            </button>
+          )}
           <button
             type="button"
-            onClick={(e) => void onMarkAllRead(e)}
-            className="text-[11px] underline text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            onClick={onClose}
+            aria-label="Close notifications"
+            className="sm:hidden p-1 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
           >
-            Mark all read
+            <X className="h-3.5 w-3.5" />
           </button>
-        )}
+        </div>
       </div>
       {notifications.length === 0 ? (
         <p className="text-xs text-[var(--text-muted)] py-2">No notifications yet.</p>
       ) : (
-        <div className="max-h-64 overflow-y-auto space-y-1.5">
+        <div className="max-h-72 overflow-y-auto space-y-1.5">
           {notifications.map((n) => (
             <div
               key={n.id}
