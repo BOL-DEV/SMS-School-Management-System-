@@ -448,7 +448,6 @@ export function InlineResultSheet({
                 </th>
               ))}
               <th className="px-4 py-3 text-right">Total</th>
-              <th className="px-4 py-3 text-right">% (2dp)</th>
               <th className="px-4 py-3">Grade</th>
               <th className="px-4 py-3 text-right">Subject Pos</th>
             </tr>
@@ -501,9 +500,6 @@ export function InlineResultSheet({
                   })}
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
                     {canActuallyEdit ? liveSum : row.totalScore ?? "—"}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono-tabular text-xs">
-                    {row.percentage !== null ? `${Number(row.percentage).toFixed(2)}%` : "—"}
                   </td>
                   <td className="px-4 py-3 font-mono-tabular font-bold">
                     {row.gradeLabel ?? "—"}

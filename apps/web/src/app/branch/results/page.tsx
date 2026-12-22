@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
+import { computeCompetitionPositions } from "@bolxolve/utils";
 import {
   Calculator,
   CheckCircle2,
@@ -437,12 +438,22 @@ export default function ResultsConsolePage() {
                         ))}
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3 text-right">Total</th>
-                        <th className="px-4 py-3 text-right">% (2dp)</th>
                         <th className="px-4 py-3">Grade</th>
+                        <th className="px-4 py-3 text-right">Subject Pos</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {selected.studentSubjectResults.map((r) => (
+                      {(() => {
+                        const subjectPositions = computeCompetitionPositions(
+                          selected.studentSubjectResults.flatMap((row) =>
+                            row.percentage !== null
+                              ? [{ key: row.id, score: Number(row.percentage) }]
+                              : row.totalScore !== null
+                                ? [{ key: row.id, score: Number(row.totalScore) }]
+                                : [],
+                          ),
+                        );
+                        return selected.studentSubjectResults.map((r) => (
                         <tr key={r.id} className="hover:bg-[var(--bg-surface-container)]/40">
                           <td className="px-4 py-3">
                             <p className="font-semibold">
@@ -474,14 +485,15 @@ export default function ResultsConsolePage() {
                           <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
                             {r.totalScore ?? "—"}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono-tabular">
-                            {r.percentage !== null ? Number(r.percentage).toFixed(2) : "—"}
-                          </td>
                           <td className="px-4 py-3 font-mono-tabular font-bold">
                             {r.gradeLabel ?? "—"}
                           </td>
+                          <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
+                            {subjectPositions.get(r.id)?.ordinal ?? "—"}
+                          </td>
                         </tr>
-                      ))}
+                        ));
+                      })()}
                     </tbody>
                   </table>
                 </div>
