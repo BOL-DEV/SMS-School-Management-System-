@@ -203,9 +203,19 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
             resultSheet: { status: "PUBLISHED" },
           },
           include: {
+            assessmentScores: {
+              include: {
+                assessmentComponent: {
+                  select: { id: true, code: true, name: true, maxScore: true, displayOrder: true },
+                },
+              },
+            },
             resultSheet: {
               include: {
                 academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+                assessmentStructure: {
+                  include: { components: { orderBy: { displayOrder: "asc" } } },
+                },
                 classSubject: { include: { subject: { select: { name: true, code: true } } } },
               },
             },
@@ -309,6 +319,16 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         percentageDisplay: r.percentage !== null ? roundHalfUp2dp(Number(r.percentage)) : null,
         gradeLabel: r.gradeLabel,
         gradeRemark: r.gradeRemark,
+        components: r.resultSheet.assessmentStructure.components.map((comp) => {
+          const match = r.assessmentScores.find((sc) => sc.assessmentComponentId === comp.id);
+          return {
+            code: comp.code,
+            name: comp.name,
+            maxScore: Number(comp.maxScore),
+            score: match?.score !== null && match?.score !== undefined ? Number(match.score) : null,
+            entryStatus: match?.entryStatus ?? "MISSING",
+          };
+        }),
       })),
       cumulativeSummary,
       annualResult: annualResult
