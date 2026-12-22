@@ -468,8 +468,8 @@ function StudentPortalContent() {
     >
       {/* Session / Previous Class Switcher Header */}
       {overview && overview.enrollments.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3 mb-6 print:hidden">
-          <div className="text-xs text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] pb-2.5 sm:pb-3 mb-4 sm:mb-6 print:hidden">
+          <div className="hidden sm:block text-xs text-[var(--text-muted)]">
             Showing records for{" "}
             <strong className="text-[var(--text-primary)]">
               {activeEnrollment?.academicSession.name ?? "Academic Session"}
@@ -479,7 +479,7 @@ function StudentPortalContent() {
             value={activeEnrollment?.enrollmentId ?? ""}
             onChange={(e) => setSelectedEnrollmentId(e.target.value)}
             aria-label="Select Academic Session"
-            className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-mono-tabular"
+            className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-mono-tabular"
           >
             {overview.enrollments.map((enr) => {
               const tag =
@@ -507,24 +507,24 @@ function StudentPortalContent() {
           description="Published results and report cards appear here when enabled by your school branch."
         />
       ) : (
-        <div className="space-y-6">
-          {/* Stitch Student Identity Hero Card */}
-          {activeTab !== "profile" && (
-            <section className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 flex flex-wrap items-center justify-between gap-6 print:hidden">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center text-lg font-bold shrink-0">
+        <div className="space-y-4 sm:space-y-6">
+          {/* Student Identity Hero Card (Overview only) */}
+          {activeTab === "overview" && (
+            <section className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center text-base sm:text-lg font-bold shrink-0">
                   {getInitials(overview.student.firstName, overview.student.lastName)}
                 </div>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="text-xl font-bold tracking-tight">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-base sm:text-xl font-bold tracking-tight truncate">
                       Welcome back, {overview.student.firstName} {overview.student.lastName}
                     </h1>
                     <StatusBadge status="ENROLLED" dot>
                       Enrolled
                     </StatusBadge>
                   </div>
-                  <p className="font-mono-tabular text-xs text-[var(--text-muted)]">
+                  <p className="font-mono-tabular text-[11px] sm:text-xs text-[var(--text-muted)] leading-relaxed">
                     {activeEnrollment?.currentClass ?? "Student Record"} ·{" "}
                     {activeEnrollment?.academicSession.name ?? "Session"} ·{" "}
                     {account?.branchName ?? "Branch"} · Adm: {overview.student.admissionNumber}
@@ -537,7 +537,7 @@ function StudentPortalContent() {
           {/* OVERVIEW TAB */}
           {activeTab === "overview" && activeEnrollment && (
             <>
-              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <KpiCard
                   label="Class in Session"
                   value={activeEnrollment.currentClass ?? "Previous Class"}
@@ -570,141 +570,72 @@ function StudentPortalContent() {
                 />
               </section>
 
-              {/* Stitch Two-Column Companion Summary (7 + 5) */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <SectionCard
-                  title="Available Report Cards"
-                  description="Official published report cards across your academic sessions."
-                  className="lg:col-span-7"
-                  noPadding
-                  actions={
-                    <SecondaryButton
-                      type="button"
-                      onClick={() => navigateTab("results")}
-                      className="py-1 px-2.5 text-xs"
-                    >
-                      View all
-                    </SecondaryButton>
-                  }
-                >
-                  {allReportCards.length === 0 ? (
-                    <div className="p-6 text-xs text-[var(--text-muted)]">
-                      No published report card PDFs available yet.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-[var(--border-subtle)]">
-                      {allReportCards.slice(0, 4).map(({ card, enrollmentId, sessionName, className }) => (
-                        <div
-                          key={card.id}
-                          className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="text-sm font-semibold">
-                              {sessionName} · {card.academicTerm?.name ?? card.reportScope}
-                            </p>
-                            <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                              {className ?? "Class Record"}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <SecondaryButton
-                              type="button"
-                              onClick={() => {
-                                setSelectedEnrollmentId(enrollmentId);
-                                navigateTab("results");
-                              }}
-                              className="py-1 px-2.5 text-xs"
-                            >
-                              View Report
-                            </SecondaryButton>
-                            <PrimaryButton
-                              type="button"
-                              onClick={() => void handleDownloadPdf(card.id)}
-                              className="py-1 px-3 text-xs"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>PDF</span>
-                            </PrimaryButton>
-                          </div>
+              <SectionCard
+                title="Available Report Cards"
+                description="Official published report cards across your academic sessions."
+                noPadding
+                actions={
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => navigateTab("results")}
+                    className="py-1 px-2.5 text-xs"
+                  >
+                    View all
+                  </SecondaryButton>
+                }
+              >
+                {allReportCards.length === 0 ? (
+                  <div className="p-4 sm:p-6 text-xs text-[var(--text-muted)]">
+                    No published report card PDFs available yet.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {allReportCards.slice(0, 4).map(({ card, enrollmentId, sessionName, className }) => (
+                      <div
+                        key={card.id}
+                        className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">
+                            {sessionName} · {card.academicTerm?.name ?? card.reportScope}
+                          </p>
+                          <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
+                            {className ?? "Class Record"}
+                          </p>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </SectionCard>
-
-                <SectionCard
-                  title="Custom Term Combination"
-                  description="Select 1, 2, or 3 terms to calculate your average and download a combined PDF."
-                  className="lg:col-span-5"
-                >
-                  {availableTerms.length === 0 ? (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      No published subject results for {activeEnrollment.academicSession.name} yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap gap-2">
-                        {availableTerms.map((t) => {
-                          const checked = selectedTermKeys.includes(t.key);
-                          return (
-                            <button
-                              key={t.key}
-                              type="button"
-                              aria-pressed={checked}
-                              onClick={() => toggleTermKey(t.key)}
-                              className={`px-3 py-1.5 rounded-[var(--radius-md)] border text-xs font-semibold transition-colors ${
-                                checked
-                                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/15 text-[var(--text-primary)]"
-                                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                              }`}
-                            >
-                              {checked ? "✓ " : ""}
-                              {t.name}
-                            </button>
-                          );
-                        })}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => {
+                              setSelectedEnrollmentId(enrollmentId);
+                              navigateTab("results");
+                            }}
+                            className="py-1 px-2.5 text-xs"
+                          >
+                            View Report
+                          </SecondaryButton>
+                          <PrimaryButton
+                            type="button"
+                            onClick={() => void handleDownloadPdf(card.id)}
+                            className="py-1 px-3 text-xs"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>PDF</span>
+                          </PrimaryButton>
+                        </div>
                       </div>
-
-                      <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1.5">
-                        <span className="text-xs font-semibold text-[var(--text-muted)]">
-                          {activePeriodLabel}
-                        </span>
-                        <p className="text-2xl font-bold font-mono-tabular">
-                          {combinedBreakdown.overallAverage !== null
-                            ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
-                            : "—"}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          Across {combinedBreakdown.subjects.length} subject(s)
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        <PrimaryButton
-                          type="button"
-                          disabled={selectedTermKeys.length === 0 || downloadingCustom}
-                          onClick={() => void handleDownloadCustomTermPdf()}
-                          className="flex-1"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{downloadingCustom ? "Generating..." : "Download PDF"}</span>
-                        </PrimaryButton>
-                        <SecondaryButton type="button" onClick={() => navigateTab("results")}>
-                          Full Report Sheet
-                        </SecondaryButton>
-                      </div>
-                    </div>
-                  )}
-                </SectionCard>
-              </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
 
               <SectionCard
                 title={`Offered Subjects (${combinedBreakdown.offeredRows.length})`}
-                description="Subjects registered for your class. Pending subjects appear here until their scores are published."
+                description="Subjects registered for your class and whether results have been published."
                 noPadding
               >
                 {combinedBreakdown.offeredRows.length === 0 ? (
-                  <div className="p-6 text-xs text-[var(--text-muted)]">
+                  <div className="p-4 sm:p-6 text-xs text-[var(--text-muted)]">
                     No subjects assigned to your class yet.
                   </div>
                 ) : (
@@ -712,13 +643,8 @@ function StudentPortalContent() {
                     <table className="w-full text-left border-collapse text-sm">
                       <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         <tr>
-                          <th className="px-4 py-3">Subject</th>
-                          <th className="px-4 py-3">Code</th>
-                          <th className="px-4 py-3">Result Status</th>
-                          <th className="px-4 py-3 text-right">Average %</th>
-                          {showSubjectPosition && (
-                            <th className="px-4 py-3 text-right">Subject Pos</th>
-                          )}
+                          <th className="px-4 sm:px-5 py-2.5 sm:py-3">Offered Subject</th>
+                          <th className="px-4 sm:px-5 py-2.5 sm:py-3 text-right">Result Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -727,11 +653,10 @@ function StudentPortalContent() {
                             key={sub.subjectCode}
                             className="hover:bg-[var(--bg-surface-container)]/40"
                           >
-                            <td className="px-4 py-3 font-semibold">{sub.subjectName}</td>
-                            <td className="px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
-                              {sub.subjectCode}
+                            <td className="px-4 sm:px-5 py-2.5 sm:py-3 font-semibold">
+                              {sub.subjectName}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-4 sm:px-5 py-2.5 sm:py-3 text-right">
                               {sub.hasScore ? (
                                 <StatusBadge status="PUBLISHED" dot>
                                   Published
@@ -742,16 +667,6 @@ function StudentPortalContent() {
                                 </StatusBadge>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
-                              {sub.averageDisplay !== null
-                                ? `${sub.averageDisplay.toFixed(2)}%`
-                                : "—"}
-                            </td>
-                            {showSubjectPosition && (
-                              <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
-                                {positions.subjectPositions[sub.subjectCode] ?? "—"}
-                              </td>
-                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -804,11 +719,11 @@ function StudentPortalContent() {
                 </div>
               </div>
 
-              {/* Stitch Term Report Card Sheet (Zero Class Position per SO-04) */}
-              <article className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-                  <div>
-                    <h2 className="text-lg font-bold">
+              {/* Stitch Term Report Card Sheet */}
+              <article className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-6 space-y-4 sm:space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-bold">
                       {account?.organizationName ?? "School"} — {account?.branchName ?? "Branch"}
                     </h2>
                     <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
@@ -825,7 +740,7 @@ function StudentPortalContent() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 rounded-[var(--radius-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 rounded-[var(--radius-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-3.5 sm:p-4">
                   <div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Student Name
@@ -865,7 +780,7 @@ function StudentPortalContent() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                   <KpiCard
                     label="Overall Average"
                     value={
@@ -910,14 +825,14 @@ function StudentPortalContent() {
                     <table className="w-full text-left border-collapse text-sm">
                       <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         <tr>
-                          <th className="px-4 py-3">Subject</th>
-                          <th className="px-4 py-3">Code</th>
-                          <th className="px-4 py-3">Terms Included</th>
-                          <th className="px-4 py-3 text-right">Average % (2dp)</th>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3">Subject</th>
+                          <th className="hidden md:table-cell px-4 py-3">Code</th>
+                          <th className="hidden sm:table-cell px-4 py-3">Terms Included</th>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Avg %</th>
                           {showSubjectPosition && (
-                            <th className="px-4 py-3 text-right">Subject Pos</th>
+                            <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Pos</th>
                           )}
-                          <th className="px-4 py-3">Grade &amp; Remark</th>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3">Grade</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -926,36 +841,41 @@ function StudentPortalContent() {
                             key={sub.subjectCode}
                             className="hover:bg-[var(--bg-surface-container)]/40"
                           >
-                            <td className="px-4 py-3 font-semibold">{sub.subjectName}</td>
-                            <td className="px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
+                            <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold">
+                              <div>{sub.subjectName}</div>
+                              <div className="sm:hidden text-[11px] font-normal text-[var(--text-muted)]">
+                                {sub.hasScore ? sub.termNames.join(" + ") : "Awaiting publication"}
+                              </div>
+                            </td>
+                            <td className="hidden md:table-cell px-4 py-3 font-mono-tabular text-xs text-[var(--text-muted)]">
                               {sub.subjectCode}
                             </td>
-                            <td className="px-4 py-3 text-xs text-[var(--text-muted)]">
+                            <td className="hidden sm:table-cell px-4 py-3 text-xs text-[var(--text-muted)]">
                               {sub.hasScore ? sub.termNames.join(" + ") : "Awaiting publication"}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
+                            <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular font-semibold">
                               {sub.averageDisplay !== null
                                 ? `${sub.averageDisplay.toFixed(2)}%`
                                 : "—"}
                             </td>
                             {showSubjectPosition && (
-                              <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
+                              <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular text-xs font-semibold">
                                 {positions.subjectPositions[sub.subjectCode] ?? "—"}
                               </td>
                             )}
-                            <td className="px-4 py-3 text-xs">
+                            <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-xs">
                               {sub.hasScore ? (
                                 <>
-                                  <span className="font-mono-tabular font-bold mr-2">
+                                  <span className="font-mono-tabular font-bold mr-1.5">
                                     {sub.gradeLabel ?? "—"}
                                   </span>
-                                  <span className="text-[var(--text-muted)]">
+                                  <span className="hidden sm:inline text-[var(--text-muted)]">
                                     {sub.gradeRemark ?? ""}
                                   </span>
                                 </>
                               ) : (
                                 <StatusBadge tone="neutral" dot>
-                                  Result Pending
+                                  Pending
                                 </StatusBadge>
                               )}
                             </td>

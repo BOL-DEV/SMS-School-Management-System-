@@ -875,7 +875,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* 56px Sticky Top Header */}
-        <header className="h-[56px] shrink-0 sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="h-[56px] shrink-0 sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1091,7 +1091,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-8 py-6 space-y-6">
+        <main className="flex-1 w-full max-w-[1380px] mx-auto px-3 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
           {children}
         </main>
       </div>

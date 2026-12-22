@@ -113,26 +113,26 @@ export function KpiCard({
           : "bg-[var(--bg-surface-container)] text-[var(--text-primary)]";
 
   return (
-    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] p-5 flex flex-col justify-between gap-3 transition-colors hover:border-[var(--border-strong)]">
+    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] p-3.5 sm:p-5 flex flex-col justify-between gap-2 sm:gap-3 transition-colors hover:border-[var(--border-strong)]">
       <div className="flex items-start justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
           {label}
         </span>
         {icon && (
           <div
-            className={`w-8 h-8 rounded-[var(--radius-md)] flex items-center justify-center shrink-0 ${iconToneClass}`}
+            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[var(--radius-md)] flex items-center justify-center shrink-0 ${iconToneClass}`}
           >
             {icon}
           </div>
         )}
       </div>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-3xl font-bold tracking-tight font-mono-tabular text-[var(--text-primary)]">
+        <span className="text-xl sm:text-3xl font-bold tracking-tight font-mono-tabular text-[var(--text-primary)]">
           {value}
         </span>
         {badge}
       </div>
-      {subtext && <p className="text-xs text-[var(--text-muted)] leading-snug">{subtext}</p>}
+      {subtext && <p className="text-[11px] sm:text-xs text-[var(--text-muted)] leading-snug">{subtext}</p>}
     </div>
   );
 }
