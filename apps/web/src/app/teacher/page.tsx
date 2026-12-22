@@ -488,47 +488,67 @@ export default function UnifiedTeacherOverviewPage() {
             noPadding
           >
             {workspace.recentActivities.length === 0 ? (
-              <div className="p-6 text-xs text-[var(--text-muted)]">
+              <div className="p-4 sm:p-6 text-xs text-[var(--text-muted)]">
                 No recent result activity logged yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-5 py-3">Activity</th>
-                      <th className="px-5 py-3">Class</th>
-                      <th className="px-5 py-3">Subject</th>
-                      <th className="px-5 py-3">Timestamp</th>
-                      <th className="px-5 py-3">Sheet Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {workspace.recentActivities.map((act) => (
-                      <tr key={act.id} className="hover:bg-[var(--bg-surface-container)]/40">
-                        <td className="px-5 py-3 font-medium">
+              <>
+                <ul className="sm:hidden divide-y divide-[var(--border-subtle)]">
+                  {workspace.recentActivities.map((act) => (
+                    <li key={act.id} className="px-4 py-3.5 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">
                           {formatActionLabel(act.action)}
-                          <span className="ml-2 text-xs text-[var(--text-muted)] font-normal">
-                            by {act.actorName}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
-                          {act.className}
-                        </td>
-                        <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
-                          {act.subjectName}
-                        </td>
-                        <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--text-muted)]">
-                          {formatShortDate(act.createdAt)}
-                        </td>
-                        <td className="px-5 py-3">
-                          <StatusBadge status={act.sheetStatus}>{act.sheetStatus}</StatusBadge>
-                        </td>
+                        </span>
+                        <StatusBadge status={act.sheetStatus}>{act.sheetStatus}</StatusBadge>
+                      </div>
+                      <p className="text-[var(--text-muted)]">
+                        {act.className} · {act.subjectName} · by {act.actorName}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                        {formatShortDate(act.createdAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">Activity</th>
+                        <th className="px-5 py-3">Class</th>
+                        <th className="px-5 py-3">Subject</th>
+                        <th className="px-5 py-3">Timestamp</th>
+                        <th className="px-5 py-3">Sheet Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {workspace.recentActivities.map((act) => (
+                        <tr key={act.id} className="hover:bg-[var(--bg-surface-container)]/40">
+                          <td className="px-5 py-3 font-medium">
+                            {formatActionLabel(act.action)}
+                            <span className="ml-2 text-xs text-[var(--text-muted)] font-normal">
+                              by {act.actorName}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
+                            {act.className}
+                          </td>
+                          <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
+                            {act.subjectName}
+                          </td>
+                          <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--text-muted)]">
+                            {formatShortDate(act.createdAt)}
+                          </td>
+                          <td className="px-5 py-3">
+                            <StatusBadge status={act.sheetStatus}>{act.sheetStatus}</StatusBadge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </SectionCard>
         </div>

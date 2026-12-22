@@ -371,7 +371,7 @@ export default function BranchConsolePage() {
       />
 
       {/* Stitch 4-Card KPI Grid */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KpiCard
           label="Total Students"
           value={overview?.counts.students ?? 0}
@@ -418,7 +418,7 @@ export default function BranchConsolePage() {
         }
       >
         {attentionItems.length === 0 ? (
-          <div className="px-6 py-6 text-xs text-[var(--text-muted)]">
+          <div className="px-4 sm:px-6 py-5 sm:py-6 text-xs text-[var(--text-muted)]">
             No pending result approvals, unassigned subjects, or setup blockers for{" "}
             {activeSession ? `${activeSession.name}${activeTerm ? ` · ${activeTerm.name}` : ""}` : "this branch"}.
           </div>
@@ -427,7 +427,7 @@ export default function BranchConsolePage() {
             {attentionItems.map((item) => (
               <li
                 key={item.id}
-                className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -452,37 +452,56 @@ export default function BranchConsolePage() {
         noPadding
       >
         {!overview || overview.recentActivity.length === 0 ? (
-          <div className="px-6 py-6 text-xs text-[var(--text-muted)]">
+          <div className="px-4 sm:px-6 py-5 sm:py-6 text-xs text-[var(--text-muted)]">
             No recent activity recorded for this branch yet. Actions on students, teachers,
             classes, and results appear here automatically.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                <tr>
-                  <th className="px-6 py-3">Activity</th>
-                  <th className="px-6 py-3">Category</th>
-                  <th className="px-6 py-3 text-right">Timestamp</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {overview.recentActivity.map((act) => (
-                  <tr key={act.id} className="hover:bg-[var(--bg-surface-container)]/50">
-                    <td className="px-6 py-3.5 text-sm">{act.summary}</td>
-                    <td className="px-6 py-3.5">
-                      <StatusBadge tone={categoryBadgeTone(act.category)}>
-                        {act.category}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono-tabular text-[var(--text-muted)] whitespace-nowrap">
+          <>
+            <ul className="sm:hidden divide-y divide-[var(--border-subtle)]">
+              {overview.recentActivity.map((act) => (
+                <li key={act.id} className="px-4 py-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <StatusBadge tone={categoryBadgeTone(act.category)}>
+                      {act.category}
+                    </StatusBadge>
+                    <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] whitespace-nowrap">
                       {formatActivityTimestamp(act.createdAt)}
-                    </td>
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    {act.summary}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                  <tr>
+                    <th className="px-6 py-3">Activity</th>
+                    <th className="px-6 py-3">Category</th>
+                    <th className="px-6 py-3 text-right">Timestamp</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {overview.recentActivity.map((act) => (
+                    <tr key={act.id} className="hover:bg-[var(--bg-surface-container)]/50">
+                      <td className="px-6 py-3.5 text-sm leading-relaxed">{act.summary}</td>
+                      <td className="px-6 py-3.5">
+                        <StatusBadge tone={categoryBadgeTone(act.category)}>
+                          {act.category}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-6 py-3.5 text-right font-mono-tabular text-[var(--text-muted)] whitespace-nowrap">
+                        {formatActivityTimestamp(act.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </SectionCard>
     </AppShell>
