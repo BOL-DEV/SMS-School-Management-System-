@@ -7,6 +7,7 @@ export interface ReportPdfSubjectRow {
   name: string;
   status: string;
   componentScores?: Record<string, number | null>;
+  termScores?: Record<string, number | null>;
   totalScore?: number | null;
   maxTotalScore?: number | null;
   termCount?: number | null;
@@ -17,6 +18,13 @@ export interface ReportPdfSubjectRow {
   subjectPosition?: string | null;
 }
 
+export interface ReportPdfSignatories {
+  classTeacherName?: string | null;
+  classTeacherSignatureBuffer?: Buffer | null;
+  principalName?: string | null;
+  principalSignatureBuffer?: Buffer | null;
+}
+
 export interface ReportPdfPayload {
   scope: "TERM" | "ANNUAL" | "CUSTOM";
   school: {
@@ -25,9 +33,11 @@ export interface ReportPdfPayload {
     address?: string | null;
     phone?: string | null;
     logoUrl?: string | null;
+    logoBuffer?: Buffer | null;
   };
   sessionName: string;
   periodLabel: string;
+  termColumns?: Array<{ id: string; name: string }>;
   student: {
     admissionNumber: string;
     fullName: string;
@@ -37,8 +47,6 @@ export interface ReportPdfPayload {
     overallAverage: number | null;
     gradeLabel?: string | null;
     gradeRemark?: string | null;
-    cumulativeAverage?: number | null;
-    cumulativeStatus?: string | null;
     classPosition?: string | null;
     showSubjectPosition: boolean;
     showClassPosition: boolean;
@@ -53,6 +61,7 @@ export interface ReportPdfPayload {
     maxScore: number;
     remark?: string | null;
   }>;
+  signatories?: ReportPdfSignatories;
   templateDefinition?: Partial<ReportTemplateDefinitionDto>;
 }
 
@@ -111,7 +120,13 @@ function normalizeDefinition(
   };
 }
 
-function getLogoBuffer(rawLogo: string | null | undefined): Buffer | null {
+function getInlineLogoBuffer(
+  explicitBuffer?: Buffer | null,
+  rawLogo?: string | null,
+): Buffer | null {
+  if (explicitBuffer && Buffer.isBuffer(explicitBuffer) && explicitBuffer.byteLength > 0) {
+    return explicitBuffer;
+  }
   if (!rawLogo || typeof rawLogo !== "string") return null;
   const clean = rawLogo.trim();
   if (!clean.startsWith("data:image/")) return null;
@@ -128,12 +143,12 @@ function sanitizePdfText(value: string): string {
   return value.replace(/[^\x20-\x7E\n]/g, "-");
 }
 
-function lightenHex(hex: string): string {
+function lightenHex(hex: string, factor = 0.9): string {
   const raw = hex.replace("#", "");
   const r = parseInt(raw.slice(0, 2), 16);
   const g = parseInt(raw.slice(2, 4), 16);
   const b = parseInt(raw.slice(4, 6), 16);
-  const blend = (c: number) => Math.round(c + (255 - c) * 0.9);
+  const blend = (c: number) => Math.round(c + (255 - c) * factor);
   return `#${[blend(r), blend(g), blend(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
@@ -171,7 +186,7 @@ async function renderCustomScriptPdf(
   rawCode: string,
 ): Promise<Buffer> {
   const code = sanitizeAndValidateCustomPdfScript(rawCode);
-  const logoBuffer = getLogoBuffer(payload.school.logoUrl);
+  const logoBuffer = getInlineLogoBuffer(payload.school.logoBuffer, payload.school.logoUrl);
 
   return new Promise<Buffer>((resolve, reject) => {
     try {
@@ -284,12 +299,13 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
   const def = normalizeDefinition(payload.templateDefinition);
   const preset = def.preset;
   const accent = preset === "minimal" ? "#111827" : def.primaryColor;
-  const softTint = preset === "minimal" ? "#f3f4f6" : lightenHex(accent);
-  const borderColor = preset === "minimal" ? "#d1d5db" : accent;
-  const logoBuffer = getLogoBuffer(payload.school.logoUrl);
+  const softTint = preset === "minimal" ? "#f8fafc" : lightenHex(accent, 0.92);
+  const mediumTint = preset === "minimal" ? "#f1f5f9" : lightenHex(accent, 0.82);
+  const borderColor = preset === "minimal" ? "#cbd5e1" : accent;
+  const logoBuffer = getInlineLogoBuffer(payload.school.logoBuffer, payload.school.logoUrl);
 
   return new Promise<Buffer>((resolve, reject) => {
-    const margin = 36;
+    const margin = 34;
     const doc = new PDFDocument({ size: "A4", margin, pdfVersion: "1.4" });
     const chunks: Buffer[] = [];
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -298,69 +314,159 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     const pageWidth = doc.page.width;
     const usableWidth = pageWidth - margin * 2;
-    const bottomLimit = doc.page.height - 54;
+    const bottomLimit = doc.page.height - 52;
 
-    const drawPageBorder = () => {
+    const drawPageChrome = () => {
       if (preset === "classic") {
         doc.save();
-        doc.lineWidth(2).strokeColor(accent).rect(20, 20, pageWidth - 40, doc.page.height - 40).stroke();
-        doc.lineWidth(0.75).strokeColor(accent).rect(24, 24, pageWidth - 48, doc.page.height - 48).stroke();
+        doc
+          .lineWidth(2.2)
+          .strokeColor(accent)
+          .rect(18, 18, pageWidth - 36, doc.page.height - 36)
+          .stroke();
+        doc
+          .lineWidth(0.75)
+          .strokeColor(accent)
+          .rect(23, 23, pageWidth - 46, doc.page.height - 46)
+          .stroke();
+        doc.restore();
+      } else if (preset === "modern") {
+        doc.save();
+        doc
+          .lineWidth(0.8)
+          .strokeColor("#e2e8f0")
+          .roundedRect(20, 20, pageWidth - 40, doc.page.height - 40, 8)
+          .stroke();
         doc.restore();
       }
     };
 
-    drawPageBorder();
+    drawPageChrome();
 
     let y = margin;
 
-    // Header
+    // 1. Executive School Header
     if (preset === "modern") {
-      doc.save().fillColor(accent).rect(margin, y, usableWidth, 62).fill().restore();
+      const headerHeight = 76;
+      doc
+        .save()
+        .fillColor(accent)
+        .roundedRect(margin, y, usableWidth, headerHeight, 6)
+        .fill()
+        .restore();
+
+      const logoSize = 48;
+      const logoX = margin + 14;
+      const logoY = y + 14;
       if (logoBuffer) {
         try {
-          doc.image(logoBuffer, margin + 10, y + 7, { fit: [48, 48] });
+          doc
+            .save()
+            .fillColor("#ffffff")
+            .roundedRect(logoX, logoY, logoSize, logoSize, 6)
+            .fill()
+            .restore();
+          doc.image(logoBuffer, logoX + 3, logoY + 3, { fit: [logoSize - 6, logoSize - 6] });
         } catch {
-          // ignore corrupted logo
+          // ignore invalid image
         }
+      } else {
+        const initials = payload.school.organizationName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() ?? "")
+          .join("");
+        doc
+          .save()
+          .fillColor("#ffffff")
+          .fillOpacity(0.18)
+          .roundedRect(logoX, logoY, logoSize, logoSize, 8)
+          .fill()
+          .restore();
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(16)
+          .fillColor("#ffffff")
+          .text(sanitizePdfText(initials || "SC"), logoX, logoY + 15, {
+            width: logoSize,
+            align: "center",
+          });
       }
-      const textX = logoBuffer ? margin + 68 : margin + 14;
-      const textWidth = logoBuffer ? usableWidth - 82 : usableWidth - 28;
+
+      const textX = margin + 74;
+      const titleBadgeWidth = 148;
+      const textWidth = usableWidth - 88 - titleBadgeWidth;
+
       doc
         .font("Helvetica-Bold")
-        .fontSize(14)
+        .fontSize(13.5)
         .fillColor("#ffffff")
-        .text(sanitizePdfText(payload.school.organizationName.toUpperCase()), textX, y + 10, {
+        .text(sanitizePdfText(payload.school.organizationName.toUpperCase()), textX, y + 13, {
           width: textWidth,
+          ellipsis: true,
         });
+
+      const subParts = [payload.school.branchName];
+      if (def.motto) subParts.push(def.motto);
+      else if (def.headerSubtitle) subParts.push(def.headerSubtitle);
+      else if (payload.school.address) subParts.push(payload.school.address);
+
       doc
         .font("Helvetica")
-        .fontSize(9)
-        .fillColor("#e5e7eb")
+        .fontSize(8.5)
+        .fillColor("#e2e8f0")
+        .text(sanitizePdfText(subParts.join("  |  ")), textX, y + 32, {
+          width: textWidth,
+          ellipsis: true,
+        });
+
+      if (payload.school.phone) {
+        doc
+          .font("Helvetica")
+          .fontSize(8)
+          .fillColor("#cbd5e1")
+          .text(sanitizePdfText(`Tel: ${payload.school.phone}`), textX, y + 46, {
+            width: textWidth,
+          });
+      }
+
+      // Period Pill on Right
+      const pillX = margin + usableWidth - titleBadgeWidth - 10;
+      const pillY = y + 16;
+      doc
+        .save()
+        .fillColor("#ffffff")
+        .roundedRect(pillX, pillY, titleBadgeWidth, 44, 5)
+        .fill()
+        .restore();
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(7.5)
+        .fillColor("#64748b")
         .text(
-          sanitizePdfText(
-            `${payload.school.branchName}${def.headerSubtitle ? ` · ${def.headerSubtitle}` : def.motto ? ` · ${def.motto}` : ""}`,
-          ),
-          textX,
-          y + 28,
-          { width: textWidth },
+          sanitizePdfText(`${payload.scope === "ANNUAL" ? "ANNUAL" : "ACADEMIC"} REPORT CARD`),
+          pillX + 6,
+          pillY + 8,
+          { width: titleBadgeWidth - 12, align: "center" },
         );
       doc
         .font("Helvetica-Bold")
-        .fontSize(9)
-        .fillColor("#ffffff")
-        .text(
-          sanitizePdfText(`ACADEMIC REPORT CARD · ${payload.periodLabel.toUpperCase()}`),
-          textX,
-          y + 42,
-          { width: textWidth },
-        );
-      y += 74;
+        .fontSize(9.5)
+        .fillColor(accent)
+        .text(sanitizePdfText(payload.periodLabel.toUpperCase()), pillX + 6, pillY + 21, {
+          width: titleBadgeWidth - 12,
+          align: "center",
+          ellipsis: true,
+        });
+
+      y += headerHeight + 12;
     } else {
       if (logoBuffer) {
         try {
           doc.image(logoBuffer, margin, y, { fit: [46, 46] });
         } catch {
-          // ignore corrupted logo
+          // ignore
         }
       }
       doc
@@ -386,7 +492,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         doc
           .font("Helvetica-Oblique")
           .fontSize(8.5)
-          .fillColor("#4b5563")
+          .fillColor("#475569")
           .text(sanitizePdfText(subLine), margin, y, { width: usableWidth, align: "center" });
         y += 12;
       }
@@ -395,7 +501,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .fillColor(softTint)
         .strokeColor(borderColor)
         .lineWidth(0.8)
-        .rect(margin, y, usableWidth, 20)
+        .rect(margin, y, usableWidth, 21)
         .fillAndStroke()
         .restore();
       doc
@@ -403,82 +509,132 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .fontSize(9.5)
         .fillColor(accent)
         .text(
-          sanitizePdfText(`${payload.scope} REPORT CARD — ${payload.sessionName} (${payload.periodLabel})`),
+          sanitizePdfText(
+            `${payload.scope === "ANNUAL" ? "ANNUAL" : "TERMINAL"} REPORT CARD  ·  ${payload.periodLabel.toUpperCase()}`,
+          ),
           margin,
-          y + 5,
+          y + 6,
           { width: usableWidth, align: "center" },
         );
-      y += 28;
+      y += 29;
     }
 
-    // Student Identity & Summary Bio Grid
-    const bioHeight = 52;
+    // 2. Non-Overlapping Student Identity & Executive Summary Strip
+    const bioHeight = 64;
     doc
       .save()
-      .fillColor(preset === "minimal" ? "#ffffff" : "#f8fafc")
-      .strokeColor(borderColor)
+      .fillColor(softTint)
+      .strokeColor(preset === "minimal" ? "#cbd5e1" : borderColor)
       .lineWidth(0.8)
-      .rect(margin, y, usableWidth, bioHeight)
+      .roundedRect(margin, y, usableWidth, bioHeight, preset === "classic" ? 0 : 5)
       .fillAndStroke()
       .restore();
 
-    const col1X = margin + 10;
-    const col2X = margin + usableWidth * 0.44;
-    const col3X = margin + usableWidth * 0.72;
+    const col1W = usableWidth * 0.36;
+    const col2W = usableWidth * 0.34;
+    const col3W = usableWidth * 0.3;
+    const col1X = margin + 12;
+    const col2X = margin + col1W + 6;
+    const col3X = margin + col1W + col2W + 6;
 
-    doc.font("Helvetica").fontSize(7.5).fillColor("#6b7280");
-    doc.text("STUDENT NAME", col1X, y + 7);
-    doc.text("SESSION & CLASS", col2X, y + 7);
+    // Vertical column dividers
+    doc.save().strokeColor("#cbd5e1").lineWidth(0.5);
+    doc.moveTo(margin + col1W, y + 8).lineTo(margin + col1W, y + bioHeight - 8).stroke();
+    doc.moveTo(margin + col1W + col2W, y + 8).lineTo(margin + col1W + col2W, y + bioHeight - 8).stroke();
+    doc.restore();
+
+    doc.font("Helvetica-Bold").fontSize(7).fillColor("#64748b");
+    doc.text("STUDENT NAME", col1X, y + 8, { width: col1W - 18 });
+    doc.text("CLASS & SESSION", col2X, y + 8, { width: col2W - 12 });
     doc.text(
-      payload.summary.showClassPosition ? "OVERALL AVG / POSITION" : "OVERALL AVERAGE",
+      payload.summary.showClassPosition && payload.summary.classPosition
+        ? "OVERALL AVG & POSITION"
+        : "OVERALL AVERAGE",
       col3X,
-      y + 7,
+      y + 8,
+      { width: col3W - 14 },
     );
 
-    doc.font("Helvetica-Bold").fontSize(9.5).fillColor("#111827");
-    doc.text(sanitizePdfText(payload.student.fullName), col1X, y + 18, {
-      width: usableWidth * 0.4,
+    doc.font("Helvetica-Bold").fontSize(10).fillColor("#0f172a");
+    doc.text(sanitizePdfText(payload.student.fullName), col1X, y + 19, {
+      width: col1W - 18,
+      ellipsis: true,
+      lineBreak: false,
     });
-    doc.text(
-      sanitizePdfText(`${payload.student.className} · ${payload.sessionName}`),
-      col2X,
-      y + 18,
-      { width: usableWidth * 0.26 },
-    );
+    doc.text(sanitizePdfText(payload.student.className), col2X, y + 19, {
+      width: col2W - 14,
+      ellipsis: true,
+      lineBreak: false,
+    });
+
     const avgDisplay =
       payload.summary.overallAverage !== null
         ? `${payload.summary.overallAverage.toFixed(2)}%`
         : "—";
-    const gradePart = payload.summary.gradeLabel ? ` (${payload.summary.gradeLabel})` : "";
-    const posPart =
-      payload.summary.showClassPosition && payload.summary.classPosition
-        ? ` · ${payload.summary.classPosition}`
-        : "";
-    doc.fillColor(accent).text(sanitizePdfText(`${avgDisplay}${gradePart}${posPart}`), col3X, y + 18, {
-      width: usableWidth * 0.26,
+    const gradeBadge = payload.summary.gradeLabel ? `  ·  Grade ${payload.summary.gradeLabel}` : "";
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(11)
+      .fillColor(accent)
+      .text(sanitizePdfText(`${avgDisplay}${gradeBadge}`), col3X, y + 18, {
+        width: col3W - 14,
+        lineBreak: false,
+      });
+
+    // Sub-details cleanly placed on line 3 with zero overlap
+    doc.font("Helvetica").fontSize(8).fillColor("#475569");
+    doc.text(sanitizePdfText(`Admission No: ${payload.student.admissionNumber}`), col1X, y + 36, {
+      width: col1W - 18,
+      ellipsis: true,
+      lineBreak: false,
+    });
+    doc.text(sanitizePdfText(`Session: ${payload.sessionName}`), col2X, y + 36, {
+      width: col2W - 14,
+      ellipsis: true,
+      lineBreak: false,
+    });
+    doc.text(sanitizePdfText(`Period: ${payload.periodLabel}`), col2X, y + 48, {
+      width: col2W - 14,
+      ellipsis: true,
+      lineBreak: false,
     });
 
-    doc.font("Helvetica").fontSize(8).fillColor("#4b5563");
-    doc.text(sanitizePdfText(`Adm No: ${payload.student.admissionNumber}`), col1X, y + 35);
-    doc.text(sanitizePdfText(`Period: ${payload.periodLabel}`), col2X, y + 35, {
-      width: usableWidth * 0.26,
-    });
-    if (payload.summary.cumulativeAverage !== null && payload.summary.cumulativeAverage !== undefined) {
-      doc.text(
-        sanitizePdfText(`Cum. Avg: ${payload.summary.cumulativeAverage.toFixed(2)}%`),
-        col3X,
-        y + 35,
-      );
-    } else {
-      doc.text(sanitizePdfText(`Subjects: ${payload.subjects.length}`), col3X, y + 35);
+    if (payload.summary.showClassPosition && payload.summary.classPosition) {
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(8.5)
+        .fillColor("#0f172a")
+        .text(sanitizePdfText(`Class Position: ${payload.summary.classPosition}`), col3X, y + 37, {
+          width: col3W - 14,
+          lineBreak: false,
+        });
+    } else if (payload.summary.gradeRemark) {
+      doc
+        .font("Helvetica")
+        .fontSize(8)
+        .fillColor("#475569")
+        .text(sanitizePdfText(`Standing: ${payload.summary.gradeRemark}`), col3X, y + 37, {
+          width: col3W - 14,
+          lineBreak: false,
+        });
     }
+    doc
+      .font("Helvetica")
+      .fontSize(8)
+      .fillColor("#475569")
+      .text(sanitizePdfText(`Subjects Scored: ${payload.subjects.length}`), col3X, y + 49, {
+        width: col3W - 14,
+        lineBreak: false,
+      });
 
     y += bioHeight + 14;
 
-    // Build dynamic table columns
+    // 3. Dynamic Academic Performance Table (No CODE column; term names at top + scores underneath)
     const assessmentCols = payload.assessmentColumns ?? [];
-    const showComponents = assessmentCols.length > 0 && assessmentCols.length <= 4;
-    const showTermsCol = !showComponents;
+    const termCols = payload.termColumns ?? [];
+    const isMultiTerm = termCols.length > 1;
+    const showComponents = !isMultiTerm && assessmentCols.length > 0 && assessmentCols.length <= 4;
+    const showSingleTermScoreCol = !isMultiTerm && !showComponents;
     const showSubPos = payload.summary.showSubjectPosition;
     const showRemark = def.showGradeRemark;
 
@@ -490,15 +646,21 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
     }
 
     const columns: ColSpec[] = [];
-    const fixedWidthNeeded =
-      (showComponents ? assessmentCols.length * 42 + 42 : 48) +
-      48 +
-      40 +
-      (showSubPos ? 46 : 0) +
-      (showRemark ? 74 : 0);
-    const subjectWidth = Math.max(125, usableWidth - fixedWidthNeeded - 46);
+    const termColWidth = termCols.length >= 3 ? 52 : 66;
+    const compColWidth = 44;
 
-    columns.push({ key: "code", label: "CODE", width: 46, align: "left" });
+    let dynamicColsWidth = 0;
+    if (showComponents) {
+      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 54; // comps + Total + Avg%
+    } else if (isMultiTerm) {
+      dynamicColsWidth = termCols.length * termColWidth + 58; // N terms + Avg%
+    } else {
+      dynamicColsWidth = 82; // Single term score column
+    }
+
+    const tailWidth = 44 + (showSubPos ? 46 : 0) + (showRemark ? 82 : 0);
+    const subjectWidth = Math.max(135, usableWidth - dynamicColsWidth - tailWidth);
+
     columns.push({ key: "subject", label: "SUBJECT", width: subjectWidth, align: "left" });
 
     if (showComponents) {
@@ -506,35 +668,77 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         columns.push({
           key: `comp:${comp.code}`,
           label: `${comp.code}\n(${comp.maxScore})`,
-          width: 42,
+          width: compColWidth,
           align: "right",
         });
       }
-      columns.push({ key: "total", label: "TOTAL", width: 42, align: "right" });
-    } else if (showTermsCol) {
-      columns.push({ key: "terms", label: "TERMS", width: 48, align: "center" });
+      columns.push({ key: "total", label: "TOTAL", width: 46, align: "right" });
+      columns.push({
+        key: "pct",
+        label: termCols[0]?.name ? `${termCols[0].name.toUpperCase()}\n(%)` : "SCORE\n(%)",
+        width: 54,
+        align: "right",
+      });
+    } else if (isMultiTerm) {
+      for (const tc of termCols) {
+        columns.push({
+          key: `term:${tc.id}`,
+          label: tc.name.toUpperCase(),
+          width: termColWidth,
+          align: "right",
+        });
+      }
+      columns.push({ key: "pct", label: "AVERAGE\n(%)", width: 58, align: "right" });
+    } else if (showSingleTermScoreCol) {
+      const singleHeader = termCols[0]?.name
+        ? `${termCols[0].name.toUpperCase()}\nSCORE (%)`
+        : "SCORE (%)";
+      columns.push({ key: "pct", label: singleHeader, width: 82, align: "right" });
     }
 
-    columns.push({ key: "pct", label: "AVG %", width: 48, align: "right" });
-    columns.push({ key: "grade", label: "GRADE", width: 40, align: "center" });
+    columns.push({ key: "grade", label: "GRADE", width: 44, align: "center" });
     if (showSubPos) {
       columns.push({ key: "pos", label: "POS", width: 46, align: "center" });
     }
     if (showRemark) {
-      columns.push({ key: "remark", label: "REMARK", width: 74, align: "left" });
+      columns.push({ key: "remark", label: "REMARK", width: 82, align: "left" });
     }
 
-    // Rebalance slightly to match usableWidth exactly
-    const colSum = columns.reduce((s, c) => s + c.width, 0);
-    if (Math.abs(colSum - usableWidth) > 0.5) {
-      columns[1]!.width += usableWidth - colSum;
+    // Rebalance Subject column so total matches usableWidth exactly
+    const totalColWidth = columns.reduce((s, c) => s + c.width, 0);
+    if (Math.abs(totalColWidth - usableWidth) > 0.5) {
+      columns[0]!.width += usableWidth - totalColWidth;
     }
 
     const drawTableHeader = () => {
-      const headerHeight = showComponents ? 26 : 22;
+      // Optional single-term top term banner when showing CA breakdown columns
+      if (showComponents && termCols[0]?.name) {
+        const bannerH = 18;
+        doc
+          .save()
+          .fillColor(mediumTint)
+          .strokeColor(borderColor)
+          .lineWidth(0.6)
+          .rect(margin, y, usableWidth, bannerH)
+          .fillAndStroke()
+          .restore();
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .fillColor(accent)
+          .text(
+            sanitizePdfText(`${termCols[0].name.toUpperCase()} — SUBJECT BREAKDOWN`),
+            margin + 8,
+            y + 5,
+            { width: usableWidth - 16 },
+          );
+        y += bannerH;
+      }
+
+      const headerHeight = 28;
       doc
         .save()
-        .fillColor(preset === "minimal" ? "#f3f4f6" : accent)
+        .fillColor(preset === "minimal" ? "#f1f5f9" : accent)
         .rect(margin, y, usableWidth, headerHeight)
         .fill()
         .restore();
@@ -545,8 +749,9 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .fontSize(7.5)
         .fillColor(preset === "minimal" ? "#111827" : "#ffffff");
       for (const col of columns) {
-        doc.text(sanitizePdfText(col.label), x + 4, y + (showComponents ? 5 : 7), {
-          width: col.width - 8,
+        const hasNewline = col.label.includes("\n");
+        doc.text(sanitizePdfText(col.label), x + 5, y + (hasNewline ? 5 : 10), {
+          width: col.width - 10,
           align: col.align,
         });
         x += col.width;
@@ -556,26 +761,26 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     drawTableHeader();
 
-    const rowHeight = 20;
+    const rowHeight = 21;
     if (payload.subjects.length === 0) {
       doc
         .save()
-        .strokeColor(borderColor)
-        .lineWidth(0.5)
-        .rect(margin, y, usableWidth, 26)
+        .strokeColor("#cbd5e1")
+        .lineWidth(0.6)
+        .rect(margin, y, usableWidth, 28)
         .stroke()
         .restore();
       doc
         .font("Helvetica-Oblique")
         .fontSize(8.5)
-        .fillColor("#6b7280")
-        .text("No published subject results recorded for the selected period.", margin + 10, y + 8);
+        .fillColor("#64748b")
+        .text("No published subject results recorded for the selected period.", margin + 10, y + 9);
       y += 32;
     } else {
       payload.subjects.forEach((sub, idx) => {
         if (y + rowHeight > bottomLimit) {
           doc.addPage();
-          drawPageBorder();
+          drawPageChrome();
           y = margin;
           drawTableHeader();
         }
@@ -585,7 +790,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         }
         doc
           .save()
-          .strokeColor("#e2e8f0")
+          .strokeColor("#cbd5e1")
           .lineWidth(0.5)
           .rect(margin, y, usableWidth, rowHeight)
           .stroke()
@@ -595,29 +800,24 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         for (const col of columns) {
           let cellText = "—";
           let bold = false;
-          if (col.key === "code") {
-            cellText = sub.code;
-          } else if (col.key === "subject") {
+          if (col.key === "subject") {
             cellText = sub.name;
             bold = true;
           } else if (col.key.startsWith("comp:")) {
             const compCode = col.key.slice(5);
             const val = sub.componentScores?.[compCode];
-            cellText = val !== null && val !== undefined ? Number(val).toFixed(1).replace(/\.0$/, "") : "—";
+            cellText =
+              val !== null && val !== undefined ? Number(val).toFixed(1).replace(/\.0$/, "") : "—";
           } else if (col.key === "total") {
             cellText =
               sub.totalScore !== null && sub.totalScore !== undefined
-                ? `${Number(sub.totalScore).toFixed(1).replace(/\.0$/, "")}`
+                ? Number(sub.totalScore).toFixed(1).replace(/\.0$/, "")
                 : "—";
-          } else if (col.key === "terms") {
+          } else if (col.key.startsWith("term:")) {
+            const tid = col.key.slice(5);
+            const tVal = sub.termScores?.[tid];
             cellText =
-              sub.termCount !== null && sub.termCount !== undefined
-                ? sub.totalSelectedTerms
-                  ? `${sub.termCount}/${sub.totalSelectedTerms}T`
-                  : `${sub.termCount}T`
-                : sub.status === "SCORED"
-                  ? "1T"
-                  : sub.status;
+              tVal !== null && tVal !== undefined ? `${Number(tVal).toFixed(2)}%` : "—";
           } else if (col.key === "pct") {
             cellText =
               sub.percentageDisplay !== null && sub.percentageDisplay !== undefined
@@ -635,10 +835,10 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
           doc
             .font(bold ? "Helvetica-Bold" : "Helvetica")
-            .fontSize(8)
-            .fillColor("#111827")
-            .text(sanitizePdfText(cellText), x + 4, y + 6, {
-              width: col.width - 8,
+            .fontSize(8.2)
+            .fillColor("#0f172a")
+            .text(sanitizePdfText(cellText), x + 5, y + 6.5, {
+              width: col.width - 10,
               align: col.align,
               ellipsis: true,
               lineBreak: false,
@@ -647,88 +847,226 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         }
         y += rowHeight;
       });
+
+      // Summary / Average Footer Row inside the table
+      if (y + rowHeight > bottomLimit) {
+        doc.addPage();
+        drawPageChrome();
+        y = margin;
+      }
+      doc
+        .save()
+        .fillColor(mediumTint)
+        .strokeColor(borderColor)
+        .lineWidth(0.7)
+        .rect(margin, y, usableWidth, rowHeight)
+        .fillAndStroke()
+        .restore();
+
+      let sx = margin;
+      for (const col of columns) {
+        let footText = "";
+        if (col.key === "subject") {
+          footText = isMultiTerm ? "OVERALL COMBINED AVERAGE" : "OVERALL AVERAGE";
+        } else if (col.key.startsWith("term:")) {
+          const tid = col.key.slice(5);
+          const vals = payload.subjects
+            .map((s) => s.termScores?.[tid])
+            .filter((v): v is number => typeof v === "number");
+          if (vals.length > 0) {
+            const termAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
+            footText = `${termAvg.toFixed(2)}%`;
+          }
+        } else if (col.key === "pct") {
+          footText = avgDisplay;
+        } else if (col.key === "grade") {
+          footText = payload.summary.gradeLabel ?? "";
+        } else if (col.key === "pos" && payload.summary.showClassPosition) {
+          footText = payload.summary.classPosition ?? "";
+        } else if (col.key === "remark") {
+          footText = payload.summary.gradeRemark ?? "";
+        }
+
+        if (footText) {
+          doc
+            .font("Helvetica-Bold")
+            .fontSize(8)
+            .fillColor(accent)
+            .text(sanitizePdfText(footText), sx + 5, y + 6.5, {
+              width: col.width - 10,
+              align: col.align,
+              ellipsis: true,
+              lineBreak: false,
+            });
+        }
+        sx += col.width;
+      }
+      y += rowHeight;
     }
 
     y += 14;
 
-    // Grading Legend
+    // 4. Grading Key Pill Box
     if (def.showGradingScaleLegend && payload.gradingBands && payload.gradingBands.length > 0) {
-      if (y + 34 > bottomLimit) {
+      if (y + 38 > bottomLimit) {
         doc.addPage();
-        drawPageBorder();
+        drawPageChrome();
         y = margin;
       }
       const keyText = payload.gradingBands
-        .map((b) => `${b.gradeLabel}: ${b.minScore}-${b.maxScore}%${b.remark ? ` (${b.remark})` : ""}`)
-        .join("  |  ");
-      doc.font("Helvetica-Bold").fontSize(7.5).fillColor(accent).text("GRADING SCALE", margin, y);
-      y += 10;
+        .map(
+          (b) =>
+            `${b.gradeLabel}: ${b.minScore}-${b.maxScore}%${b.remark ? ` (${b.remark})` : ""}`,
+        )
+        .join("   |   ");
+      const keyHeight = Math.max(
+        28,
+        doc.heightOfString(sanitizePdfText(keyText), { width: usableWidth - 16 }) + 18,
+      );
+      doc
+        .save()
+        .fillColor(softTint)
+        .strokeColor("#cbd5e1")
+        .lineWidth(0.5)
+        .roundedRect(margin, y, usableWidth, keyHeight, 4)
+        .fillAndStroke()
+        .restore();
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(7)
+        .fillColor(accent)
+        .text("GRADING SYSTEM & REMARKS KEY", margin + 8, y + 5);
       doc
         .font("Helvetica")
         .fontSize(7.5)
-        .fillColor("#4b5563")
-        .text(sanitizePdfText(keyText), margin, y, { width: usableWidth });
-      y += doc.heightOfString(sanitizePdfText(keyText), { width: usableWidth }) + 12;
+        .fillColor("#334155")
+        .text(sanitizePdfText(keyText), margin + 8, y + 15, { width: usableWidth - 16 });
+      y += keyHeight + 12;
     }
 
-    // Comments Section
-    if (def.showComments && payload.comments && payload.comments.length > 0) {
-      if (y + 48 > bottomLimit) {
+    // 5. Class Teacher & Branch Manager Notes Section
+    const classTeacherNote = payload.comments?.find((c) => c.type === "CLASS_TEACHER")?.body ?? null;
+    const branchHeadNote =
+      payload.comments?.find((c) => c.type === "BRANCH_HEAD" || c.type === "GENERAL")?.body ?? null;
+    if (def.showComments && (classTeacherNote || branchHeadNote)) {
+      const notesList: Array<{ label: string; body: string }> = [];
+      if (classTeacherNote) {
+        notesList.push({ label: "Class Teacher's Note", body: classTeacherNote });
+      }
+      if (branchHeadNote) {
+        notesList.push({ label: "Branch Manager / Principal's Note", body: branchHeadNote });
+      }
+      const neededNotesHeight = 20 + notesList.length * 24;
+      if (y + neededNotesHeight > bottomLimit) {
         doc.addPage();
-        drawPageBorder();
+        drawPageChrome();
         y = margin;
       }
-      doc.font("Helvetica-Bold").fontSize(7.5).fillColor(accent).text("REMARKS & COMMENTS", margin, y);
-      y += 10;
-      for (const c of payload.comments) {
-        const label =
-          c.type === "CLASS_TEACHER"
-            ? "Class Teacher"
-            : c.type === "BRANCH_HEAD"
-              ? "Head of School"
-              : "General";
-        const line = `${label}: ${c.body}`;
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(7.5)
+        .fillColor(accent)
+        .text("REMARKS & OBSERVATIONS", margin, y);
+      y += 11;
+      for (const note of notesList) {
+        const lineText = `${note.label}: ${note.body}`;
+        const textH = doc.heightOfString(sanitizePdfText(lineText), { width: usableWidth - 16 });
+        const boxH = Math.max(22, textH + 10);
         doc
+          .save()
+          .fillColor("#ffffff")
+          .strokeColor("#cbd5e1")
+          .lineWidth(0.5)
+          .roundedRect(margin, y, usableWidth, boxH, 3)
+          .fillAndStroke()
+          .restore();
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(7.5)
+          .fillColor("#0f172a")
+          .text(sanitizePdfText(`${note.label}: `), margin + 8, y + 6, { continued: true })
           .font("Helvetica")
-          .fontSize(8)
-          .fillColor("#111827")
-          .text(sanitizePdfText(line), margin, y, { width: usableWidth });
-        y += doc.heightOfString(sanitizePdfText(line), { width: usableWidth }) + 4;
+          .fillColor("#334155")
+          .text(sanitizePdfText(note.body), { width: usableWidth - 16 });
+        y += boxH + 6;
       }
-      y += 10;
+      y += 6;
     }
 
-    // Signature Section
-    if (y + 52 > bottomLimit) {
+    // 6. Signature Block (Embeds Actual Class Teacher & Designated Branch Manager Signatures)
+    const sigSectionHeight = 76;
+    if (y + sigSectionHeight > bottomLimit) {
       doc.addPage();
-      drawPageBorder();
+      drawPageChrome();
       y = margin;
     }
-    const sigWidth = (usableWidth - 40) / 2;
-    doc.save().strokeColor("#9ca3af").lineWidth(0.8);
-    doc.moveTo(margin, y + 26).lineTo(margin + sigWidth, y + 26).stroke();
-    doc
-      .moveTo(margin + sigWidth + 40, y + 26)
-      .lineTo(margin + sigWidth * 2 + 40, y + 26)
-      .stroke();
-    doc.restore();
 
-    doc.font("Helvetica").fontSize(7.5).fillColor("#4b5563");
-    doc.text(sanitizePdfText(def.classTeacherSignatureLabel), margin, y + 30, {
-      width: sigWidth,
-      align: "center",
-    });
-    doc.text(sanitizePdfText(def.principalSignatureLabel), margin + sigWidth + 40, y + 30, {
-      width: sigWidth,
-      align: "center",
-    });
-    y += 48;
+    const sigBoxW = (usableWidth - 36) / 2;
+    const leftSigX = margin;
+    const rightSigX = margin + sigBoxW + 36;
+
+    const drawSignatureColumn = (
+      x: number,
+      sigBuffer: Buffer | null | undefined,
+      personName: string | null | undefined,
+      roleLabel: string,
+    ) => {
+      if (sigBuffer && Buffer.isBuffer(sigBuffer) && sigBuffer.byteLength > 0) {
+        try {
+          doc.image(sigBuffer, x + sigBoxW / 2 - 48, y + 2, { fit: [96, 36] });
+        } catch {
+          // ignore malformed signature image
+        }
+      }
+      doc
+        .save()
+        .strokeColor("#94a3b8")
+        .lineWidth(0.8)
+        .moveTo(x + 12, y + 40)
+        .lineTo(x + sigBoxW - 12, y + 40)
+        .stroke()
+        .restore();
+
+      if (personName) {
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .fillColor("#0f172a")
+          .text(sanitizePdfText(personName), x, y + 44, {
+            width: sigBoxW,
+            align: "center",
+          });
+      }
+      doc
+        .font("Helvetica")
+        .fontSize(7.5)
+        .fillColor("#475569")
+        .text(sanitizePdfText(roleLabel), x, y + (personName ? 55 : 46), {
+          width: sigBoxW,
+          align: "center",
+        });
+    };
+
+    drawSignatureColumn(
+      leftSigX,
+      payload.signatories?.classTeacherSignatureBuffer,
+      payload.signatories?.classTeacherName,
+      def.classTeacherSignatureLabel,
+    );
+    drawSignatureColumn(
+      rightSigX,
+      payload.signatories?.principalSignatureBuffer,
+      payload.signatories?.principalName,
+      def.principalSignatureLabel,
+    );
+
+    y += 72;
 
     if (def.footerNote) {
       doc
         .font("Helvetica-Oblique")
         .fontSize(7.5)
-        .fillColor("#6b7280")
+        .fillColor("#64748b")
         .text(sanitizePdfText(def.footerNote), margin, y, {
           width: usableWidth,
           align: "center",

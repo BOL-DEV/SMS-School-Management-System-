@@ -15,11 +15,13 @@ import { passwordChangeRateLimiter } from "../../security/rate-limit.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
   changeOwnPassword,
+  clearOwnProfileSignature,
   loginWithPassword,
   revokeAllAccountSessions,
   revokeSingleSession,
   updateOwnProfile,
   uploadOwnProfileAvatar,
+  uploadOwnProfileSignature,
 } from "./auth.service.js";
 
 const router = Router();
@@ -57,6 +59,27 @@ router.post("/profile/avatar", authenticateSession, requireCsrf, async (req, res
     const authReq = req as AuthenticatedRequest;
     const input = uploadImageAssetSchema.parse(req.body);
     const result = await uploadOwnProfileAvatar(authReq.auth!.account, input, req.ip);
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/profile/signature", authenticateSession, requireCsrf, async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const input = uploadImageAssetSchema.parse(req.body);
+    const result = await uploadOwnProfileSignature(authReq.auth!.account, input, req.ip);
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/profile/signature", authenticateSession, requireCsrf, async (req, res, next) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const result = await clearOwnProfileSignature(authReq.auth!.account, req.ip);
     res.status(200).json(result);
   } catch (error) {
     next(error);

@@ -140,6 +140,7 @@ export const updateBranchSettingsSchema = z.object({
   resultUploadOpen: z.boolean().optional(),
   showSubjectPosition: z.boolean().optional(),
   showClassPosition: z.boolean().optional(),
+  principalSignatoryAccountId: z.string().uuid().nullable().optional(),
 });
 export type UpdateBranchSettingsDto = z.infer<typeof updateBranchSettingsSchema>;
 

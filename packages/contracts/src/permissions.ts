@@ -62,6 +62,7 @@ export const PERMISSIONS = {
   REPORTS_GENERATE: "reports.generate",
   REPORTS_PUBLISH: "reports.publish",
   REPORTS_REVOKE: "reports.revoke",
+  REPORTS_SIGNATURE_MANAGE: "reports.signature.manage",
 
   PORTAL_MANAGE: "portal.manage",
   PORTAL_SELF_ACCESS: "portal.self_access",
@@ -536,6 +537,12 @@ export const BRANCH_ADMIN_PERMISSION_DEFINITIONS: ScopedPermissionDefinition[] =
     key: PERMISSIONS.REPORTS_REVOKE,
     label: "Revoke Report Cards",
     description: "Revoke published report cards with mandatory reason",
+    group: "Reports & Portal",
+  },
+  {
+    key: PERMISSIONS.REPORTS_SIGNATURE_MANAGE,
+    label: "Branch Report Signatory",
+    description: "Authorize signing official branch report cards (single signatory per branch)",
     group: "Reports & Portal",
   },
   {

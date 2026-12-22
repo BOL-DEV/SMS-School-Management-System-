@@ -475,6 +475,99 @@ test(
       });
       assert.equal(studentWithCustomPdfRes.status, 200);
       assert.ok((await studentWithCustomPdfRes.text()).startsWith("%PDF-1.4"));
+
+      // Single designated Branch Signatory + Class Teacher Signature conflict-free checks
+      const TINY_PNG_BASE64 =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+      const secondMgrRes = await ws.orgClient.request("POST", "/api/v1/accounts", {
+        fullName: `Second Manager ${suffix}`,
+        password: "SecondMgr#2026",
+        scopeType: "BRANCH",
+        branchId: targetBranchId,
+        permissionKeys: ["reports.view", "reports.generate", "reports.publish"],
+        roleName: "Branch Vice Principal",
+      });
+      assert.equal(secondMgrRes.status, 201);
+      const secondMgrClient = new HttpSessionClient(baseUrl);
+      await secondMgrClient.request("POST", "/api/v1/auth/login", {
+        username: secondMgrRes.data.account.username,
+        password: "SecondMgr#2026",
+      });
+
+      // Designate Head of Branch as single principal signatory
+      const sigDesignateRes = await head.request(
+        "PUT",
+        `/api/v1/branches/${targetBranchId}/settings`,
+        { principalSignatoryAccountId: ws.branchHeadAccountId },
+      );
+      assert.equal(sigDesignateRes.status, 200);
+
+      // Second branch manager CANNOT upload branch signature (403)
+      const secondSigUpload = await secondMgrClient.request(
+        "POST",
+        "/api/v1/auth/profile/signature",
+        { mimeType: "image/png", base64Data: TINY_PNG_BASE64 },
+      );
+      assert.equal(secondSigUpload.status, 403);
+
+      // Designated Branch Manager and active Class Teacher CAN upload signatures (200)
+      const headSigUpload = await head.request("POST", "/api/v1/auth/profile/signature", {
+        mimeType: "image/png",
+        base64Data: TINY_PNG_BASE64,
+      });
+      assert.equal(headSigUpload.status, 200);
+      assert.ok(headSigUpload.data.signatureUrl.startsWith("/api/v1/media/signatures/"));
+
+      const ctSigUpload = await ctClient.request("POST", "/api/v1/auth/profile/signature", {
+        mimeType: "image/png",
+        base64Data: TINY_PNG_BASE64,
+      });
+      assert.equal(ctSigUpload.status, 200);
+      assert.ok(ctSigUpload.data.signatureUrl.startsWith("/api/v1/media/signatures/"));
+
+      // Class Teacher can save a note directly + read via GET /reports/comments
+      const ctNoteRes = await ctClient.request("PUT", "/api/v1/reports/comments", {
+        studentEnrollmentId: enrollAId,
+        academicTermId: term1.id,
+        commentType: "CLASS_TEACHER",
+        body: "Very diligent class participant.",
+      });
+      assert.equal(ctNoteRes.status, 200);
+      const getNotesRes = await ctClient.request(
+        "GET",
+        `/api/v1/reports/comments?academicTermId=${term1.id}&studentEnrollmentId=${enrollAId}`,
+      );
+      assert.equal(getNotesRes.status, 200);
+      assert.ok(getNotesRes.data.comments.some((c) => c.body === "Very diligent class participant."));
+
+      // Re-switch branch template to modern preset and verify PDF embeds signatures & notes cleanly
+      const revertPreset = await head.request("PUT", "/api/v1/reports/templates/branch", {
+        name: "Branch Official Report Card",
+        activate: true,
+        definition: {
+          mode: "preset",
+          preset: "modern",
+          primaryColor: "#1e3a8a",
+          showComments: true,
+          showGradingScaleLegend: true,
+          showGradeRemark: true,
+        },
+      });
+      assert.equal(revertPreset.status, 200);
+      const signedStudentPdf = await fetch(`${baseUrl}/api/v1/portal/me/custom-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: stuAClient._cookieHeader(),
+          "x-csrf-token": stuAClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({
+          studentEnrollmentId: enrollAId,
+          academicTermIds: [term1.id],
+        }),
+      });
+      assert.equal(signedStudentPdf.status, 200);
+      assert.ok((await signedStudentPdf.text()).startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

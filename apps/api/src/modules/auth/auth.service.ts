@@ -292,6 +292,79 @@ export async function uploadOwnProfileAvatar(
   return { account, avatarUrl };
 }
 
+export async function uploadOwnProfileSignature(
+  actor: AuthAccountDto,
+  input: UploadImageAssetDto,
+  ipAddress?: string,
+): Promise<{ account: AuthAccountDto; signatureUrl: string }> {
+  if (!actor.canSignAsClassTeacher && !actor.canSignAsBranchHead) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only active Class Teachers or the designated Branch Report Signatory can manage a report signature.",
+    );
+  }
+
+  const signatureUrl = await storeMediaImage("signatures", actor.id, input);
+  const prisma = getPrismaClient();
+  const updated = await prisma.userAccount.update({
+    where: { id: actor.id },
+    data: { signatureUrl },
+    include: AUTH_ACCOUNT_INCLUDE,
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: actor.organizationId ?? null,
+    branchId: actor.branchId ?? null,
+    actionType: "AUTH_SIGNATURE_UPDATED",
+    severity: "INFO",
+    targetType: "USER_ACCOUNT",
+    targetId: actor.id,
+    summary: `Updated report card signature for @${actor.username}`,
+    ipAddress,
+  });
+
+  const account = await hydrateAuthAccountDto(updated);
+  return { account, signatureUrl };
+}
+
+export async function clearOwnProfileSignature(
+  actor: AuthAccountDto,
+  ipAddress?: string,
+): Promise<{ account: AuthAccountDto }> {
+  if (!actor.canSignAsClassTeacher && !actor.canSignAsBranchHead && !actor.signatureUrl) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only active Class Teachers or the designated Branch Report Signatory can manage a report signature.",
+    );
+  }
+
+  const prisma = getPrismaClient();
+  const updated = await prisma.userAccount.update({
+    where: { id: actor.id },
+    data: { signatureUrl: null },
+    include: AUTH_ACCOUNT_INCLUDE,
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: actor.organizationId ?? null,
+    branchId: actor.branchId ?? null,
+    actionType: "AUTH_SIGNATURE_CLEARED",
+    severity: "INFO",
+    targetType: "USER_ACCOUNT",
+    targetId: actor.id,
+    summary: `Cleared report card signature for @${actor.username}`,
+    ipAddress,
+  });
+
+  return { account: await hydrateAuthAccountDto(updated) };
+}
+
 export async function revokeSingleSession(sessionId: string): Promise<void> {
   const prisma = getPrismaClient();
   await prisma.authSession.updateMany({

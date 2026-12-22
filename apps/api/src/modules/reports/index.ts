@@ -27,6 +27,7 @@ import {
   getActiveBranchTemplate,
   getAdminReportCardDownloadUrl,
   listReportCards,
+  listReportComments,
   listReportTemplates,
   publishReportCard,
   revokeReportCard,
@@ -167,9 +168,44 @@ router.post(
   },
 );
 
+router.get(
+  "/comments",
+  requirePermission(
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.REPORTS_COMMENTS_MANAGE,
+    PERMISSIONS.RESULTS_ENTER,
+    PERMISSIONS.RESULTS_REVIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const comments = await listReportComments(authReq.auth!.account, {
+        branchId: typeof req.query.branchId === "string" ? req.query.branchId : undefined,
+        academicTermId:
+          typeof req.query.academicTermId === "string" ? req.query.academicTermId : undefined,
+        studentEnrollmentId:
+          typeof req.query.studentEnrollmentId === "string"
+            ? req.query.studentEnrollmentId
+            : undefined,
+      });
+      res.status(200).json({ comments });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.put(
   "/comments",
-  requirePermission(PERMISSIONS.REPORTS_COMMENTS_MANAGE),
+  requirePermission(
+    PERMISSIONS.REPORTS_COMMENTS_MANAGE,
+    PERMISSIONS.REPORTS_GENERATE,
+    PERMISSIONS.REPORTS_PUBLISH,
+    PERMISSIONS.RESULTS_ENTER,
+    PERMISSIONS.RESULTS_REVIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

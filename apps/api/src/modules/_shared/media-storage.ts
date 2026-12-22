@@ -5,7 +5,7 @@ import { ERROR_CODES, type UploadImageAssetDto } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 
 const MAX_IMAGE_BYTES = 1_500_000;
-const ALLOWED_CATEGORIES = new Set(["avatars", "logos"]);
+const ALLOWED_CATEGORIES = new Set(["avatars", "logos", "signatures"]);
 const SAFE_FILENAME_PATTERN = /^[a-zA-Z0-9._-]+\.(?:png|jpg|jpeg|webp)$/;
 
 function getMediaRoot(): string {
@@ -54,7 +54,7 @@ function verifyMagicBytes(mimeType: UploadImageAssetDto["mimeType"], buffer: Buf
 }
 
 export async function storeMediaImage(
-  category: "avatars" | "logos",
+  category: "avatars" | "logos" | "signatures",
   ownerId: string,
   input: UploadImageAssetDto,
 ): Promise<string> {
@@ -105,4 +105,34 @@ export async function readMediaImage(
   } catch {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Media file not found");
   }
+}
+
+/**
+ * Resolves either a stored `/api/v1/media/...` asset or a PNG/JPEG data URL to raw image bytes
+ * suitable for embedding inside PDFKit documents.
+ */
+export async function resolveLocalMediaBuffer(mediaUrl?: string | null): Promise<Buffer | null> {
+  if (!mediaUrl || typeof mediaUrl !== "string") return null;
+  const trimmed = mediaUrl.trim();
+  if (trimmed.startsWith("data:image/")) {
+    const match = trimmed.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
+    if (!match?.[2]) return null;
+    try {
+      return Buffer.from(match[2], "base64");
+    } catch {
+      return null;
+    }
+  }
+  const mediaMatch = trimmed.match(
+    /^\/api\/v1\/media\/(avatars|logos|signatures)\/([a-zA-Z0-9._-]+\.(?:png|jpg|jpeg))$/i,
+  );
+  if (mediaMatch?.[1] && mediaMatch?.[2]) {
+    try {
+      const file = await readMediaImage(mediaMatch[1], mediaMatch[2]);
+      return file.buffer;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }

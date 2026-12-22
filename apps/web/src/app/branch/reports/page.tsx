@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { Ban, CheckCircle2, Download, FileText, Globe, Search, XCircle } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  Download,
+  FileText,
+  Globe,
+  MessageSquare,
+  Search,
+  XCircle,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -24,6 +33,8 @@ import { BranchReportTemplateStudio } from "@/components/reports/branch-template
 
 interface ReportCardRow {
   id: string;
+  studentEnrollmentId: string;
+  academicTermId: string | null;
   reportScope: "TERM" | "ANNUAL";
   versionNumber: number;
   status: string;
@@ -69,10 +80,61 @@ export default function BranchReportsPage() {
 
   const [revokeTarget, setRevokeTarget] = useState<ReportCardRow | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
+  const [noteTarget, setNoteTarget] = useState<ReportCardRow | null>(null);
+  const [noteBody, setNoteBody] = useState("");
+  const [loadingNote, setLoadingNote] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const { setError, setNotice } = useFeedback();
+
+  const handleOpenBranchNote = async (card: ReportCardRow) => {
+    if (!card.academicTermId) {
+      setError("Notes can only be attached to a specific academic term report card.");
+      return;
+    }
+    setNoteTarget(card);
+    setNoteBody("");
+    setLoadingNote(true);
+    try {
+      const res = await apiFetch<{ comments: Array<{ commentType: string; body: string }> }>(
+        `/api/v1/reports/comments?academicTermId=${encodeURIComponent(card.academicTermId)}&studentEnrollmentId=${encodeURIComponent(card.studentEnrollmentId)}`,
+      );
+      const existing = res.comments.find((c) => c.commentType === "BRANCH_HEAD");
+      setNoteBody(existing?.body ?? "");
+    } catch {
+      // ignore initial error
+    } finally {
+      setLoadingNote(false);
+    }
+  };
+
+  const handleSaveBranchNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!noteTarget?.academicTermId || !noteBody.trim()) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/v1/reports/comments", {
+        method: "PUT",
+        body: JSON.stringify({
+          studentEnrollmentId: noteTarget.studentEnrollmentId,
+          academicTermId: noteTarget.academicTermId,
+          commentType: "BRANCH_HEAD",
+          body: noteBody.trim(),
+        }),
+      });
+      setNotice(
+        `Saved Branch Manager / Principal note for ${noteTarget.studentEnrollment.student.lastName} ${noteTarget.studentEnrollment.student.firstName}.`,
+      );
+      setNoteTarget(null);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to save branch note");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const refreshData = useCallback(async (acct?: AuthAccountDto | null) => {
     const canManagePortal = Boolean(acct?.permissions.includes("portal.manage"));
@@ -451,6 +513,16 @@ export default function BranchReportsPage() {
                           </td>
                           <td className="px-5 py-3.5 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
+                              {c.reportScope === "TERM" && c.academicTermId && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => void handleOpenBranchNote(c)}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>Note</span>
+                                </SecondaryButton>
+                              )}
                               <SecondaryButton
                                 type="button"
                                 onClick={() => void handleDownloadCard(c.id)}
@@ -537,6 +609,46 @@ export default function BranchReportsPage() {
             </SecondaryButton>
             <PrimaryButton type="submit" disabled={submitting || revokeReason.trim().length < 3}>
               {submitting ? "Revoking..." : "Confirm Revoke"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(noteTarget)}
+        onClose={() => setNoteTarget(null)}
+        title="Principal / Branch Manager Report Note"
+        subtitle={
+          noteTarget
+            ? `${noteTarget.studentEnrollment.student.lastName} ${noteTarget.studentEnrollment.student.firstName} · ${noteTarget.academicTerm?.name ?? ""}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleSaveBranchNote} className="space-y-4 text-xs">
+          {loadingNote ? (
+            <InlineLoadingState label="Loading existing note..." />
+          ) : (
+            <div className="space-y-1.5">
+              <label className="font-semibold block">
+                Principal / Head of School Remark (Appears on Official PDF)
+              </label>
+              <textarea
+                required
+                rows={4}
+                maxLength={1000}
+                value={noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
+                placeholder="e.g. Commendable academic effort and good conduct this term."
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setNoteTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submitting || loadingNote || !noteBody.trim()}>
+              {submitting ? "Saving..." : "Save Principal Note"}
             </PrimaryButton>
           </div>
         </form>

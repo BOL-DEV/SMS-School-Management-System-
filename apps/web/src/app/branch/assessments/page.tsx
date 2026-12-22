@@ -523,6 +523,13 @@ export default function BranchAssessmentsPage() {
                   </div>
 
                   <div className="space-y-2">
+                    <div className="grid grid-cols-12 gap-2 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <span className="col-span-3">Grade</span>
+                      <span className="col-span-2">Min %</span>
+                      <span className="col-span-2">Max %</span>
+                      <span className="col-span-4">Remark (Shown on Report Cards)</span>
+                      <span className="col-span-1" />
+                    </div>
                     {bands.map((band, idx) => (
                       <div
                         key={idx}

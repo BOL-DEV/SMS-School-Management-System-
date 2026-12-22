@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import { SignatureManagerCard } from "@/components/reports/signature-manager-card";
 
 interface BranchSettingsDto {
   resultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER";
@@ -38,6 +39,13 @@ interface BranchSettingsDto {
   resultUploadOpen: boolean;
   showSubjectPosition: boolean;
   showClassPosition: boolean;
+  principalSignatoryAccountId?: string | null;
+  eligibleSignatories?: Array<{
+    id: string;
+    username: string;
+    fullName: string;
+    signatureUrl: string | null;
+  }>;
 }
 
 interface BranchAdminAccountItem {
@@ -155,12 +163,28 @@ export default function BranchSettingsPage() {
         `/api/v1/branches/${account.branchId}/settings`,
         {
           method: "PUT",
-          body: JSON.stringify(settings),
+          body: JSON.stringify({
+            resultEntryMode: settings.resultEntryMode,
+            approvalMode: settings.approvalMode,
+            cumulativeVisibilityMode: settings.cumulativeVisibilityMode,
+            annualResultMode: settings.annualResultMode,
+            allowSingleTermCumulative: settings.allowSingleTermCumulative,
+            resultUploadOpen: settings.resultUploadOpen,
+            showSubjectPosition: settings.showSubjectPosition,
+            showClassPosition: settings.showClassPosition,
+            principalSignatoryAccountId: settings.principalSignatoryAccountId ?? null,
+          }),
         },
       );
-      setSettings(res.settings);
-      setInitialSettings(res.settings);
-      feedback.success("Branch result and cumulative policy saved.");
+      const merged: BranchSettingsDto = {
+        ...res.settings,
+        eligibleSignatories: settings.eligibleSignatories,
+      };
+      setSettings(merged);
+      setInitialSettings(merged);
+      const meRes = await apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me");
+      setAccount(meRes.account);
+      feedback.success("Branch result policy and signatory designation saved.");
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to save branch settings");
     } finally {
@@ -320,7 +344,9 @@ export default function BranchSettingsPage() {
         settings.approvalMode !== initialSettings.approvalMode ||
         settings.resultUploadOpen !== initialSettings.resultUploadOpen ||
         settings.showSubjectPosition !== initialSettings.showSubjectPosition ||
-        settings.showClassPosition !== initialSettings.showClassPosition),
+        settings.showClassPosition !== initialSettings.showClassPosition ||
+        (settings.principalSignatoryAccountId ?? null) !==
+          (initialSettings.principalSignatoryAccountId ?? null)),
   );
 
   const isEditAdminDirty = (() => {
@@ -471,6 +497,56 @@ export default function BranchSettingsPage() {
               </label>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold block">
+                  Designated Principal / Branch Manager Report Signatory
+                </label>
+                <select
+                  aria-label="Designated Principal / Branch Manager Report Signatory"
+                  disabled={!canEditPolicy}
+                  value={settings.principalSignatoryAccountId ?? ""}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      principalSignatoryAccountId: e.target.value || null,
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                >
+                  <option value="">None designated yet</option>
+                  {(settings.eligibleSignatories ?? []).map((adm) => (
+                    <option key={adm.id} value={adm.id}>
+                      {adm.fullName} (@{adm.username})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Strictly one branch manager can upload and sign branch report cards to prevent
+                  conflicts.
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col justify-between gap-2 text-xs">
+                <div>
+                  <strong className="block text-[var(--text-primary)]">
+                    Grading Scale &amp; Grade Remarks
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Configure A–F / A1–F9 percentage ranges and report card remarks (Excellent,
+                    Very Good, Credit, Pass, Fail).
+                  </span>
+                </div>
+                <div>
+                  <Link href="/branch/assessments">
+                    <SecondaryButton type="button" className="py-1 px-2.5 text-xs">
+                      Configure Grading &amp; Remarks
+                    </SecondaryButton>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
             {canEditPolicy && (
               <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
                 <PrimaryButton type="submit" disabled={!isPolicyDirty || savingPolicy}>
@@ -481,6 +557,23 @@ export default function BranchSettingsPage() {
             )}
           </form>
         </SectionCard>
+      )}
+
+      {settings && account && (account.canSignAsBranchHead || settings.principalSignatoryAccountId) && (
+        <SignatureManagerCard
+          account={account}
+          onAccountUpdated={(updated) => setAccount(updated)}
+          title="Principal / Branch Manager Report Signature"
+          lockMessage={
+            settings.principalSignatoryAccountId
+              ? `Designated signatory is ${
+                  settings.eligibleSignatories?.find(
+                    (s) => s.id === settings.principalSignatoryAccountId,
+                  )?.fullName ?? "another branch manager"
+                }. Only that single designated user can upload or change the official branch signature.`
+              : "Designate a single Branch Report Signatory above before uploading a branch signature."
+          }
+        />
       )}
 
       <SectionCard

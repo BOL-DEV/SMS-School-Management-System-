@@ -563,6 +563,7 @@ model UserAccount {
   emailVerifiedAt                    DateTime?                   @map("email_verified_at") @db.Timestamptz(6)
   phoneNumber                        String?                     @map("phone_number") @db.VarChar(40)
   avatarUrl                          String?                     @map("avatar_url") @db.Text
+  signatureUrl                       String?                     @map("signature_url") @db.Text
   scopeType                          AccountScope                @map("scope_type")
   organizationId                     String?                     @map("organization_id") @db.Uuid
   branchId                           String?                     @map("branch_id") @db.Uuid
@@ -618,6 +619,7 @@ model UserAccount {
   termPaymentsConfirmed              TermBillingPayment[]           @relation("TermBillingPayment_confirmedByAccountId_UserAccount")
   platformConfigsUpdated             PlatformConfig[]               @relation("PlatformConfig_updatedByAccountId_UserAccount")
   platformAuditLogsActed             PlatformAuditLog[]             @relation("PlatformAuditLog_actorAccountId_UserAccount")
+  branchSignatorySettings            BranchSettings[]               @relation("BranchSettings_principalSignatoryAccountId_UserAccount")
 
   @@unique([username])
   @@unique([branchId, id])
@@ -1089,9 +1091,11 @@ model BranchSettings {
   resultUploadOpen         Boolean                  @default(true) @map("result_upload_open")
   showSubjectPosition      Boolean                  @default(false) @map("show_subject_position")
   showClassPosition        Boolean                  @default(false) @map("show_class_position")
+  principalSignatoryAccountId String?               @map("principal_signatory_account_id") @db.Uuid
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
   branch             Branch          @relation("BranchSettings_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)
+  principalSignatory UserAccount?    @relation("BranchSettings_principalSignatoryAccountId_UserAccount", fields: [principalSignatoryAccountId], references: [id], onDelete: SetNull)
 
   @@unique([branchId])
   @@map("branch_settings")

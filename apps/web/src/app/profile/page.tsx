@@ -24,6 +24,7 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { readImageFileForUpload } from "@/lib/image-upload";
 import { useFeedback } from "@/components/ui/toast";
+import { SignatureManagerCard } from "@/components/reports/signature-manager-card";
 
 function getInitials(fullName?: string | null): string {
   if (!fullName) return "BX";
@@ -435,6 +436,18 @@ export default function ProfileWorkspacePage() {
               </form>
             </SectionCard>
           </div>
+
+          {(account.canSignAsClassTeacher || account.canSignAsBranchHead) && (
+            <SignatureManagerCard
+              account={account}
+              onAccountUpdated={(updated) => syncFormFromAccount(updated)}
+              title={
+                account.canSignAsBranchHead
+                  ? "Branch Manager / Principal Report Signature"
+                  : "Class Teacher Report Card Signature"
+              }
+            />
+          )}
         </div>
       ) : null}
     </AppShell>

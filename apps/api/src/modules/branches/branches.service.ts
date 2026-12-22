@@ -267,7 +267,27 @@ export async function getScopedBranchSettings(actor: AuthAccountDto, branchId: s
   if (!branch.branchSettings) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Branch settings not initialized");
   }
-  return branch.branchSettings;
+  const prisma = getPrismaClient();
+  const branchAdmins = await prisma.userAccount.findMany({
+    where: {
+      branchId: branch.id,
+      scopeType: "BRANCH",
+      status: "ACTIVE",
+      studentPortalAccount: null,
+      teacherProfile: null,
+    },
+    select: {
+      id: true,
+      username: true,
+      fullName: true,
+      signatureUrl: true,
+    },
+    orderBy: { fullName: "asc" },
+  });
+  return {
+    ...branch.branchSettings,
+    eligibleSignatories: branchAdmins,
+  };
 }
 
 export async function updateScopedBranchSettings(
@@ -277,6 +297,27 @@ export async function updateScopedBranchSettings(
 ) {
   const branch = await getScopedBranchById(actor, branchId);
   const prisma = getPrismaClient();
+
+  if (input.principalSignatoryAccountId) {
+    const candidate = await prisma.userAccount.findFirst({
+      where: {
+        id: input.principalSignatoryAccountId,
+        branchId: branch.id,
+        scopeType: "BRANCH",
+        status: "ACTIVE",
+        studentPortalAccount: null,
+        teacherProfile: null,
+      },
+      select: { id: true },
+    });
+    if (!candidate) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        "Selected branch signatory must be an active branch administrator in this branch",
+      );
+    }
+  }
 
   const updated = await prisma.branchSettings.update({
     where: { branchId: branch.id },
@@ -302,6 +343,9 @@ export async function updateScopedBranchSettings(
         : {}),
       ...(input.showClassPosition !== undefined
         ? { showClassPosition: input.showClassPosition }
+        : {}),
+      ...(input.principalSignatoryAccountId !== undefined
+        ? { principalSignatoryAccountId: input.principalSignatoryAccountId }
         : {}),
     },
   });

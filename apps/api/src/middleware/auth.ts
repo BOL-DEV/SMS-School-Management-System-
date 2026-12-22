@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { getPrismaClient } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AccountScopeDto,
   type AuthAccountDto,
   type PermissionKey,
@@ -34,6 +35,7 @@ export function toAuthAccountDto(
     email: string | null;
     phoneNumber: string | null;
     avatarUrl: string | null;
+    signatureUrl?: string | null;
     scopeType: AccountScopeDto;
     organizationId: string | null;
     branchId: string | null;
@@ -52,7 +54,11 @@ export function toAuthAccountDto(
       };
     }>;
   },
-  branchActiveTermIsPromotion: boolean | null = null,
+  branchFlags?: {
+    branchActiveTermIsPromotion?: boolean | null;
+    canSignAsClassTeacher?: boolean;
+    canSignAsBranchHead?: boolean;
+  } | boolean | null,
 ): AuthAccountDto {
   const roleNames = record.accountRoles.map((ar) => ar.role.name);
   const permissionSet = new Set<string>();
@@ -61,6 +67,10 @@ export function toAuthAccountDto(
       permissionSet.add(rp.permission.key);
     }
   }
+  const normalizedFlags =
+    typeof branchFlags === "boolean" || branchFlags === null || branchFlags === undefined
+      ? { branchActiveTermIsPromotion: branchFlags ?? null }
+      : branchFlags;
 
   return {
     id: record.id,
@@ -69,6 +79,9 @@ export function toAuthAccountDto(
     email: record.email,
     phoneNumber: record.phoneNumber,
     avatarUrl: record.avatarUrl,
+    signatureUrl: record.signatureUrl ?? null,
+    canSignAsClassTeacher: Boolean(normalizedFlags.canSignAsClassTeacher),
+    canSignAsBranchHead: Boolean(normalizedFlags.canSignAsBranchHead),
     scopeType: record.scopeType,
     organizationId: record.organizationId ?? record.branch?.organization.id ?? null,
     organizationSlug: record.organization?.slug ?? record.branch?.organization.slug ?? null,
@@ -77,7 +90,7 @@ export function toAuthAccountDto(
     branchId: record.branchId,
     branchSlug: record.branch?.slug ?? null,
     branchName: record.branch?.name ?? null,
-    branchActiveTermIsPromotion,
+    branchActiveTermIsPromotion: normalizedFlags.branchActiveTermIsPromotion ?? null,
     status: record.status,
     lastLoginAt: record.lastLoginAt ? record.lastLoginAt.toISOString() : null,
     roles: roleNames,
@@ -89,18 +102,50 @@ export async function hydrateAuthAccountDto(
   record: Parameters<typeof toAuthAccountDto>[0],
 ): Promise<AuthAccountDto> {
   let branchActiveTermIsPromotion: boolean | null = null;
+  let canSignAsClassTeacher = false;
+  let canSignAsBranchHead = false;
+
   if (record.scopeType === "BRANCH" && record.branchId) {
-    const activePromoTerm = await getPrismaClient().academicTerm.findFirst({
-      where: {
-        branchId: record.branchId,
-        status: "ACTIVE",
-        isPromotionTerm: true,
-      },
-      select: { id: true },
-    });
+    const prisma = getPrismaClient();
+    const permKeys = new Set(
+      record.accountRoles.flatMap((ar) => ar.role.rolePermissions.map((rp) => rp.permission.key)),
+    );
+    const [activePromoTerm, activeClassTeacherAssignment, branchSettings] = await Promise.all([
+      prisma.academicTerm.findFirst({
+        where: {
+          branchId: record.branchId,
+          status: "ACTIVE",
+          isPromotionTerm: true,
+        },
+        select: { id: true },
+      }),
+      prisma.classTeacherAssignment.findFirst({
+        where: {
+          branchId: record.branchId,
+          status: "ACTIVE",
+          teacherProfile: { accountId: record.id },
+        },
+        select: { id: true },
+      }),
+      prisma.branchSettings.findUnique({
+        where: { branchId: record.branchId },
+        select: { principalSignatoryAccountId: true },
+      }),
+    ]);
     branchActiveTermIsPromotion = Boolean(activePromoTerm);
+    canSignAsClassTeacher = Boolean(activeClassTeacherAssignment);
+    canSignAsBranchHead = Boolean(
+      branchSettings?.principalSignatoryAccountId === record.id &&
+        (permKeys.has(PERMISSIONS.REPORTS_SIGNATURE_MANAGE) ||
+          permKeys.has(PERMISSIONS.REPORTS_PUBLISH)),
+    );
   }
-  return toAuthAccountDto(record, branchActiveTermIsPromotion);
+
+  return toAuthAccountDto(record, {
+    branchActiveTermIsPromotion,
+    canSignAsClassTeacher,
+    canSignAsBranchHead,
+  });
 }
 
 export async function authenticateSession(

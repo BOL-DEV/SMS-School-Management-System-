@@ -4,12 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { computeCompetitionPositions } from "@bolxolve/utils";
-import { CheckCircle2, Download, FileText, Layers, Search, Send } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  Layers,
+  MessageSquare,
+  Search,
+  Send,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
   InlineLoadingState,
   KpiCard,
+  ModalDialog,
   PageHeader,
   PrimaryButton,
   SectionCard,
@@ -21,6 +30,7 @@ import {
 import { ApiClientError, apiFetch, getCsrfTokenFromDocument } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
+import { SignatureManagerCard } from "@/components/reports/signature-manager-card";
 
 export default function TeacherReportsPage() {
   const router = useRouter();
@@ -32,8 +42,65 @@ export default function TeacherReportsPage() {
   const [search, setSearch] = useState("");
   const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
+  const [noteTarget, setNoteTarget] = useState<{
+    enrollmentId: string;
+    studentName: string;
+    termId: string;
+  } | null>(null);
+  const [noteBody, setNoteBody] = useState("");
+  const [loadingNote, setLoadingNote] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
+
+  const handleOpenNote = async (enrollmentId: string, studentName: string) => {
+    const termId = selectedTermIds[0] ?? workspace?.activeTerm?.id ?? "";
+    if (!termId) {
+      setError("Select an academic term first before writing a student note.");
+      return;
+    }
+    setNoteTarget({ enrollmentId, studentName, termId });
+    setNoteBody("");
+    setLoadingNote(true);
+    try {
+      const res = await apiFetch<{
+        comments: Array<{ commentType: string; body: string }>;
+      }>(
+        `/api/v1/reports/comments?academicTermId=${encodeURIComponent(termId)}&studentEnrollmentId=${encodeURIComponent(enrollmentId)}`,
+      );
+      const existing = res.comments.find((c) => c.commentType === "CLASS_TEACHER");
+      setNoteBody(existing?.body ?? "");
+    } catch {
+      // ignore initial load error, allow entering fresh note
+    } finally {
+      setLoadingNote(false);
+    }
+  };
+
+  const handleSaveNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteTarget || !noteBody.trim()) return;
+    setSavingNote(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/v1/reports/comments", {
+        method: "PUT",
+        body: JSON.stringify({
+          studentEnrollmentId: noteTarget.enrollmentId,
+          academicTermId: noteTarget.termId,
+          commentType: "CLASS_TEACHER",
+          body: noteBody.trim(),
+        }),
+      });
+      setNotice(`Saved Class Teacher note for ${noteTarget.studentName}.`);
+      setNoteTarget(null);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to save teacher note");
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   const loadData = useCallback(async () => {
     const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
@@ -405,28 +472,39 @@ export default function TeacherReportsPage() {
                             {positionLabel}
                           </td>
                           <td className="px-5 py-3.5 text-right">
-                            <SecondaryButton
-                              type="button"
-                              disabled={
-                                selectedTermIds.length === 0 ||
-                                downloadingStudentId === st.studentId
-                              }
-                              onClick={() =>
-                                void handleDownloadCustomPdf(
-                                  st.enrollmentId,
-                                  st.studentId,
-                                  st.admissionNumber,
-                                )
-                              }
-                              className="py-1 px-2.5 text-xs"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>
-                                {downloadingStudentId === st.studentId
-                                  ? "Generating..."
-                                  : "Download PDF"}
-                              </span>
-                            </SecondaryButton>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <SecondaryButton
+                                type="button"
+                                disabled={selectedTermIds.length === 0 && !workspace?.activeTerm?.id}
+                                onClick={() => void handleOpenNote(st.enrollmentId, st.fullName)}
+                                className="py-1 px-2.5 text-xs"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                <span>Note</span>
+                              </SecondaryButton>
+                              <SecondaryButton
+                                type="button"
+                                disabled={
+                                  selectedTermIds.length === 0 ||
+                                  downloadingStudentId === st.studentId
+                                }
+                                onClick={() =>
+                                  void handleDownloadCustomPdf(
+                                    st.enrollmentId,
+                                    st.studentId,
+                                    st.admissionNumber,
+                                  )
+                                }
+                                className="py-1 px-2.5 text-xs"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>
+                                  {downloadingStudentId === st.studentId
+                                    ? "Generating..."
+                                    : "Download PDF"}
+                                </span>
+                              </SecondaryButton>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -446,8 +524,52 @@ export default function TeacherReportsPage() {
               </>
             )}
           </SectionCard>
+
+          {account?.canSignAsClassTeacher && (
+            <SignatureManagerCard
+              account={account}
+              onAccountUpdated={(updated) => setAccount(updated)}
+              title="Class Teacher Report Card Signature"
+            />
+          )}
         </div>
       )}
+
+      <ModalDialog
+        open={Boolean(noteTarget)}
+        onClose={() => setNoteTarget(null)}
+        title="Class Teacher Report Note"
+        subtitle={noteTarget?.studentName}
+      >
+        <form onSubmit={handleSaveNote} className="space-y-4 text-xs">
+          {loadingNote ? (
+            <InlineLoadingState label="Loading existing note..." />
+          ) : (
+            <div className="space-y-1.5">
+              <label className="font-semibold block">
+                Observation / Comment (Shown on Official PDF Report Card)
+              </label>
+              <textarea
+                required
+                rows={4}
+                maxLength={1000}
+                value={noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
+                placeholder="e.g. Shows strong analytical curiosity in mathematics and works well with peers."
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setNoteTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={savingNote || loadingNote || !noteBody.trim()}>
+              {savingNote ? "Saving..." : "Save Teacher Note"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
     </AppShell>
   );
 }
