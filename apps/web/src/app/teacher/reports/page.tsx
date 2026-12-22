@@ -42,8 +42,6 @@ export default function TeacherReportsPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
-  const [includeSubjectPosition, setIncludeSubjectPosition] = useState(false);
-  const [includeClassPosition, setIncludeClassPosition] = useState(false);
   const [search, setSearch] = useState("");
   const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
@@ -110,8 +108,6 @@ export default function TeacherReportsPage() {
   const loadData = useCallback(async () => {
     const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
     setWorkspace(ws);
-    setIncludeSubjectPosition(Boolean(ws.branchSettings?.showSubjectPosition));
-    setIncludeClassPosition(Boolean(ws.branchSettings?.showClassPosition));
     const terms = ws.activeSession?.terms ?? [];
     setSelectedTermIds((prev) => {
       if (prev.length > 0) return prev;
@@ -251,8 +247,6 @@ export default function TeacherReportsPage() {
         body: JSON.stringify({
           studentEnrollmentId,
           academicTermIds: selectedTermIds,
-          includeSubjectPosition,
-          includeClassPosition,
         }),
       });
       if (!response.ok) {
@@ -395,25 +389,6 @@ export default function TeacherReportsPage() {
                       Select All ({sessionTerms.length})
                     </SecondaryButton>
                   )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-[var(--border-subtle)] text-xs">
-                  <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeSubjectPosition}
-                      onChange={(e) => setIncludeSubjectPosition(e.target.checked)}
-                    />
-                    <span>Include Per-Subject Position in PDF</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeClassPosition}
-                      onChange={(e) => setIncludeClassPosition(e.target.checked)}
-                    />
-                    <span>Include General Class Position in PDF</span>
-                  </label>
                 </div>
               </div>
             )}
