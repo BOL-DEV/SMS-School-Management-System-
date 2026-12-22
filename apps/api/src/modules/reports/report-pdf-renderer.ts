@@ -651,7 +651,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     let dynamicColsWidth = 0;
     if (showComponents) {
-      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 54; // comps + Total + Avg%
+      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 72; // comps + Total + Term %
     } else if (isMultiTerm) {
       dynamicColsWidth = termCols.length * termColWidth + 58; // N terms + Avg%
     } else {
@@ -676,7 +676,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       columns.push({
         key: "pct",
         label: termCols[0]?.name ? `${termCols[0].name.toUpperCase()}\n(%)` : "SCORE\n(%)",
-        width: 54,
+        width: 72,
         align: "right",
       });
     } else if (isMultiTerm) {
@@ -751,7 +751,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         y += bannerH;
       }
 
-      const headerHeight = 28;
+      const headerHeight = 30;
       doc
         .save()
         .fillColor(preset === "minimal" ? "#f1f5f9" : accent)
@@ -776,7 +776,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .fillColor(preset === "minimal" ? "#111827" : "#ffffff");
       for (const col of columns) {
         const hasNewline = col.label.includes("\n");
-        doc.text(sanitizePdfText(col.label), x + 5, y + (hasNewline ? 5 : 10), {
+        doc.text(sanitizePdfText(col.label), x + 5, y + (hasNewline ? 6 : 11), {
           width: col.width - 10,
           align: col.align,
         });

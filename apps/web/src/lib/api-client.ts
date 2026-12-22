@@ -108,6 +108,26 @@ export function routePathForAccount(account: AuthAccountDto): string {
   return "/branch";
 }
 
+export function resolveFilenameFromContentDisposition(
+  contentDisposition: string | null,
+  fallbackFileName: string,
+): string {
+  const cd = contentDisposition ?? "";
+  const match = cd.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
+  return match?.[1] ? decodeURIComponent(match[1]) : fallbackFileName;
+}
+
+export function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const blobUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(blobUrl);
+}
+
 export async function downloadFileFromUrl(
   url: string,
   fallbackFileName: string,
@@ -117,16 +137,10 @@ export async function downloadFileFromUrl(
     const errPayload = await response.json().catch(() => null);
     throw new Error(errPayload?.error?.message ?? "Failed to download file");
   }
-  const cd = response.headers.get("content-disposition") ?? "";
-  const match = cd.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
-  const resolvedName = match?.[1] ? decodeURIComponent(match[1]) : fallbackFileName;
+  const resolvedName = resolveFilenameFromContentDisposition(
+    response.headers.get("content-disposition"),
+    fallbackFileName,
+  );
   const blob = await response.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = blobUrl;
-  anchor.download = resolvedName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(blobUrl);
+  triggerBlobDownload(blob, resolvedName);
 }

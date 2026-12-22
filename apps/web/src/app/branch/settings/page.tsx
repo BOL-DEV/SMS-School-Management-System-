@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
-import { SignatureManagerCard } from "@/components/reports/signature-manager-card";
 
 interface BranchSettingsDto {
   resultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER";
@@ -523,7 +522,11 @@ export default function BranchSettingsPage() {
                 </select>
                 <p className="text-[11px] text-[var(--text-muted)]">
                   Strictly one branch manager can upload and sign branch report cards to prevent
-                  conflicts.
+                  conflicts. The designated signatory uploads or draws their signature in{" "}
+                  <Link href="/profile" className="underline text-[var(--text-primary)]">
+                    Profile &amp; Security
+                  </Link>
+                  .
                 </p>
               </div>
 
@@ -557,23 +560,6 @@ export default function BranchSettingsPage() {
             )}
           </form>
         </SectionCard>
-      )}
-
-      {settings && account && (account.canSignAsBranchHead || settings.principalSignatoryAccountId) && (
-        <SignatureManagerCard
-          account={account}
-          onAccountUpdated={(updated) => setAccount(updated)}
-          title="Principal / Branch Manager Report Signature"
-          lockMessage={
-            settings.principalSignatoryAccountId
-              ? `Designated signatory is ${
-                  settings.eligibleSignatories?.find(
-                    (s) => s.id === settings.principalSignatoryAccountId,
-                  )?.fullName ?? "another branch manager"
-                }. Only that single designated user can upload or change the official branch signature.`
-              : "Designate a single Branch Report Signatory above before uploading a branch signature."
-          }
-        />
       )}
 
       <SectionCard

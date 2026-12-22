@@ -11,7 +11,6 @@ import {
   FileText,
   GraduationCap,
   Layers,
-  Printer,
   User,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -24,7 +23,14 @@ import {
   SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
-import { ApiClientError, apiFetch, downloadFileFromUrl, getCsrfTokenFromDocument } from "@/lib/api-client";
+import {
+  ApiClientError,
+  apiFetch,
+  downloadFileFromUrl,
+  getCsrfTokenFromDocument,
+  resolveFilenameFromContentDisposition,
+  triggerBlobDownload,
+} from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
 interface PublishedTermResultRow {
@@ -288,15 +294,21 @@ function StudentPortalContent() {
         const errPayload = await response.json().catch(() => null);
         throw new Error(errPayload?.error?.message ?? "Failed to generate report card PDF");
       }
+      const selectedTermsList = availableTerms.filter((t) => selectedTermKeys.includes(t.key));
+      const fallbackParts = [
+        `${overview.student.lastName} ${overview.student.firstName}`,
+        activeEnrollment.currentClass ?? "",
+        selectedTermsList.map((t) => t.name).join(" "),
+      ]
+        .map((p) => p.trim().replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, ""))
+        .filter(Boolean);
+      const fallbackName = `${fallbackParts.join("-") || "Report_Card"}.pdf`;
+      const resolvedName = resolveFilenameFromContentDisposition(
+        response.headers.get("content-disposition"),
+        fallbackName,
+      );
       const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${overview.student.admissionNumber}-report-card.pdf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, resolvedName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to download report card PDF");
     } finally {
@@ -519,18 +531,6 @@ function StudentPortalContent() {
                   </p>
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {activeEnrollment && availableTerms.length > 0 && (
-                  <PrimaryButton
-                    type="button"
-                    onClick={() => navigateTab("results")}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>View Published Report Card</span>
-                  </PrimaryButton>
-                )}
-              </div>
             </section>
           )}
 
@@ -603,7 +603,7 @@ function StudentPortalContent() {
                               {sessionName} · {card.academicTerm?.name ?? card.reportScope}
                             </p>
                             <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                              {className ?? "Class Record"} · Version v{card.versionNumber}
+                              {className ?? "Class Record"}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -790,10 +790,6 @@ function StudentPortalContent() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <SecondaryButton type="button" onClick={() => window.print()}>
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Print Report</span>
-                  </SecondaryButton>
                   <PrimaryButton
                     type="button"
                     disabled={
@@ -1021,8 +1017,7 @@ function StudentPortalContent() {
                           >
                             <Download className="w-3 h-3" />
                             <span>
-                              {card.academicTerm?.name ?? card.reportScope} PDF (v
-                              {card.versionNumber})
+                              {card.academicTerm?.name ?? card.reportScope} PDF
                             </span>
                           </SecondaryButton>
                         ))}

@@ -27,10 +27,15 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
-import { ApiClientError, apiFetch, getCsrfTokenFromDocument } from "@/lib/api-client";
+import {
+  ApiClientError,
+  apiFetch,
+  getCsrfTokenFromDocument,
+  resolveFilenameFromContentDisposition,
+  triggerBlobDownload,
+} from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
-import { SignatureManagerCard } from "@/components/reports/signature-manager-card";
 
 export default function TeacherReportsPage() {
   const router = useRouter();
@@ -229,7 +234,7 @@ export default function TeacherReportsPage() {
   const handleDownloadCustomPdf = async (
     studentEnrollmentId: string,
     studentId: string,
-    admissionNumber: string,
+    studentName: string,
   ) => {
     if (selectedTermIds.length === 0) return;
     setDownloadingStudentId(studentId);
@@ -254,15 +259,16 @@ export default function TeacherReportsPage() {
         const errPayload = await response.json().catch(() => null);
         throw new Error(errPayload?.error?.message ?? "Failed to generate report card PDF");
       }
+      const termPart = selectedTermNames.join("_").replace(/[^a-zA-Z0-9]+/g, "_");
+      const classPart = (activeAssignment?.schoolClass.name ?? "").replace(/[^a-zA-Z0-9]+/g, "_");
+      const studentPart = studentName.replace(/[^a-zA-Z0-9]+/g, "_");
+      const fallbackName = [studentPart, classPart, termPart].filter(Boolean).join("-") + ".pdf";
+      const fileName = resolveFilenameFromContentDisposition(
+        response.headers.get("content-disposition"),
+        fallbackName,
+      );
       const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${admissionNumber}-report-card.pdf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, fileName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to download report card PDF");
     } finally {
@@ -492,7 +498,7 @@ export default function TeacherReportsPage() {
                                   void handleDownloadCustomPdf(
                                     st.enrollmentId,
                                     st.studentId,
-                                    st.admissionNumber,
+                                    st.fullName,
                                   )
                                 }
                                 className="py-1 px-2.5 text-xs"
@@ -524,14 +530,6 @@ export default function TeacherReportsPage() {
               </>
             )}
           </SectionCard>
-
-          {account?.canSignAsClassTeacher && (
-            <SignatureManagerCard
-              account={account}
-              onAccountUpdated={(updated) => setAccount(updated)}
-              title="Class Teacher Report Card Signature"
-            />
-          )}
         </div>
       )}
 

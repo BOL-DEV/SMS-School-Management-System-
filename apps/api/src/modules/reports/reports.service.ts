@@ -34,6 +34,93 @@ import {
   storeReportPdfArtifact,
   verifySignedReportDownload,
 } from "./pdf-storage.js";
+
+function sanitizeFilenamePart(value: string): string {
+  return value
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+export function formatReportCardFileName(params: {
+  studentName?: string | null;
+  className?: string | null;
+  periodLabel?: string | null;
+  fallback?: string;
+}): string {
+  const parts = [
+    params.studentName ? sanitizeFilenamePart(params.studentName) : "",
+    params.className ? sanitizeFilenamePart(params.className) : "",
+    params.periodLabel ? sanitizeFilenamePart(params.periodLabel) : "",
+  ].filter(Boolean);
+
+  if (parts.length === 0) {
+    const safeFallback = params.fallback ? sanitizeFilenamePart(params.fallback) : "Report_Card";
+    return `${safeFallback || "Report_Card"}.pdf`;
+  }
+  return `${parts.join("-")}.pdf`;
+}
+
+export function resolveCardDownloadFileName(card: {
+  id: string;
+  fileName: string | null;
+  reportScope?: string | null;
+  academicTerm?: { name: string } | null;
+  academicSession?: { name: string } | null;
+  studentEnrollment?: {
+    student?: { firstName: string; lastName: string } | null;
+    classPlacements?: Array<{
+      schoolClass?: { name: string } | null;
+      classArm?: { name: string } | null;
+    }>;
+  } | null;
+  contentSnapshot?: unknown;
+}): string {
+  const student = card.studentEnrollment?.student;
+  const placement = card.studentEnrollment?.classPlacements?.[0];
+  const snap =
+    card.contentSnapshot && typeof card.contentSnapshot === "object"
+      ? (card.contentSnapshot as Record<string, unknown>)
+      : null;
+  const snapStudent =
+    snap?.student && typeof snap.student === "object"
+      ? (snap.student as Record<string, unknown>)
+      : null;
+
+  const studentName = student
+    ? `${student.lastName} ${student.firstName}`
+    : typeof snapStudent?.fullName === "string"
+      ? snapStudent.fullName
+      : null;
+
+  const className = placement?.schoolClass
+    ? `${placement.schoolClass.name}${placement.classArm ? ` ${placement.classArm.name}` : ""}`
+    : typeof snap?.className === "string"
+      ? snap.className
+      : null;
+
+  const periodLabel = card.academicTerm?.name
+    ? card.academicTerm.name
+    : card.reportScope === "ANNUAL"
+      ? card.academicSession?.name
+        ? `Annual ${card.academicSession.name}`
+        : "Annual"
+      : typeof snap?.termName === "string"
+        ? snap.termName
+        : typeof snap?.sessionName === "string"
+          ? `Annual ${snap.sessionName}`
+          : null;
+
+  if (studentName || className || periodLabel) {
+    return formatReportCardFileName({
+      studentName,
+      className,
+      periodLabel,
+      fallback: card.id,
+    });
+  }
+  return card.fileName ?? `${card.id}.pdf`;
+}
 import {
   renderReportCardPdf,
   sanitizeAndValidateCustomPdfScript,
@@ -954,7 +1041,11 @@ export async function generateReportBatch(
             status: "GENERATED",
             contentSnapshot: snapshot as Prisma.InputJsonValue,
             fileStorageKey: storageKey,
-            fileName: `${student.admissionNumber}-${termRecord.name.replace(/\s+/g, "_")}-v${nextVer}.pdf`,
+            fileName: formatReportCardFileName({
+              studentName: `${student.lastName} ${student.firstName}`,
+              className: `${placement.schoolClass.name}${placement.classArm ? ` ${placement.classArm.name}` : ""}`,
+              periodLabel: termRecord.name,
+            }),
             mimeType: "application/pdf",
             generatedByAccountId: actor.id,
             supersedesId: latestCard?.id ?? null,
@@ -1112,7 +1203,11 @@ export async function generateReportBatch(
             status: "GENERATED",
             contentSnapshot: snapshot as Prisma.InputJsonValue,
             fileStorageKey: storageKey,
-            fileName: `${student.admissionNumber}-Annual-${sessionRecord.name.replace(/\W+/g, "_")}-v${nextVer}.pdf`,
+            fileName: formatReportCardFileName({
+              studentName: `${student.lastName} ${student.firstName}`,
+              className: `${placement.schoolClass.name}${placement.classArm ? ` ${placement.classArm.name}` : ""}`,
+              periodLabel: `Annual ${sessionRecord.name}`,
+            }),
             mimeType: "application/pdf",
             generatedByAccountId: actor.id,
             supersedesId: latestCard?.id ?? null,
@@ -1853,12 +1948,14 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       | undefined,
   };
 
-  const safeSlug = selectedTerms
-    .map((t) => t.name.replace(/[^a-zA-Z0-9]+/g, "_"))
-    .join("-");
   return {
     buffer: await renderReportCardPdf(payload),
-    fileName: `${enrollment.student.admissionNumber}-${safeSlug}.pdf`,
+    fileName: formatReportCardFileName({
+      studentName: fullName,
+      className: classLabel,
+      periodLabel: selectedTerms.map((t) => t.name).join(" "),
+      fallback: enrollment.student.admissionNumber,
+    }),
   };
 }
 
@@ -1887,7 +1984,28 @@ export async function getAdminReportCardDownloadUrl(
 
   const card = await prisma.generatedReportCard.findFirst({
     where: { id: cardId, branchId },
-    select: { id: true, fileStorageKey: true, fileName: true },
+    select: {
+      id: true,
+      fileStorageKey: true,
+      fileName: true,
+      reportScope: true,
+      contentSnapshot: true,
+      academicTerm: { select: { name: true } },
+      academicSession: { select: { name: true } },
+      studentEnrollment: {
+        select: {
+          student: { select: { firstName: true, lastName: true } },
+          classPlacements: {
+            orderBy: { effectiveFrom: "desc" },
+            take: 1,
+            include: {
+              schoolClass: { select: { name: true } },
+              classArm: { select: { name: true } },
+            },
+          },
+        },
+      },
+    },
   });
   if (!card || !card.fileStorageKey) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF not available");
@@ -1895,7 +2013,7 @@ export async function getAdminReportCardDownloadUrl(
 
   return {
     ...createSignedReportDownloadPath(card.id),
-    fileName: card.fileName ?? `${card.id}.pdf`,
+    fileName: resolveCardDownloadFileName(card),
   };
 }
 
@@ -1912,6 +2030,7 @@ export async function streamSignedReportPdf(
   const card = await prisma.generatedReportCard.findUnique({
     where: { id: cardId },
     select: {
+      id: true,
       branchId: true,
       reportScope: true,
       academicTermId: true,
@@ -1922,6 +2041,21 @@ export async function streamSignedReportPdf(
       fileName: true,
       mimeType: true,
       status: true,
+      academicTerm: { select: { name: true } },
+      academicSession: { select: { name: true } },
+      studentEnrollment: {
+        select: {
+          student: { select: { firstName: true, lastName: true } },
+          classPlacements: {
+            orderBy: { effectiveFrom: "desc" },
+            take: 1,
+            include: {
+              schoolClass: { select: { name: true } },
+              classArm: { select: { name: true } },
+            },
+          },
+        },
+      },
       branch: {
         select: {
           name: true,
@@ -1935,6 +2069,24 @@ export async function streamSignedReportPdf(
 
   if (!card || !card.fileStorageKey || card.status === "REVOKED") {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF unavailable");
+  }
+
+  // Always render live published subject/assessment breakdown for TERM cards so downloaded cards match portal & custom PDFs
+  if (card.reportScope === "TERM" && card.academicTermId) {
+    try {
+      const livePdf = await buildCustomStudentReportPdfForEnrollment({
+        branchId: card.branchId,
+        studentEnrollmentId: card.studentEnrollmentId,
+        academicTermIds: [card.academicTermId],
+      });
+      return {
+        buffer: livePdf.buffer,
+        fileName: resolveCardDownloadFileName(card),
+        mimeType: card.mimeType ?? "application/pdf",
+      };
+    } catch {
+      // Fall back to stored contentSnapshot below if live enrollment/term data is incomplete
+    }
   }
 
   const snap = card.contentSnapshot as Record<string, unknown> | null;
@@ -2106,7 +2258,7 @@ export async function streamSignedReportPdf(
     const buffer = await renderReportCardPdf(payload);
     return {
       buffer,
-      fileName: card.fileName ?? `${cardId}.pdf`,
+      fileName: resolveCardDownloadFileName(card),
       mimeType: card.mimeType ?? "application/pdf",
     };
   }
@@ -2114,7 +2266,7 @@ export async function streamSignedReportPdf(
   const buffer = await readReportPdfArtifact(card.fileStorageKey);
   return {
     buffer,
-    fileName: card.fileName ?? `${cardId}.pdf`,
+    fileName: resolveCardDownloadFileName(card),
     mimeType: card.mimeType ?? "application/pdf",
   };
 }

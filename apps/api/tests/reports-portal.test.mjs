@@ -567,6 +567,9 @@ test(
         }),
       });
       assert.equal(signedStudentPdf.status, 200);
+      const disp = signedStudentPdf.headers.get("content-disposition") ?? "";
+      assert.match(disp, /^attachment;\s*filename="[^"]+-JSS_1-First_Term\.pdf"$/);
+      assert.doesNotMatch(disp, /-v\d+\.pdf/);
       assert.ok((await signedStudentPdf.text()).startsWith("%PDF-1.4"));
     } finally {
       await new Promise((resolve) => server.close(resolve));

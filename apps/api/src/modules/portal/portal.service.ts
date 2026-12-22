@@ -15,6 +15,7 @@ import { createSignedReportDownloadPath } from "../reports/pdf-storage.js";
 import {
   buildCustomStudentReportPdfForEnrollment,
   computeClassPositionsForTerms,
+  resolveCardDownloadFileName,
 } from "../reports/reports.service.js";
 import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
 
@@ -462,7 +463,28 @@ export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId:
       status: "PUBLISHED",
       studentEnrollment: { studentId: portalAccount.studentId },
     },
-    select: { id: true, fileName: true, fileStorageKey: true },
+    select: {
+      id: true,
+      fileName: true,
+      fileStorageKey: true,
+      reportScope: true,
+      contentSnapshot: true,
+      academicTerm: { select: { name: true } },
+      academicSession: { select: { name: true } },
+      studentEnrollment: {
+        select: {
+          student: { select: { firstName: true, lastName: true } },
+          classPlacements: {
+            orderBy: { effectiveFrom: "desc" },
+            take: 1,
+            include: {
+              schoolClass: { select: { name: true } },
+              classArm: { select: { name: true } },
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!card || !card.fileStorageKey) {
@@ -475,6 +497,6 @@ export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId:
 
   return {
     ...createSignedReportDownloadPath(card.id),
-    fileName: card.fileName ?? `${card.id}.pdf`,
+    fileName: resolveCardDownloadFileName(card),
   };
 }
