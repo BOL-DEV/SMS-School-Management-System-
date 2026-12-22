@@ -7,8 +7,6 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
   Award,
   BookOpen,
-  ChevronDown,
-  ChevronRight,
   Download,
   FileText,
   GraduationCap,
@@ -841,188 +839,148 @@ function StudentPortalContent() {
                     No subjects configured for this class session yet.
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
-                    {combinedBreakdown.subjects.length > 0 && (
-                      <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                        <span>Tap any published subject to expand CA / Exam breakdown.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const anyClosed = combinedBreakdown.subjects.some(
-                              (s) => !expandedSubjects[s.subjectCode],
-                            );
-                            const next: Record<string, boolean> = {};
-                            for (const s of combinedBreakdown.subjects) {
-                              next[s.subjectCode] = anyClosed;
-                            }
-                            setExpandedSubjects(next);
-                          }}
-                          className="font-semibold underline hover:text-[var(--text-primary)]"
-                        >
-                          {combinedBreakdown.subjects.some((s) => !expandedSubjects[s.subjectCode])
-                            ? "Expand All"
-                            : "Collapse All"}
-                        </button>
-                      </div>
-                    )}
-                    <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <tr>
-                            <th className="px-3 sm:px-4 py-2.5 sm:py-3">Subject</th>
-                            <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Avg %</th>
-                            {showSubjectPosition && (
-                              <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Pos</th>
-                            )}
-                            <th className="px-3 sm:px-4 py-2.5 sm:py-3">Grade</th>
-                            <th className="w-9 px-2 py-2.5 sm:py-3 text-right" aria-label="Expand" />
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {combinedBreakdown.offeredRows.map((sub) => {
-                            const isExpanded = Boolean(expandedSubjects[sub.subjectCode]);
-                            const colSpan = 4 + (showSubjectPosition ? 1 : 0);
-                            return (
-                              <Fragment key={sub.subjectCode}>
-                                <tr
-                                  onClick={() => {
-                                    if (!sub.hasScore) return;
-                                    setExpandedSubjects((prev) => ({
-                                      ...prev,
-                                      [sub.subjectCode]: !prev[sub.subjectCode],
-                                    }));
-                                  }}
-                                  className={`${
-                                    sub.hasScore
-                                      ? "cursor-pointer hover:bg-[var(--bg-surface-container)]/40"
-                                      : ""
-                                  }`}
-                                >
-                                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold">
-                                    <div>{sub.subjectName}</div>
-                                    {!sub.hasScore && (
-                                      <div className="text-[11px] font-normal text-[var(--text-muted)]">
-                                        Awaiting publication
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular font-semibold">
-                                    {sub.averageDisplay !== null
-                                      ? `${sub.averageDisplay.toFixed(2)}%`
-                                      : "—"}
-                                  </td>
-                                  {showSubjectPosition && (
-                                    <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular text-xs font-semibold">
-                                      {positions.subjectPositions[sub.subjectCode]?.split(" ")[0] ??
-                                        "—"}
-                                    </td>
+                  <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3">Subject</th>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Avg %</th>
+                          {showSubjectPosition && (
+                            <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Pos</th>
+                          )}
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3">Grade</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {combinedBreakdown.offeredRows.map((sub) => {
+                          const isExpanded = Boolean(expandedSubjects[sub.subjectCode]);
+                          const colSpan = 3 + (showSubjectPosition ? 1 : 0);
+                          const toggleRow = () => {
+                            if (!sub.hasScore) return;
+                            setExpandedSubjects((prev) => ({
+                              ...prev,
+                              [sub.subjectCode]: !prev[sub.subjectCode],
+                            }));
+                          };
+                          return (
+                            <Fragment key={sub.subjectCode}>
+                              <tr
+                                onClick={toggleRow}
+                                onKeyDown={(e) => {
+                                  if (sub.hasScore && (e.key === "Enter" || e.key === " ")) {
+                                    e.preventDefault();
+                                    toggleRow();
+                                  }
+                                }}
+                                tabIndex={sub.hasScore ? 0 : undefined}
+                                aria-expanded={sub.hasScore ? isExpanded : undefined}
+                                className={
+                                  sub.hasScore
+                                    ? "cursor-pointer hover:bg-[var(--bg-surface-container)]/40 focus:outline-none focus:bg-[var(--bg-surface-container)]/50"
+                                    : undefined
+                                }
+                              >
+                                <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold">
+                                  <div>{sub.subjectName}</div>
+                                  {!sub.hasScore && (
+                                    <div className="text-[11px] font-normal text-[var(--text-muted)]">
+                                      Awaiting publication
+                                    </div>
                                   )}
-                                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-xs">
-                                    {sub.hasScore ? (
-                                      <>
-                                        <span className="font-mono-tabular font-bold mr-1.5">
-                                          {sub.gradeLabel ?? "—"}
-                                        </span>
-                                        <span className="hidden sm:inline text-[var(--text-muted)]">
-                                          {sub.gradeRemark ?? ""}
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <StatusBadge tone="neutral" dot>
-                                        Pending
-                                      </StatusBadge>
-                                    )}
+                                </td>
+                                <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular font-semibold">
+                                  {sub.averageDisplay !== null
+                                    ? `${sub.averageDisplay.toFixed(2)}%`
+                                    : "—"}
+                                </td>
+                                {showSubjectPosition && (
+                                  <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular text-xs font-semibold">
+                                    {positions.subjectPositions[sub.subjectCode]?.split(" ")[0] ??
+                                      "—"}
                                   </td>
-                                  <td className="w-9 px-2 py-2.5 sm:py-3 text-right text-[var(--text-muted)]">
-                                    {sub.hasScore ? (
-                                      <button
-                                        type="button"
-                                        aria-expanded={isExpanded}
-                                        aria-label={`Toggle ${sub.subjectName} score breakdown`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setExpandedSubjects((prev) => ({
-                                            ...prev,
-                                            [sub.subjectCode]: !prev[sub.subjectCode],
-                                          }));
-                                        }}
-                                        className="inline-flex p-1 rounded hover:bg-[var(--bg-surface-container)]"
-                                      >
-                                        {isExpanded ? (
-                                          <ChevronDown className="w-4 h-4" />
-                                        ) : (
-                                          <ChevronRight className="w-4 h-4" />
-                                        )}
-                                      </button>
-                                    ) : null}
-                                  </td>
-                                </tr>
-                                {sub.hasScore && isExpanded && (
-                                  <tr className="bg-[var(--bg-canvas)]/70">
-                                    <td colSpan={colSpan} className="px-3 sm:px-4 py-3">
-                                      <div className="space-y-2.5">
-                                        {sub.termDetails.map((td) => (
-                                          <div
-                                            key={`${sub.subjectCode}-${td.academicTermId ?? td.termName}`}
-                                            className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2 text-xs"
-                                          >
-                                            {sub.termDetails.length > 1 && (
-                                              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border-subtle)]">
-                                                <span className="font-semibold text-[var(--text-primary)]">
-                                                  {td.termName}
-                                                </span>
-                                                <span className="font-mono-tabular font-semibold">
-                                                  {td.percentageDisplay !== null
-                                                    ? `${td.percentageDisplay.toFixed(2)}%`
-                                                    : "—"}{" "}
-                                                  {td.gradeLabel ? `(${td.gradeLabel})` : ""}
-                                                </span>
-                                              </div>
-                                            )}
-                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                              {(td.components ?? []).map((comp) => (
-                                                <div
-                                                  key={comp.code}
-                                                  className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5"
-                                                >
-                                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                                                    {comp.code} ({comp.maxScore})
-                                                  </span>
-                                                  <span className="font-mono-tabular font-bold text-[var(--text-primary)]">
-                                                    {comp.score !== null ? comp.score : "—"}
-                                                  </span>
-                                                </div>
-                                              ))}
-                                              <div className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5">
+                                )}
+                                <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-xs">
+                                  {sub.hasScore ? (
+                                    <>
+                                      <span className="font-mono-tabular font-bold mr-1.5">
+                                        {sub.gradeLabel ?? "—"}
+                                      </span>
+                                      <span className="hidden sm:inline text-[var(--text-muted)]">
+                                        {sub.gradeRemark ?? ""}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <StatusBadge tone="neutral" dot>
+                                      Pending
+                                    </StatusBadge>
+                                  )}
+                                </td>
+                              </tr>
+                              {sub.hasScore && isExpanded && (
+                                <tr className="bg-[var(--bg-canvas)]/70">
+                                  <td colSpan={colSpan} className="px-3 sm:px-4 py-3">
+                                    <div className="space-y-2.5">
+                                      {sub.termDetails.map((td) => (
+                                        <div
+                                          key={`${sub.subjectCode}-${td.academicTermId ?? td.termName}`}
+                                          className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2 text-xs"
+                                        >
+                                          {sub.termDetails.length > 1 && (
+                                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border-subtle)]">
+                                              <span className="font-semibold text-[var(--text-primary)]">
+                                                {td.termName}
+                                              </span>
+                                              <span className="font-mono-tabular font-semibold">
+                                                {td.percentageDisplay !== null
+                                                  ? `${td.percentageDisplay.toFixed(2)}%`
+                                                  : "—"}{" "}
+                                                {td.gradeLabel ? `(${td.gradeLabel})` : ""}
+                                              </span>
+                                            </div>
+                                          )}
+                                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                            {(td.components ?? []).map((comp) => (
+                                              <div
+                                                key={comp.code}
+                                                className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5"
+                                              >
                                                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                                                  Total
+                                                  {comp.code} ({comp.maxScore})
                                                 </span>
                                                 <span className="font-mono-tabular font-bold text-[var(--text-primary)]">
-                                                  {td.totalScore !== null ? td.totalScore : "—"}
+                                                  {comp.score !== null ? comp.score : "—"}
                                                 </span>
                                               </div>
-                                              <div className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5">
-                                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                                                  Grade &amp; Remark
-                                                </span>
-                                                <span className="font-semibold text-[var(--text-primary)]">
-                                                  {td.gradeLabel ?? "—"}
-                                                  {td.gradeRemark ? ` · ${td.gradeRemark}` : ""}
-                                                </span>
-                                              </div>
+                                            ))}
+                                            <div className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5">
+                                              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                                                Total
+                                              </span>
+                                              <span className="font-mono-tabular font-bold text-[var(--text-primary)]">
+                                                {td.totalScore !== null ? td.totalScore : "—"}
+                                              </span>
+                                            </div>
+                                            <div className="rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/70 px-2.5 py-1.5">
+                                              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                                                Grade &amp; Remark
+                                              </span>
+                                              <span className="font-semibold text-[var(--text-primary)]">
+                                                {td.gradeLabel ?? "—"}
+                                                {td.gradeRemark ? ` · ${td.gradeRemark}` : ""}
+                                              </span>
                                             </div>
                                           </div>
-                                        ))}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </Fragment>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </article>
