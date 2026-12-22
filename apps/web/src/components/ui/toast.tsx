@@ -39,6 +39,13 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null);
 
+const DEFAULT_DURATION_MS: Record<ToastVariant, number> = {
+  success: 2500,
+  info: 2500,
+  warning: 5000,
+  error: 6500,
+};
+
 const VARIANT_STYLES: Record<
   ToastVariant,
   {
@@ -142,7 +149,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (variant: ToastVariant, message: string, options?: ToastOptions) => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const durationMs = options?.durationMs ?? (variant === "error" || variant === "warning" ? 7000 : 4800);
+      const durationMs = options?.durationMs ?? DEFAULT_DURATION_MS[variant];
       const item: ToastItem = {
         id,
         variant,
@@ -185,8 +192,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={item.id}
               role={item.variant === "error" ? "alert" : "status"}
-              onMouseEnter={() => pauseTimer(item.id)}
-              onMouseLeave={() => scheduleTimer(item.id, item.durationMs)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse") pauseTimer(item.id);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === "mouse") scheduleTimer(item.id, item.durationMs);
+              }}
               className={`pointer-events-auto relative overflow-hidden rounded-[var(--radius-lg)] border ${style.borderClass} bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xl transition-all`}
             >
               <span className={`absolute inset-y-0 left-0 w-1 ${style.accentBarClass}`} aria-hidden="true" />

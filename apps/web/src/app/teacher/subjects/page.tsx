@@ -77,6 +77,27 @@ function TeacherSubjectsContent() {
       ? Math.round((activeMetric.scoredCount / activeMetric.totalRows) * 100)
       : 0;
 
+  const formatSheetStatus = (status?: string | null): string => {
+    switch (status ?? "NOT_STARTED") {
+      case "NOT_STARTED":
+        return "Not Started";
+      case "UNDER_BRANCH_REVIEW":
+        return "Under Review";
+      case "RETURNED_FOR_CORRECTION":
+        return "Needs Revision";
+      case "DRAFT":
+        return "Draft";
+      case "SUBMITTED":
+        return "Submitted";
+      case "REOPENED":
+        return "Reopened";
+      case "PUBLISHED":
+        return "Published";
+      default:
+        return (status ?? "Not Started").replace(/_/g, " ");
+    }
+  };
+
   return (
     <AppShell activeNav="teacher-subjects" account={account}>
       <PageHeader
@@ -86,18 +107,14 @@ function TeacherSubjectsContent() {
           activeTa && workspace
             ? `${activeTa.classSubject.schoolClass.name} · ${
                 workspace.activeSession?.name ?? "Session"
-              }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""} · ${
-                activeMetric?.studentCount ?? 0
-              } Students`
+              }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""}`
             : "Manage score entry and track published subject snapshots."
         }
         meta={
           <div className="flex flex-wrap items-center gap-1.5">
             {activeMetric && (
               <StatusBadge status={activeMetric.sheetStatus}>
-                {activeMetric.sheetStatus === "NOT_STARTED"
-                  ? "Sheet Not Started"
-                  : activeMetric.sheetStatus}
+                {formatSheetStatus(activeMetric.sheetStatus)}
               </StatusBadge>
             )}
             {workspace && (
@@ -179,10 +196,11 @@ function TeacherSubjectsContent() {
                 />
                 <KpiCard
                   label="Sheet Status"
-                  value={activeMetric?.sheetStatus ?? "NOT_STARTED"}
+                  value={formatSheetStatus(activeMetric?.sheetStatus)}
                   subtext={activeMetric?.academicTermName ?? "Active Term"}
                   icon={<BookOpen className="w-4 h-4" />}
                   tone="info"
+                  className="col-span-2 sm:col-span-1"
                 />
               </section>
 
