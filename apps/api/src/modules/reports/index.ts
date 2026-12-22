@@ -54,7 +54,7 @@ router.get("/download/:cardId", async (req, res, next) => {
       typeof req.query.signature === "string" ? req.query.signature : undefined,
     );
     res.setHeader("content-type", result.mimeType);
-    res.setHeader("content-disposition", `inline; filename="${result.fileName}"`);
+    res.setHeader("content-disposition", `attachment; filename="${result.fileName}"`);
     res.status(200).send(result.buffer);
   } catch (error) {
     next(error);
@@ -125,7 +125,7 @@ router.post(
       const input = previewSampleTemplateSchema.parse(req.body);
       const result = await generateSampleReportPdf(authReq.auth!.account, input);
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename="${result.fileName}"`);
+      res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
       res.status(200).send(result.buffer);
     } catch (error) {
       next(error);

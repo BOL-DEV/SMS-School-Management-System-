@@ -710,6 +710,22 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       columns[0]!.width += usableWidth - totalColWidth;
     }
 
+    const drawColumnBorders = (
+      rowY: number,
+      rowH: number,
+      color: string,
+      width = 0.5,
+      opacity = 1,
+    ) => {
+      doc.save().strokeColor(color).strokeOpacity(opacity).lineWidth(width);
+      let cx = margin;
+      for (let i = 0; i < columns.length - 1; i += 1) {
+        cx += columns[i]!.width;
+        doc.moveTo(cx, rowY).lineTo(cx, rowY + rowH).stroke();
+      }
+      doc.restore();
+    };
+
     const drawTableHeader = () => {
       // Optional single-term top term banner when showing CA breakdown columns
       if (showComponents && termCols[0]?.name) {
@@ -739,9 +755,19 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       doc
         .save()
         .fillColor(preset === "minimal" ? "#f1f5f9" : accent)
+        .strokeColor(borderColor)
+        .lineWidth(0.7)
         .rect(margin, y, usableWidth, headerHeight)
-        .fill()
+        .fillAndStroke()
         .restore();
+
+      drawColumnBorders(
+        y,
+        headerHeight,
+        preset === "minimal" ? "#cbd5e1" : "#ffffff",
+        0.5,
+        preset === "minimal" ? 1 : 0.35,
+      );
 
       let x = margin;
       doc
@@ -761,41 +787,32 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     drawTableHeader();
 
+    const MIN_TABLE_ROWS = 10;
     const rowHeight = 21;
-    if (payload.subjects.length === 0) {
+    const totalTableRows = Math.max(MIN_TABLE_ROWS, payload.subjects.length);
+
+    for (let idx = 0; idx < totalTableRows; idx += 1) {
+      if (y + rowHeight > bottomLimit) {
+        doc.addPage();
+        drawPageChrome();
+        y = margin;
+        drawTableHeader();
+      }
+
+      if (idx % 2 === 1 && preset !== "minimal") {
+        doc.save().fillColor("#f8fafc").rect(margin, y, usableWidth, rowHeight).fill().restore();
+      }
       doc
         .save()
         .strokeColor("#cbd5e1")
-        .lineWidth(0.6)
-        .rect(margin, y, usableWidth, 28)
+        .lineWidth(0.5)
+        .rect(margin, y, usableWidth, rowHeight)
         .stroke()
         .restore();
-      doc
-        .font("Helvetica-Oblique")
-        .fontSize(8.5)
-        .fillColor("#64748b")
-        .text("No published subject results recorded for the selected period.", margin + 10, y + 9);
-      y += 32;
-    } else {
-      payload.subjects.forEach((sub, idx) => {
-        if (y + rowHeight > bottomLimit) {
-          doc.addPage();
-          drawPageChrome();
-          y = margin;
-          drawTableHeader();
-        }
+      drawColumnBorders(y, rowHeight, "#cbd5e1", 0.5);
 
-        if (idx % 2 === 1 && preset !== "minimal") {
-          doc.save().fillColor("#f8fafc").rect(margin, y, usableWidth, rowHeight).fill().restore();
-        }
-        doc
-          .save()
-          .strokeColor("#cbd5e1")
-          .lineWidth(0.5)
-          .rect(margin, y, usableWidth, rowHeight)
-          .stroke()
-          .restore();
-
+      const sub = payload.subjects[idx];
+      if (sub) {
         let x = margin;
         for (const col of columns) {
           let cellText = "—";
@@ -845,64 +862,75 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
             });
           x += col.width;
         }
-        y += rowHeight;
-      });
-
-      // Summary / Average Footer Row inside the table
-      if (y + rowHeight > bottomLimit) {
-        doc.addPage();
-        drawPageChrome();
-        y = margin;
-      }
-      doc
-        .save()
-        .fillColor(mediumTint)
-        .strokeColor(borderColor)
-        .lineWidth(0.7)
-        .rect(margin, y, usableWidth, rowHeight)
-        .fillAndStroke()
-        .restore();
-
-      let sx = margin;
-      for (const col of columns) {
-        let footText = "";
-        if (col.key === "subject") {
-          footText = isMultiTerm ? "OVERALL COMBINED AVERAGE" : "OVERALL AVERAGE";
-        } else if (col.key.startsWith("term:")) {
-          const tid = col.key.slice(5);
-          const vals = payload.subjects
-            .map((s) => s.termScores?.[tid])
-            .filter((v): v is number => typeof v === "number");
-          if (vals.length > 0) {
-            const termAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
-            footText = `${termAvg.toFixed(2)}%`;
-          }
-        } else if (col.key === "pct") {
-          footText = avgDisplay;
-        } else if (col.key === "grade") {
-          footText = payload.summary.gradeLabel ?? "";
-        } else if (col.key === "pos" && payload.summary.showClassPosition) {
-          footText = payload.summary.classPosition ?? "";
-        } else if (col.key === "remark") {
-          footText = payload.summary.gradeRemark ?? "";
-        }
-
-        if (footText) {
-          doc
-            .font("Helvetica-Bold")
-            .fontSize(8)
-            .fillColor(accent)
-            .text(sanitizePdfText(footText), sx + 5, y + 6.5, {
-              width: col.width - 10,
-              align: col.align,
-              ellipsis: true,
-              lineBreak: false,
-            });
-        }
-        sx += col.width;
+      } else if (payload.subjects.length === 0 && idx === 0) {
+        doc
+          .font("Helvetica-Oblique")
+          .fontSize(8)
+          .fillColor("#64748b")
+          .text("No published subject results yet.", margin + 5, y + 6.5, {
+            width: columns[0]!.width - 10,
+            ellipsis: true,
+            lineBreak: false,
+          });
       }
       y += rowHeight;
     }
+
+    // Summary / Average Footer Row inside the table
+    if (y + rowHeight > bottomLimit) {
+      doc.addPage();
+      drawPageChrome();
+      y = margin;
+    }
+    doc
+      .save()
+      .fillColor(mediumTint)
+      .strokeColor(borderColor)
+      .lineWidth(0.7)
+      .rect(margin, y, usableWidth, rowHeight)
+      .fillAndStroke()
+      .restore();
+    drawColumnBorders(y, rowHeight, borderColor, 0.5, 0.6);
+
+    let sx = margin;
+    for (const col of columns) {
+      let footText = "";
+      if (col.key === "subject") {
+        footText = isMultiTerm ? "OVERALL COMBINED AVERAGE" : "OVERALL AVERAGE";
+      } else if (col.key.startsWith("term:")) {
+        const tid = col.key.slice(5);
+        const vals = payload.subjects
+          .map((s) => s.termScores?.[tid])
+          .filter((v): v is number => typeof v === "number");
+        if (vals.length > 0) {
+          const termAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
+          footText = `${termAvg.toFixed(2)}%`;
+        }
+      } else if (col.key === "pct") {
+        footText = avgDisplay;
+      } else if (col.key === "grade") {
+        footText = payload.summary.gradeLabel ?? "";
+      } else if (col.key === "pos" && payload.summary.showClassPosition) {
+        footText = payload.summary.classPosition ?? "";
+      } else if (col.key === "remark") {
+        footText = payload.summary.gradeRemark ?? "";
+      }
+
+      if (footText) {
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .fillColor(accent)
+          .text(sanitizePdfText(footText), sx + 5, y + 6.5, {
+            width: col.width - 10,
+            align: col.align,
+            ellipsis: true,
+            lineBreak: false,
+          });
+      }
+      sx += col.width;
+    }
+    y += rowHeight;
 
     y += 14;
 

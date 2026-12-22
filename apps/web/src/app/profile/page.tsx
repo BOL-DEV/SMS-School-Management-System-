@@ -438,15 +438,17 @@ export default function ProfileWorkspacePage() {
           </div>
 
           {(account.canSignAsClassTeacher || account.canSignAsBranchHead) && (
-            <SignatureManagerCard
-              account={account}
-              onAccountUpdated={(updated) => syncFormFromAccount(updated)}
-              title={
-                account.canSignAsBranchHead
-                  ? "Branch Manager / Principal Report Signature"
-                  : "Class Teacher Report Card Signature"
-              }
-            />
+            <div className="lg:col-span-12">
+              <SignatureManagerCard
+                account={account}
+                onAccountUpdated={(updated) => syncFormFromAccount(updated)}
+                title={
+                  account.canSignAsBranchHead
+                    ? "Branch Manager / Principal Report Signature"
+                    : "Class Teacher Report Card Signature"
+                }
+              />
+            </div>
           )}
         </div>
       ) : null}

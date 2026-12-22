@@ -24,7 +24,7 @@ import {
   SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
-import { ApiClientError, apiFetch, getCsrfTokenFromDocument } from "@/lib/api-client";
+import { ApiClientError, apiFetch, downloadFileFromUrl, getCsrfTokenFromDocument } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
 interface PublishedTermResultRow {
@@ -243,12 +243,21 @@ function StudentPortalContent() {
   const handleDownloadPdf = async (cardId: string) => {
     setError(null);
     try {
-      const signed = await apiFetch<{ downloadPath: string }>(
+      const signed = await apiFetch<{ downloadPath: string; fileName?: string }>(
         `/api/v1/portal/me/report-cards/${cardId}/download-url`,
       );
-      window.open(signed.downloadPath, "_blank", "noopener,noreferrer");
+      await downloadFileFromUrl(
+        signed.downloadPath,
+        signed.fileName ?? `${overview?.student.admissionNumber ?? "student"}-report-card.pdf`,
+      );
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Download failed");
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Download failed",
+      );
     }
   };
 

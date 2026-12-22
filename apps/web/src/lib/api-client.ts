@@ -107,3 +107,26 @@ export function routePathForAccount(account: AuthAccountDto): string {
   }
   return "/branch";
 }
+
+export async function downloadFileFromUrl(
+  url: string,
+  fallbackFileName: string,
+): Promise<void> {
+  const response = await fetch(url, { credentials: "include" });
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => null);
+    throw new Error(errPayload?.error?.message ?? "Failed to download file");
+  }
+  const cd = response.headers.get("content-disposition") ?? "";
+  const match = cd.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
+  const resolvedName = match?.[1] ? decodeURIComponent(match[1]) : fallbackFileName;
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = resolvedName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(blobUrl);
+}

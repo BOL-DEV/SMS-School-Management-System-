@@ -27,7 +27,7 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
-import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { ApiClientError, apiFetch, downloadFileFromUrl } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 
@@ -218,12 +218,22 @@ export default function BranchReportsPage() {
   const handleDownloadCard = async (cardId: string) => {
     setError(null);
     try {
-      const res = await apiFetch<{ downloadUrl: string }>(
+      const res = await apiFetch<{ downloadPath?: string; downloadUrl?: string; fileName?: string }>(
         `/api/v1/reports/cards/${cardId}/download-url`,
       );
-      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+      const targetUrl = res.downloadPath ?? res.downloadUrl;
+      if (!targetUrl) {
+        throw new Error("Download URL missing from server response");
+      }
+      await downloadFileFromUrl(targetUrl, res.fileName ?? `report-card-${cardId}.pdf`);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to get signed download URL");
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Failed to download report card PDF",
+      );
     }
   };
 
