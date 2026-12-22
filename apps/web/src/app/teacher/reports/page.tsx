@@ -202,7 +202,7 @@ export default function TeacherReportsPage() {
     );
     return base.map((item) => ({
       ...item,
-      positionLabel: positionMap.get(item.student.studentId)?.label ?? "—",
+      positionLabel: positionMap.get(item.student.studentId)?.ordinal ?? "—",
     }));
   }, [classStudents, selectedTermIds]);
 
@@ -320,8 +320,8 @@ export default function TeacherReportsPage() {
           description="Class report cards are available when you are assigned as Class Teacher for a class."
         />
       ) : (
-        <div className="space-y-6">
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="space-y-4 sm:space-y-6">
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <KpiCard
               label="Assigned Class"
               value={activeAssignment.schoolClass.name}

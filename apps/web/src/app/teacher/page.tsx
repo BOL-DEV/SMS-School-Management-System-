@@ -131,26 +131,18 @@ export default function UnifiedTeacherOverviewPage() {
           workspace
             ? `${account?.branchName ?? "Branch"} · ${workspace.activeSession?.name ?? "Session"}${
                 workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""
-              } · ${classesManaged} Class Managed, ${subjectAssignments} Subject Assignments`
+              }`
             : "Class oversight, subject score entry, and teaching assignments."
         }
         meta={
-          <div className="flex flex-wrap gap-1.5">
-            {classesManaged > 0 && (
-              <StatusBadge tone="info">Class Teacher ({classesManaged})</StatusBadge>
-            )}
-            {subjectAssignments > 0 && (
-              <StatusBadge tone="lime">Subject Teacher ({subjectAssignments})</StatusBadge>
-            )}
-            {workspace && (
-              <StatusBadge
-                tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
-                dot
-              >
-                Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
-              </StatusBadge>
-            )}
-          </div>
+          workspace ? (
+            <StatusBadge
+              tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
+              dot
+            >
+              Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
+            </StatusBadge>
+          ) : undefined
         }
         actions={
           workspace && (classesManaged > 0 || subjectAssignments > 0) ? (
@@ -158,7 +150,7 @@ export default function UnifiedTeacherOverviewPage() {
               aria-label="Assignment Context"
               value={contextFilter}
               onChange={(e) => setContextFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
+              className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
             >
               <option value="all">All Assignments</option>
               {workspace.profile.classTeacherAssignments.map((c) => (
@@ -177,7 +169,7 @@ export default function UnifiedTeacherOverviewPage() {
       />
 
       {/* Stitch 4-Card KPI Summary */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KpiCard
           label="Classes Managed"
           value={classesManaged}

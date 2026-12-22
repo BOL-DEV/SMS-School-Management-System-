@@ -252,9 +252,7 @@ function TeacherClassesContent() {
           activeAssignment && workspace
             ? `${activeAssignment.academicSession.name}${
                 workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""
-              } · ${activeMetric?.studentCount ?? 0} Student(s) · ${
-                activeMetric?.subjectCount ?? 0
-              } Active Subject(s)`
+              }`
             : "Class-wide academic oversight, subject progress, and student records."
         }
         meta={activeAssignment ? <StatusBadge tone="info">Class Teacher</StatusBadge> : undefined}
@@ -269,8 +267,8 @@ function TeacherClassesContent() {
           description="Only teachers assigned as Class Teacher for a class see the Class Workspace."
         />
       ) : (
-        <div className="space-y-6">
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="space-y-4 sm:space-y-6">
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <KpiCard
               label="Total Students"
               value={activeMetric?.studentCount ?? 0}
@@ -570,7 +568,7 @@ function TeacherClassesContent() {
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
                           {studentRowsWithAvg.map(({ st, avg, distinctSubjects }) => {
-                            const posLabel = generalPositionMap.get(st.studentId)?.label ?? "—";
+                            const posLabel = generalPositionMap.get(st.studentId)?.ordinal ?? "—";
                             return (
                               <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
                                 <td className="px-5 py-3.5 font-semibold">{st.fullName}</td>

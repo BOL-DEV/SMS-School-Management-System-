@@ -151,15 +151,17 @@ export function PageHeader({
   meta?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-2">
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">{title}</h1>
+    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4 pb-1 sm:pb-2">
+      <div className="space-y-1.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+            {title}
+          </h1>
           {meta}
         </div>
-        {subtitle && <p className="text-sm text-[var(--text-muted)]">{subtitle}</p>}
+        {subtitle && <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -184,8 +186,8 @@ export function SectionCard({
       className={`bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] overflow-hidden ${className}`}
     >
       {(title || actions) && (
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             {typeof title === "string" ? (
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
             ) : (
@@ -193,10 +195,10 @@ export function SectionCard({
             )}
             {description && <p className="text-xs text-[var(--text-muted)] mt-0.5">{description}</p>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
         </div>
       )}
-      <div className={noPadding ? "" : "p-5"}>{children}</div>
+      <div className={noPadding ? "" : "p-4 sm:p-5"}>{children}</div>
     </section>
   );
 }

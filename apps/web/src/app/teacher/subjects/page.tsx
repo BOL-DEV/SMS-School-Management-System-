@@ -115,7 +115,7 @@ function TeacherSubjectsContent() {
             <select
               value={activeTa?.classSubjectId ?? ""}
               onChange={(e) => setSelectedCsId(e.target.value)}
-              className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
+              className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
             >
               {workspace.profile.teachingAssignments.map((ta) => (
                 <option key={ta.id} value={ta.classSubjectId}>
@@ -160,8 +160,8 @@ function TeacherSubjectsContent() {
           </div>
 
           {activeTab === "scores" && (
-            <div className="space-y-6">
-              <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-4 sm:space-y-6">
+              <section className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                 <KpiCard
                   label="Assigned Students"
                   value={activeMetric?.studentCount ?? 0}

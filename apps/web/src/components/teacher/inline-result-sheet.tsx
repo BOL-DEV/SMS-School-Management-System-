@@ -500,11 +500,7 @@ export function InlineResultSheet({
                     );
                   })}
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
-                    {canActuallyEdit
-                      ? `${liveSum} / ${totalMax}`
-                      : row.totalScore !== null
-                        ? `${row.totalScore} / ${totalMax}`
-                        : "—"}
+                    {canActuallyEdit ? liveSum : row.totalScore ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs">
                     {row.percentage !== null ? `${Number(row.percentage).toFixed(2)}%` : "—"}
@@ -513,7 +509,7 @@ export function InlineResultSheet({
                     {row.gradeLabel ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
-                    {subjectPositions.get(row.id)?.label ?? "—"}
+                    {subjectPositions.get(row.id)?.ordinal ?? "—"}
                   </td>
                 </tr>
               );
