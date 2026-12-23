@@ -102,7 +102,7 @@ export default function PlatformSecurityAuditPage() {
     <AppShell activeNav="platform-audit" account={account}>
       <PageHeader
         title="Security & Audit"
-        subtitle="Immutable platform-wide log of administrative actions, tenant lifecycle transitions, billing actions, configuration edits, and failed authentication events."
+        subtitle="Permanent platform-wide record of administrative actions, organization status changes, billing updates, settings edits, and failed sign-in attempts."
       />
 
       <SectionCard

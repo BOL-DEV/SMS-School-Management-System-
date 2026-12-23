@@ -16,6 +16,7 @@ import { AppShell } from "@/components/app-shell";
 import {
   InlineLoadingState,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -372,7 +373,7 @@ export default function ProfileWorkspacePage() {
 
             <SectionCard
               title="Password & Session Security"
-              description="Changing your password revokes older session tokens and keeps only this updated session."
+              description="Changing your password signs out older sessions on other devices while keeping this session active."
               actions={<KeyRound className="w-4 h-4 text-[var(--text-muted)]" />}
             >
               <form onSubmit={handleChangePassword} className="space-y-4">
@@ -380,9 +381,8 @@ export default function ProfileWorkspacePage() {
                   <label htmlFor="currentPassword" className="block text-xs font-semibold">
                     Current Password
                   </label>
-                  <input
+                  <PasswordInput
                     id="currentPassword"
-                    type="password"
                     required
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
@@ -394,9 +394,8 @@ export default function ProfileWorkspacePage() {
                     <label htmlFor="newPassword" className="block text-xs font-semibold">
                       New Password (min 8 chars)
                     </label>
-                    <input
+                    <PasswordInput
                       id="newPassword"
-                      type="password"
                       minLength={8}
                       required
                       value={newPassword}
@@ -408,9 +407,8 @@ export default function ProfileWorkspacePage() {
                     <label htmlFor="confirmPassword" className="block text-xs font-semibold">
                       Confirm New Password
                     </label>
-                    <input
+                    <PasswordInput
                       id="confirmPassword"
-                      type="password"
                       minLength={8}
                       required
                       value={confirmPassword}

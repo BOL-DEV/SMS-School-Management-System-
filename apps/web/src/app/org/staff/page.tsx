@@ -29,6 +29,7 @@ import {
   ModalDialog,
   PageHeader,
   PageLoadingState,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -634,8 +635,7 @@ export default function OrganizationStaffPage() {
             )}
             <div className={`space-y-1 ${staffScopeType === "ORGANIZATION" ? "sm:col-span-2" : ""}`}>
               <label className="text-xs font-semibold">Password (min 8 chars)</label>
-              <input
-                type="password"
+              <PasswordInput
                 name="staff_create_new_password"
                 autoComplete="new-password"
                 required
@@ -768,8 +768,7 @@ export default function OrganizationStaffPage() {
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold">New Password (min 8 chars)</span>
-            <input
-              type="password"
+            <PasswordInput
               name="staff_reset_new_password"
               autoComplete="new-password"
               required

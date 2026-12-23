@@ -108,7 +108,7 @@ function TeacherSubjectsContent() {
             ? `${activeTa.classSubject.schoolClass.name} · ${
                 workspace.activeSession?.name ?? "Session"
               }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""}`
-            : "Manage score entry and track published subject snapshots."
+            : "Manage score entry and track published subject results."
         }
         meta={
           <div className="flex flex-wrap items-center gap-1.5">

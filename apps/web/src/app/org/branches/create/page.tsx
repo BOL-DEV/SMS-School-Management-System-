@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app-shell";
 import {
   PageHeader,
   PageLoadingState,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -455,7 +456,7 @@ export default function CreateOrganizationBranchPage() {
                   <div className="space-y-1">
                     <span className="text-sm font-semibold block">Create Branch Head now</span>
                     <span className="text-xs text-[var(--text-muted)]">
-                      Atomically provision an active Branch Head account for this branch.
+                      Create an active Branch Head login for this branch.
                     </span>
                   </div>
                 </label>
@@ -491,8 +492,7 @@ export default function CreateOrganizationBranchPage() {
                     <span className="text-xs font-semibold">
                       Password (min 8 chars) <span className="text-[var(--status-danger)]">*</span>
                     </span>
-                    <input
-                      type="password"
+                    <PasswordInput
                       required={leadershipMode === "create"}
                       minLength={8}
                       autoComplete="new-password"

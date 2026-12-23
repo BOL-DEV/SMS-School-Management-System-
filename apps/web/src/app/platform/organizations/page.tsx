@@ -164,7 +164,7 @@ export default function PlatformOrganizationsPage() {
     <AppShell activeNav="platform-orgs" account={account}>
       <PageHeader
         title="Organizations"
-        subtitle="Manage multi-branch school tenants, onboard organization owners atomically, and oversee lifecycle access."
+        subtitle="Manage multi-branch school organizations, set up owners, and control account access."
         actions={
           <Link href="/platform/organizations/create">
             <PrimaryButton type="button">

@@ -271,7 +271,7 @@ export default function BranchReportsPage() {
         <KpiCard
           label="Generated Report Cards"
           value={cards.length}
-          subtext="Total PDF snapshots"
+          subtext="Total issued report cards"
           icon={<FileText className="w-4 h-4" />}
         />
         <KpiCard

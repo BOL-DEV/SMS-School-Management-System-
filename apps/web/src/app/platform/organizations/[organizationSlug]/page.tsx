@@ -42,6 +42,7 @@ import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -1884,7 +1885,8 @@ export default function PlatformOrganizationWorkspacePage() {
                     <code className="font-mono-tabular font-semibold">
                       {dnsInstructions.cnameTarget}
                     </code>
-                    . Save this TXT value now — only its SHA-256 hash is persisted on the backend.
+                    . Copy and save this TXT verification value now — it won&apos;t be shown in
+                    full again.
                   </p>
                 </div>
               )}
@@ -2571,8 +2573,7 @@ export default function PlatformOrganizationWorkspacePage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Password (min 8 chars)</label>
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="new-password"
                 required
                 minLength={8}
@@ -2700,8 +2701,7 @@ export default function PlatformOrganizationWorkspacePage() {
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               required
               minLength={8}

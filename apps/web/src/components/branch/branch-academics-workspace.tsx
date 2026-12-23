@@ -693,7 +693,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
 
               <SectionCard
                 title={`Sessions & Terms (${sessions.length})`}
-                description="Activate sessions and terms atomically within this branch"
+                description="Manage and activate sessions and terms for this branch"
                 className="lg:col-span-2"
                 noPadding
               >

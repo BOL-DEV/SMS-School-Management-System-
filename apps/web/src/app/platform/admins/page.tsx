@@ -17,6 +17,7 @@ import {
   InlineLoadingState,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -410,8 +411,7 @@ export default function PlatformAdministratorsPage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Password (min 8 chars)</label>
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="new-password"
                 required
                 minLength={8}
@@ -555,8 +555,7 @@ export default function PlatformAdministratorsPage() {
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               required
               minLength={8}

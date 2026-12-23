@@ -20,6 +20,7 @@ import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -875,8 +876,7 @@ export default function BranchTeachersPage() {
           </div>
           <div className="space-y-1">
             <label className="text-xs font-semibold">Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               autoComplete="new-password"
@@ -909,8 +909,7 @@ export default function BranchTeachersPage() {
         <form onSubmit={handleResetTeacherPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               autoComplete="new-password"

@@ -37,6 +37,7 @@ import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -2388,8 +2389,7 @@ export default function PlatformBranchDetailPage() {
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">New Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               required
               minLength={8}
@@ -2460,8 +2460,7 @@ export default function PlatformBranchDetailPage() {
             </div>
             <div className="space-y-1">
               <label className="font-semibold block">Password (min 8 chars)</label>
-              <input
-                type="password"
+              <PasswordInput
                 name="branch_admin_temp_password"
                 autoComplete="new-password"
                 required
@@ -2602,8 +2601,7 @@ export default function PlatformBranchDetailPage() {
           </div>
           <div className="space-y-1">
             <label className="font-semibold block">Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               name="branch_teacher_temp_password"
               autoComplete="new-password"
               required
@@ -2751,8 +2749,7 @@ export default function PlatformBranchDetailPage() {
               <span>Create Student Portal Login now</span>
             </label>
             {newStudentPortalNow && (
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 autoComplete="new-password"
@@ -2848,8 +2845,7 @@ export default function PlatformBranchDetailPage() {
         <form onSubmit={handleProvisionPortal} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-semibold">Password (min 8 chars)</label>
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               required
               minLength={8}

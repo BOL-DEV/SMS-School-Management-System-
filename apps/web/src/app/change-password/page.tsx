@@ -7,6 +7,7 @@ import { KeyRound } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   InlineLoadingState,
+  PasswordInput,
   PrimaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
@@ -81,8 +82,8 @@ export default function ChangePasswordPage() {
                 </div>
                 <h2 className="text-xl font-bold tracking-tight">Set a new password</h2>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  Updating your password invalidates previous sessions and issues a fresh session
-                  cookie.
+                  Updating your password signs you out on other devices while keeping this session
+                  active.
                 </p>
               </div>
 
@@ -97,9 +98,8 @@ export default function ChangePasswordPage() {
                   <label htmlFor="currentPassword" className="block text-xs font-semibold">
                     Current Password
                   </label>
-                  <input
+                  <PasswordInput
                     id="currentPassword"
-                    type="password"
                     required
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
@@ -111,9 +111,8 @@ export default function ChangePasswordPage() {
                   <label htmlFor="newPassword" className="block text-xs font-semibold">
                     New Password (minimum 8 characters)
                   </label>
-                  <input
+                  <PasswordInput
                     id="newPassword"
-                    type="password"
                     minLength={8}
                     required
                     value={newPassword}
@@ -126,9 +125,8 @@ export default function ChangePasswordPage() {
                   <label htmlFor="confirmPassword" className="block text-xs font-semibold">
                     Confirm New Password
                   </label>
-                  <input
+                  <PasswordInput
                     id="confirmPassword"
-                    type="password"
                     minLength={8}
                     required
                     value={confirmPassword}

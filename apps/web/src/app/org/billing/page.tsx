@@ -88,7 +88,7 @@ export default function OrganizationBillingPage() {
       );
       setHistoryTab("invoices");
       feedback.success(
-        `Issued immutable billing invoice snapshot ${res.document.documentNumber}. Future enrollments generate incremental statement updates without rewriting this invoice.`,
+        `Issued billing invoice ${res.document.documentNumber}. Future enrollments will appear as incremental statement updates without altering this invoice.`,
       );
       await loadBilling();
     } catch (err) {
@@ -323,7 +323,7 @@ export default function OrganizationBillingPage() {
       {activePeriod && (
         <SectionCard
           title="Payments & Invoices"
-          description="Track payment references and inspect historically immutable issued invoices for this term."
+          description="Track payment references and view issued invoices for this term."
           noPadding
           actions={
             <div
@@ -417,7 +417,7 @@ export default function OrganizationBillingPage() {
             <>
               {activePeriod.documents.length === 0 ? (
                 <div className="p-5 text-xs text-[var(--text-muted)]">
-                  No invoice snapshots or receipts issued for this period yet.
+                  No invoices or receipts issued for this period yet.
                 </div>
               ) : (
                 <div className="overflow-x-auto">

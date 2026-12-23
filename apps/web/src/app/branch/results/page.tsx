@@ -213,7 +213,7 @@ export default function ResultsConsolePage() {
         <KpiCard
           label="Published"
           value={publishedCount}
-          subtext="Official & immutable"
+          subtext="Official & published"
           icon={<CheckCircle2 className="w-4 h-4" />}
           tone="success"
         />
@@ -555,7 +555,7 @@ export default function ResultsConsolePage() {
         open={reopenModalOpen}
         onClose={() => setReopenModalOpen(false)}
         title="Reopen Published Result Sheet"
-        subtitle="Preserves immutable snapshot history and increments version upon re-publication."
+        subtitle="Keeps a permanent audit history when results are updated and republished."
       >
         <form
           onSubmit={(e) => {

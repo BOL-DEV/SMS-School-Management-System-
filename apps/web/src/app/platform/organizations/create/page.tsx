@@ -16,6 +16,7 @@ import { AppShell } from "@/components/app-shell";
 import {
   InlineLoadingState,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -174,7 +175,7 @@ export default function CreatePlatformOrganizationPage() {
       <PageHeader
         breadcrumbs={["Platform", "Organizations", "Create Organization"]}
         title="Create School Organization"
-        subtitle={`Stage ${wizardStep} of 4 — Atomic tenant & Organization Owner provisioning.`}
+        subtitle={`Step ${wizardStep} of 4 — Set up the school organization and its owner account.`}
         actions={
           <Link href="/platform/organizations">
             <SecondaryButton type="button">
@@ -396,8 +397,7 @@ export default function CreatePlatformOrganizationPage() {
                     <label className="block text-xs font-semibold">
                       Owner Password (min 8 chars)
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       required
                       minLength={8}
                       autoComplete="new-password"
@@ -407,8 +407,7 @@ export default function CreatePlatformOrganizationPage() {
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     />
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      Hashed securely on the backend; the owner can update it later under Profile
-                      &amp; Security.
+                      The owner can update this password anytime in Profile &amp; Security.
                     </p>
                   </div>
                 </div>
@@ -472,8 +471,8 @@ export default function CreatePlatformOrganizationPage() {
                     )}
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Organization creation and owner account provisioning execute as one atomic
-                    database transaction.
+                    Both the organization and the owner account will be created together in one
+                    step.
                   </p>
                 </div>
               )}

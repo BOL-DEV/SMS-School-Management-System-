@@ -269,8 +269,8 @@ export function BranchReportTemplateStudio({
           name: templateName.trim() || "Branch Official Report Card",
           description:
             def.mode === "custom"
-              ? "Platform-managed custom PDFKit report card script"
-              : `Branch ${def.preset} PDFKit report card layout`,
+              ? "Platform-managed custom report card layout"
+              : `Branch ${def.preset} report card layout`,
           activate: true,
           definition: buildCleanedDefinition(),
         }),
@@ -280,7 +280,7 @@ export function BranchReportTemplateStudio({
       setDef(savedNorm);
       setInitialDefKey(JSON.stringify(savedNorm));
       setNotice(
-        `Activated report card template (${savedNorm.mode === "custom" ? "Custom PDFKit" : savedNorm.preset}) across the branch.`,
+        `Activated report card template (${savedNorm.mode === "custom" ? "Custom Template" : savedNorm.preset}) across the branch.`,
       );
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : "Failed to save report card template";
@@ -304,7 +304,7 @@ export function BranchReportTemplateStudio({
       title="Report Card Format & Branch Template"
       description={
         mode === "platform"
-          ? "Configure this branch's active report card layout or attach bespoke PDFKit rendering code used across every student PDF."
+          ? "Configure this branch's active report card layout or attach a custom design for every student PDF."
           : "Customize the official A4 PDF layout applied to all Term, Annual, and Student Portal report card downloads in this branch."
       }
       actions={
@@ -330,7 +330,7 @@ export function BranchReportTemplateStudio({
         {mode === "branch" && def.mode === "custom" && (
           <div className="p-3 rounded-[var(--radius-md)] bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-between gap-3">
             <span>
-              This branch currently uses a <strong>Platform Bespoke PDFKit Template</strong>. Saving
+              This branch currently uses a <strong>Platform Custom Report Template</strong>. Saving
               a visual preset below will replace it for future report card downloads.
             </span>
             {canEdit && (
@@ -362,11 +362,11 @@ export function BranchReportTemplateStudio({
                   <Palette className="w-3.5 h-3.5" /> Standard Visual Presets
                 </span>
                 <StatusBadge tone={def.mode === "preset" ? "info" : "neutral"}>
-                  Zero-Code
+                  Ready-to-Use
                 </StatusBadge>
               </div>
               <p className="text-[var(--text-muted)]">
-                Structured A4 PDFKit layouts with customizable colors, motto, remarks, and signatures.
+                Structured A4 report card layouts with customizable colors, motto, remarks, and signatures.
               </p>
             </button>
 
@@ -382,14 +382,14 @@ export function BranchReportTemplateStudio({
             >
               <div className="flex items-center justify-between mb-1">
                 <span className="font-semibold text-sm flex items-center gap-1.5">
-                  <Code2 className="w-3.5 h-3.5" /> Custom PDFKit Code
+                  <Code2 className="w-3.5 h-3.5" /> Custom Template Code
                 </span>
                 <StatusBadge tone={def.mode === "custom" ? "info" : "neutral"}>
                   Super Admin
                 </StatusBadge>
               </div>
               <p className="text-[var(--text-muted)]">
-                Paste or upload bespoke AI-generated PDFKit script for an exact school layout match.
+                Paste or upload a custom report card template for an exact school layout match.
               </p>
             </button>
           </div>
@@ -562,7 +562,7 @@ export function BranchReportTemplateStudio({
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <Sparkles className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
-                  <span>External AI PDFKit Engine</span>
+                  <span>External AI Template Generator</span>
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)]">
                   Copy the Master AI Prompt, generate code from a sample report image, paste or upload

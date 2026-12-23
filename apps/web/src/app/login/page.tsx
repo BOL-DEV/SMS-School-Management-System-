@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { LoginResponseDto, TenantHostContextDto } from "@bolxolve/contracts";
 import { LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
+import { PasswordInput, PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
@@ -103,10 +103,9 @@ export default function LoginPage() {
               <label htmlFor="password" className="block text-xs font-semibold">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete="current-password"
                 required
                 value={password}
@@ -129,7 +128,7 @@ export default function LoginPage() {
           <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
-              HttpOnly Session + CSRF
+              Protected Sign-In
             </span>
             {hostContext && (
               <span className="font-mono-tabular">

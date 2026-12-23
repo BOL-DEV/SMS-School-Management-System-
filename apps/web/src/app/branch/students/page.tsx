@@ -21,6 +21,7 @@ import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -877,8 +878,7 @@ export default function BranchStudentsPage() {
             <label className="font-semibold block">
               {portalTarget?.existingAccountId ? "New Password" : "Password"}
             </label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               autoComplete="new-password"

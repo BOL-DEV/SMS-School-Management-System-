@@ -488,7 +488,7 @@ export default function PlatformBillingRevenuePage() {
                 <EmptyState
                   icon={<FileText className="w-5 h-5" />}
                   title="No billing documents match filters"
-                  description="Historical immutable invoices and payment receipts appear here."
+                  description="Issued invoices and payment receipts appear here."
                 />
               ) : (
                 <>
