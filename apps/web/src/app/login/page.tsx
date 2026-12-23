@@ -1,21 +1,28 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { LoginResponseDto, TenantHostContextDto } from "@bolxolve/contracts";
 import { LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { PasswordInput, PrimaryButton, StatusBadge } from "@/components/ui/stitch-primitives";
+import {
+  PasswordInput,
+  PrimaryButton,
+  StatusBadge,
+  useAutoFocusFirstField,
+} from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
 export default function LoginPage() {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [hostContext, setHostContext] = useState<TenantHostContextDto | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { error, setError, toast } = useFeedback();
+  useAutoFocusFirstField(formRef, true);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +88,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="username" className="block text-xs font-semibold">
                 Username

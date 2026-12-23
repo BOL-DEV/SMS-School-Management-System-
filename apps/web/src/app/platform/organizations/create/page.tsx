@@ -21,6 +21,7 @@ import {
   SectionCard,
   SecondaryButton,
   StatusBadge,
+  useAutoFocusFirstField,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { readImageFileForUpload } from "@/lib/image-upload";
@@ -37,12 +38,14 @@ function toSlugSuggestion(name: string): string {
 
 export default function CreatePlatformOrganizationPage() {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const { setError, setNotice } = useFeedback();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  useAutoFocusFirstField(formRef, !loading, wizardStep);
 
   // Stage 1: Organization Details
   const logoFileRef = useRef<HTMLInputElement | null>(null);
@@ -194,7 +197,7 @@ export default function CreatePlatformOrganizationPage() {
             title="Organization Onboarding"
             description="Provision the school group, upload its logo, assign the initial Organization Owner, and choose launch readiness."
           >
-            <form onSubmit={handleOnboardOrg} className="space-y-6">
+            <form ref={formRef} onSubmit={handleOnboardOrg} className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
                 {[
                   { step: 1 as const, label: "1. Organization" },

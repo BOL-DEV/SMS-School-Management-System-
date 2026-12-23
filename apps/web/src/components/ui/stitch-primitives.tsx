@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Loader2, X } from "lucide-react";
 
 export type BadgeTone = "success" | "warning" | "error" | "info" | "lime" | "neutral";
@@ -232,6 +232,33 @@ export function EmptyState({
   );
 }
 
+function focusFirstFormControl(container: HTMLElement | null) {
+  if (!container) return;
+  const scope = container.querySelector("form") ?? container;
+  const candidate =
+    scope.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+    ) ??
+    scope.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+    );
+  candidate?.focus();
+}
+
+export function useAutoFocusFirstField(
+  containerRef: React.RefObject<HTMLElement | null>,
+  when = true,
+  triggerKey?: unknown,
+) {
+  useEffect(() => {
+    if (!when) return;
+    const raf = window.requestAnimationFrame(() => {
+      focusFirstFormControl(containerRef.current);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [containerRef, when, triggerKey]);
+}
+
 export function ModalDialog({
   open,
   onClose,
@@ -247,6 +274,9 @@ export function ModalDialog({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useAutoFocusFirstField(bodyRef, open, open);
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -287,7 +317,9 @@ export function ModalDialog({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div ref={bodyRef} className="p-5 overflow-y-auto">
+          {children}
+        </div>
       </div>
     </div>
   );

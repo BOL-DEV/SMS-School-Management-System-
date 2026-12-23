@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
@@ -13,6 +13,7 @@ import {
   SectionCard,
   SecondaryButton,
   StatusBadge,
+  useAutoFocusFirstField,
 } from "@/components/ui/stitch-primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
@@ -22,12 +23,14 @@ export default function EditOrganizationBranchPage() {
   const params = useParams<{ branchSlug: string }>();
   const branchSlug = params.branchSlug;
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const feedback = useToast();
 
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [detail, setDetail] = useState<OrgBranchControlDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  useAutoFocusFirstField(formRef, !loading && Boolean(detail));
 
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -211,7 +214,7 @@ export default function EditOrganizationBranchPage() {
           meta={<StatusBadge status={detail.branch.status}>{detail.branch.code}</StatusBadge>}
         />
 
-        <form onSubmit={handleSave} className="space-y-6">
+        <form ref={formRef} onSubmit={handleSave} className="space-y-6">
           <SectionCard
             title="Branch Information"
             description="Identity, unique branch code, and physical campus location."

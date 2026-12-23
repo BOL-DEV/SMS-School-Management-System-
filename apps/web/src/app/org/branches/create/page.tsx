@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
@@ -13,6 +13,7 @@ import {
   PrimaryButton,
   SectionCard,
   SecondaryButton,
+  useAutoFocusFirstField,
 } from "@/components/ui/stitch-primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
@@ -27,10 +28,12 @@ function deriveSlug(name: string): string {
 
 export default function CreateOrganizationBranchPage() {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const feedback = useToast();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  useAutoFocusFirstField(formRef, !loading && account?.scopeType === "ORGANIZATION");
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -154,7 +157,7 @@ export default function CreateOrganizationBranchPage() {
           subtitle="Set up a new independent school branch under your organization."
         />
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
           {/* SECTION 1 — BASIC INFORMATION */}
           <SectionCard
             title="Basic Information"
