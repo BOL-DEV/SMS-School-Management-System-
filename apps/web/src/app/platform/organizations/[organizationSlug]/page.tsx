@@ -945,7 +945,7 @@ export default function PlatformOrganizationWorkspacePage() {
                 <img
                   src={org.logoUrl}
                   alt={`${org.name} logo`}
-                  className="w-12 h-12 rounded-[var(--radius-md)] object-contain p-1 border border-[var(--border-subtle)] bg-white shrink-0"
+                  className="w-12 h-12 rounded-[var(--radius-md)] object-cover border border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0"
                 />
               )}
               <StatusBadge status={org.status} dot>
@@ -1996,17 +1996,13 @@ export default function PlatformOrganizationWorkspacePage() {
                 {/* School Logo Upload */}
                 <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div
-                      className={`w-16 h-16 rounded-[var(--radius-md)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden shrink-0 ${
-                        editLogoUrl ? "bg-white p-1.5" : "bg-[var(--bg-canvas)]"
-                      }`}
-                    >
+                    <div className="w-16 h-16 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
                       {editLogoUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={editLogoUrl}
                           alt={`${org.name} logo`}
-                          className="w-full h-full object-contain"
+                          className="w-full h-full object-cover"
                         />
                       ) : (
                         <Building2 className="w-6 h-6 text-[var(--text-muted)]" />

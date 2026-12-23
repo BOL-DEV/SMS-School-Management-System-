@@ -272,17 +272,13 @@ export default function PlatformOrganizationsPage() {
                     <tr key={org.id} className="hover:bg-[var(--bg-surface-container)]/40">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div
-                            className={`w-10 h-10 rounded-[var(--radius-md)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden shrink-0 ${
-                              org.logoUrl ? "bg-white p-1" : "bg-[var(--bg-surface-container)]"
-                            }`}
-                          >
+                          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] flex items-center justify-center overflow-hidden shrink-0">
                             {org.logoUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={org.logoUrl}
                                 alt={`${org.name} logo`}
-                                className="w-full h-full object-contain"
+                                className="w-full h-full object-cover"
                               />
                             ) : (
                               <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
