@@ -13,8 +13,6 @@ import {
   PrimaryButton,
   SectionCard,
   StatusBadge,
-  TablePagination,
-  usePagination,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
@@ -156,7 +154,6 @@ export default function BranchAssessmentsPage() {
   // Branch Term Assessment Standard state
   const [assessmentLayout, setAssessmentLayout] = useState<"1CA" | "2CA">("1CA");
   const [components, setComponents] = useState<EditableComponent[]>(PRESET_1CA_EXAM);
-  const [coverageTermFilter, setCoverageTermFilter] = useState("ALL");
 
   const refreshData = useCallback(async () => {
     const [gsRes, stRes, csRes, sessRes] = await Promise.all([
@@ -191,7 +188,6 @@ export default function BranchAssessmentsPage() {
         activeSessTerms.find((t) => t.status === "ACTIVE") ??
         sessRes.sessions.flatMap((s) => s.terms).find((t) => t.status === "ACTIVE");
       if (currentActiveTerm) {
-        setCoverageTermFilter(currentActiveTerm.id);
         const existingForTerm = stRes.structures.find(
           (st) => st.academicTerm.id === currentActiveTerm.id && st.components.length > 0,
         );
@@ -375,7 +371,6 @@ export default function BranchAssessmentsPage() {
           components: parsedComponents,
         }),
       });
-      setCoverageTermFilter(activeTerm.id);
       setNotice(
         `Applied branch standard to ${res.totalTargeted} subject(s) in ${activeTerm.name}: ${res.createdCount} created, ${res.updatedCount} updated${
           res.skippedLockedCount > 0 ? `, ${res.skippedLockedCount} locked/in-use skipped` : ""
@@ -406,12 +401,6 @@ export default function BranchAssessmentsPage() {
   const lockedStructuresCount = structures.filter((s) => s.status === "LOCKED").length;
   const totalCheck = components.reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0);
   const roundedTotalCheck = Math.round(totalCheck * 100) / 100;
-
-  const visibleStructures =
-    coverageTermFilter === "ALL"
-      ? structures
-      : structures.filter((st) => st.academicTerm.id === coverageTermFilter);
-  const coveragePagination = usePagination(visibleStructures, 10);
 
   return (
     <AppShell activeNav="assessments" account={account}>
@@ -793,85 +782,6 @@ export default function BranchAssessmentsPage() {
               </form>
             </SectionCard>
           </div>
-
-          <SectionCard
-            title={`Term Assessment Coverage (${visibleStructures.length})`}
-            description="Assessment components and grading system bound to branch subjects."
-            noPadding
-            actions={
-              <select
-                value={coverageTermFilter}
-                onChange={(e) => setCoverageTermFilter(e.target.value)}
-                className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
-              >
-                <option value="ALL">Term: All</option>
-                {allTerms.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.sessionName} · {t.name}
-                  </option>
-                ))}
-              </select>
-            }
-          >
-            {visibleStructures.length === 0 ? (
-              <div className="p-6">
-                <EmptyState
-                  icon={<ClipboardCheck className="w-5 h-5" />}
-                  title="No assessment rules applied for this term yet"
-                  description="Choose A–F or A1–F9 on the left, then apply your CA + Exam weights to the active term."
-                />
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-5 py-3">Class &amp; Subject</th>
-                      <th className="px-5 py-3">Term</th>
-                      <th className="px-5 py-3">Components</th>
-                      <th className="px-5 py-3">Grading System</th>
-                      <th className="px-5 py-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {coveragePagination.paginatedItems.map((st) => (
-                      <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
-                        <td className="px-5 py-3">
-                          <span className="font-semibold">
-                            {st.classSubject.schoolClass.name} · {st.classSubject.subject.name}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-xs text-[var(--text-muted)]">
-                          {st.academicTerm.name}
-                        </td>
-                        <td className="px-5 py-3 text-xs font-mono-tabular">
-                          {st.components.map((c) => `${c.code}:${c.maxScore}`).join(" + ")}
-                        </td>
-                        <td className="px-5 py-3 text-xs">
-                          {formatScaleDisplayName(st.gradingScale)}
-                        </td>
-                        <td className="px-5 py-3">
-                          <StatusBadge status={st.status} dot>
-                            {st.status}
-                          </StatusBadge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <TablePagination
-              page={coveragePagination.page}
-              pageSize={coveragePagination.pageSize}
-              totalItems={coveragePagination.totalItems}
-              totalPages={coveragePagination.totalPages}
-              startItem={coveragePagination.startItem}
-              endItem={coveragePagination.endItem}
-              onPageChange={coveragePagination.setPage}
-              onPageSizeChange={coveragePagination.setPageSize}
-            />
-          </SectionCard>
         </div>
       )}
     </AppShell>

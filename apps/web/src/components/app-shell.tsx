@@ -11,6 +11,7 @@ import {
   BookOpen,
   Building2,
   Calculator,
+  Calendar,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -51,6 +52,7 @@ export type AppShellNavId =
   | "org-billing"
   | "org-settings"
   | "branch"
+  | "sessions"
   | "academics"
   | "students"
   | "teachers"
@@ -489,9 +491,21 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         hasPerm("teachers.view", "teachers.create", "teachers.assign"),
     },
     {
+      id: "sessions",
+      href: "/branch/sessions",
+      label: "Sessions & Terms",
+      icon: Calendar,
+      group: "School",
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canManageBranch &&
+        hasPerm("academics.manage", "subjects.manage"),
+    },
+    {
       id: "academics",
       href: "/branch/academics",
-      label: "Classes & Academics",
+      label: "Classes & Subjects",
       icon: BookOpen,
       group: "School",
       show:

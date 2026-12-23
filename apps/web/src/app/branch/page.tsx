@@ -235,8 +235,8 @@ export default function BranchConsolePage() {
       description: "Activate an academic session and term before initializing result sheets.",
       badge: "Setup Required",
       tone: "warning",
-      href: "/branch/academics",
-      cta: "Configure Academics",
+      href: "/branch/sessions",
+      cta: "Configure Sessions",
     });
   }
 

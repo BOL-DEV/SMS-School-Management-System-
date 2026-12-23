@@ -344,13 +344,54 @@ async function transferPlacementTx(
     }),
   ]);
 
-  if (!current) {
-    throw new ApiHttpError(
-      404,
-      ERROR_CODES.NOT_FOUND,
-      "No active open class placement found for this enrollment",
-    );
+  if (!targetClass) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target class not found in this branch");
   }
+
+  const nextArmId = targetClassArmId ?? null;
+
+  if (!current) {
+    const enrollment = await tx.studentEnrollment.findFirst({
+      where: { id: enrollmentId, branchId },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+      },
+    });
+    if (!enrollment) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
+    }
+    if (enrollment.status !== "ACTIVE") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Only ACTIVE student enrollments can be assigned to a class",
+      );
+    }
+
+    const created = await tx.studentClassPlacement.create({
+      data: {
+        branchId,
+        studentEnrollmentId: enrollment.id,
+        schoolClassId: targetClass.id,
+        classArmId: nextArmId,
+        effectiveFrom: effectiveDate,
+        changeReason,
+        recordedByAccountId: actor.id,
+      },
+      include: {
+        schoolClass: { select: { id: true, name: true, code: true } },
+        classArm: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    return {
+      closedPlacement: null,
+      newPlacement: created,
+      student: enrollment.student,
+      previousClassName: "Unplaced",
+    };
+  }
+
   if (current.studentEnrollment.status !== "ACTIVE") {
     throw new ApiHttpError(
       409,
@@ -358,11 +399,6 @@ async function transferPlacementTx(
       "Only ACTIVE student enrollments can be reassigned to another class",
     );
   }
-  if (!targetClass) {
-    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Target class not found in this branch");
-  }
-
-  const nextArmId = targetClassArmId ?? null;
   if (current.schoolClassId === targetClass.id && current.classArmId === nextArmId) {
     throw new ApiHttpError(
       400,

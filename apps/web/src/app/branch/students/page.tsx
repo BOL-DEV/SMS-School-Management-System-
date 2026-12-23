@@ -347,8 +347,7 @@ export default function BranchStudentsPage() {
   const pageActiveEnrollmentIds = studentsPagination.paginatedItems
     .map((st) => {
       const latest = st.enrollments[0];
-      const activePlacement = latest?.classPlacements.find((p) => p.effectiveTo === null);
-      return latest?.status === "ACTIVE" && activePlacement ? latest.id : null;
+      return latest?.status === "ACTIVE" ? latest.id : null;
     })
     .filter((id): id is string => Boolean(id));
 
@@ -477,7 +476,7 @@ export default function BranchStudentsPage() {
                             );
                           }
                         }}
-                        className="rounded border-[var(--border-subtle)]"
+                        className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer"
                       />
                     </th>
                   )}
@@ -497,9 +496,7 @@ export default function BranchStudentsPage() {
                     (p) => p.effectiveTo === null,
                   );
                   const selectableEnrollmentId =
-                    latestEnrollment?.status === "ACTIVE" && activePlacement
-                      ? latestEnrollment.id
-                      : null;
+                    latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
                   const isChecked = selectableEnrollmentId
                     ? selectedEnrollmentIds.includes(selectableEnrollmentId)
                     : false;
@@ -520,7 +517,7 @@ export default function BranchStudentsPage() {
                                   : prev.filter((id) => id !== selectableEnrollmentId),
                               );
                             }}
-                            className="rounded border-[var(--border-subtle)] disabled:opacity-40"
+                            className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           />
                         </td>
                       )}
@@ -599,7 +596,6 @@ export default function BranchStudentsPage() {
                             )}
                           {latestEnrollment &&
                             latestEnrollment.status === "ACTIVE" &&
-                            activePlacement &&
                             canReassignClass && (
                               <SecondaryButton
                                 type="button"
@@ -609,15 +605,15 @@ export default function BranchStudentsPage() {
                                     enrollmentId: latestEnrollment.id,
                                     studentName: `${st.lastName} ${st.firstName}`,
                                     admissionNumber: st.admissionNumber,
-                                    currentClassId: activePlacement.schoolClass.id,
-                                    currentClassName: activePlacement.schoolClass.name,
+                                    currentClassId: activePlacement?.schoolClass.id ?? null,
+                                    currentClassName: activePlacement?.schoolClass.name ?? "Unplaced",
                                   });
                                   setReassignClassId("");
                                 }}
                                 className="py-1 px-2 text-[11px]"
                               >
                                 <ArrowLeftRight className="w-3 h-3" />
-                                <span>Reassign Class</span>
+                                <span>{activePlacement ? "Reassign Class" : "Assign Class"}</span>
                               </SecondaryButton>
                             )}
                           {latestEnrollment && latestEnrollment.status === "ACTIVE" && (
@@ -807,7 +803,7 @@ export default function BranchStudentsPage() {
       <ModalDialog
         open={Boolean(reassignTarget)}
         onClose={() => setReassignTarget(null)}
-        title="Reassign Student Class"
+        title={reassignTarget?.currentClassId ? "Reassign Student Class" : "Assign Student Class"}
         subtitle={
           reassignTarget
             ? `${reassignTarget.studentName} · ${reassignTarget.admissionNumber}`
