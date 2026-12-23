@@ -45,6 +45,7 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
+import { resolveDefaultTermStartDate } from "@/lib/academic-calendar";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 import type {
@@ -2087,6 +2088,10 @@ export default function PlatformBranchDetailPage() {
                             type="button"
                             onClick={() => {
                               setAddTermSession({ id: ses.id, name: ses.name });
+                              setNewTermName("");
+                              setNewTermStart(resolveDefaultTermStartDate(ses));
+                              setNewTermEnd("");
+                              setNewTermPromo(false);
                             }}
                             className="py-1 px-2 text-[11px]"
                           >
@@ -3289,7 +3294,26 @@ export default function PlatformBranchDetailPage() {
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="font-semibold block">Classes Offering This Subject</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-semibold block">Classes Offering This Subject</label>
+              {(detail?.schoolClasses ?? []).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedSubjectClassIds(
+                      selectedSubjectClassIds.length === (detail?.schoolClasses ?? []).length
+                        ? []
+                        : (detail?.schoolClasses ?? []).map((c) => c.id),
+                    )
+                  }
+                  className="text-[11px] font-semibold text-[var(--brand-secondary)] hover:underline"
+                >
+                  {selectedSubjectClassIds.length === (detail?.schoolClasses ?? []).length
+                    ? "Clear All"
+                    : "Select All"}
+                </button>
+              )}
+            </div>
             <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
               {(detail?.schoolClasses ?? []).map((c) => {
                 const checked = selectedSubjectClassIds.includes(c.id);

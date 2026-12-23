@@ -17,6 +17,7 @@ import {
   SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
+import { resolveDefaultTermStartDate } from "@/lib/academic-calendar";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 
@@ -195,8 +196,12 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     setSubjects(subRes.subjects);
     setClassSubjects(csRes.classSubjects);
     const activeSes = sRes.sessions.find((s) => s.status === "ACTIVE") ?? sRes.sessions[0];
-    if (!termSessionId && activeSes) setTermSessionId(activeSes.id);
+    if (!termSessionId && activeSes) {
+      setTermSessionId(activeSes.id);
+      setTermStart(resolveDefaultTermStartDate(activeSes));
+    }
     if (!subjectSessionId && activeSes) setSubjectSessionId(activeSes.id);
+    return sRes.sessions;
   }, [termSessionId, subjectSessionId]);
 
   useEffect(() => {
@@ -242,14 +247,22 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     setError(null);
     setNotice(null);
     try {
-      await apiFetch("/api/v1/academics/sessions", {
+      const created = await apiFetch<{ session: SessionItem }>("/api/v1/academics/sessions", {
         method: "POST",
         body: JSON.stringify({ name: sessionName, startDate: sessionStart, endDate: sessionEnd }),
       });
       setSessionName("");
+      setSessionStart("");
+      setSessionEnd("");
       setSessionModalOpen(false);
       setNotice("Academic session created.");
-      await refreshData();
+      const freshSessions = await refreshData();
+      if (!termName && !termEnd) {
+        const createdSession =
+          freshSessions.find((s) => s.id === created.session.id) ?? created.session;
+        setTermSessionId(createdSession.id);
+        setTermStart(resolveDefaultTermStartDate(createdSession));
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create session");
     }
@@ -299,7 +312,11 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
       });
       setEditSessionId(null);
       setNotice("Academic session updated.");
-      await refreshData();
+      const freshSessions = await refreshData();
+      if (!termName && !termEnd) {
+        const selected = freshSessions.find((s) => s.id === termSessionId);
+        setTermStart(resolveDefaultTermStartDate(selected));
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update session");
     }
@@ -323,7 +340,11 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
       });
       setEditTermId(null);
       setNotice("Academic term updated.");
-      await refreshData();
+      const freshSessions = await refreshData();
+      if (!termName && !termEnd) {
+        const selected = freshSessions.find((s) => s.id === termSessionId);
+        setTermStart(resolveDefaultTermStartDate(selected));
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update term");
     }
@@ -337,9 +358,15 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
       await apiFetch(`/api/v1/academics/sessions/${deleteSessionTarget.id}`, {
         method: "DELETE",
       });
+      const deletedId = deleteSessionTarget.id;
       setNotice(`Deleted academic session ${deleteSessionTarget.name}.`);
       setDeleteSessionTarget(null);
-      await refreshData();
+      const freshSessions = await refreshData();
+      if (termSessionId === deletedId) {
+        const nextSes = freshSessions.find((s) => s.status === "ACTIVE") ?? freshSessions[0];
+        setTermSessionId(nextSes?.id ?? "");
+        setTermStart(resolveDefaultTermStartDate(nextSes));
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to delete academic session");
     }
@@ -374,11 +401,12 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
         }),
       });
       setTermName("");
-      setTermStart("");
       setTermEnd("");
       setTermPromo(false);
       setNotice("Academic term added to session.");
-      await refreshData();
+      const freshSessions = await refreshData();
+      const targetSes = freshSessions.find((s) => s.id === termSessionId);
+      setTermStart(resolveDefaultTermStartDate(targetSes));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create term");
     }
@@ -629,7 +657,12 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                     <select
                       required
                       value={termSessionId}
-                      onChange={(e) => setTermSessionId(e.target.value)}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const selected = sessions.find((s) => s.id === nextId);
+                        setTermSessionId(nextId);
+                        setTermStart(resolveDefaultTermStartDate(selected));
+                      }}
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     >
                       <option value="">Select session...</option>
@@ -965,23 +998,45 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                         </option>
                       ))}
                     </select>
-                    <div className="max-h-36 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 space-y-1">
-                      {classes.map((c) => {
-                        const checked = selectedSubjectClassIds.includes(c.id);
-                        return (
-                          <label
-                            key={c.id}
-                            className="flex items-center gap-2 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer text-xs hover:bg-[var(--bg-surface-container)]"
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold">Classes Offering This Subject</span>
+                        {classes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedSubjectClassIds(
+                                selectedSubjectClassIds.length === classes.length
+                                  ? []
+                                  : classes.map((c) => c.id),
+                              )
+                            }
+                            className="text-[11px] font-semibold text-[var(--brand-secondary)] hover:underline"
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleSubjectClass(c.id)}
-                            />
-                            <span>{c.name}</span>
-                          </label>
-                        );
-                      })}
+                            {selectedSubjectClassIds.length === classes.length
+                              ? "Clear All"
+                              : "Select All"}
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-36 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 space-y-1">
+                        {classes.map((c) => {
+                          const checked = selectedSubjectClassIds.includes(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className="flex items-center gap-2 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer text-xs hover:bg-[var(--bg-surface-container)]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleSubjectClass(c.id)}
+                              />
+                              <span>{c.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
                     <PrimaryButton
                       type="submit"
