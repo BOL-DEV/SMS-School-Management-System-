@@ -294,13 +294,17 @@ export default function CreatePlatformOrganizationPage() {
 
                   <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
+                      <div
+                        className={`w-14 h-14 rounded-[var(--radius-md)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden shrink-0 ${
+                          orgLogoDraft ? "bg-white p-1" : "bg-[var(--bg-canvas)]"
+                        }`}
+                      >
                         {orgLogoDraft ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={orgLogoDraft.previewUrl}
                             alt="School logo preview"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         ) : (
                           <Building2 className="w-5 h-5 text-[var(--text-muted)]" />

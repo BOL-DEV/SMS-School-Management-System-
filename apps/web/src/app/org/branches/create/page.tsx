@@ -25,21 +25,6 @@ function deriveSlug(name: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function deriveCode(name: string): string {
-  const words = name
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9\s]/g, "")
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length === 0) return "";
-  if (words.length === 1) return words[0].slice(0, 6);
-  return words
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 6);
-}
-
 export default function CreateOrganizationBranchPage() {
   const router = useRouter();
   const feedback = useToast();
@@ -48,8 +33,6 @@ export default function CreateOrganizationBranchPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [codeTouched, setCodeTouched] = useState(false);
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [address, setAddress] = useState("");
@@ -89,19 +72,24 @@ export default function CreateOrganizationBranchPage() {
 
   const handleNameChange = (val: string) => {
     setName(val);
-    if (!codeTouched) setCode(deriveCode(val));
     if (!slugTouched) setSlug(deriveSlug(val));
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    const derivedCode =
+      (slug.trim() || name.trim())
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "BRANCH";
     try {
       const res = await apiFetch<{ branch: { slug: string; name: string } }>("/api/v1/branches", {
         method: "POST",
         body: JSON.stringify({
           name: name.trim(),
-          code: code.trim().toUpperCase(),
+          code: derivedCode.length >= 2 ? derivedCode : `${derivedCode}BR`,
           slug: slug.trim().toLowerCase(),
           ...(address.trim() ? { address: address.trim() } : {}),
           ...(phoneNumber.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
@@ -173,8 +161,8 @@ export default function CreateOrganizationBranchPage() {
             description="Core identity and campus location for this branch."
           >
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <label className="sm:col-span-2 flex flex-col gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="flex flex-col gap-1.5">
                   <span className="text-xs font-semibold">
                     Branch Name <span className="text-[var(--status-danger)]">*</span>
                   </span>
@@ -187,25 +175,6 @@ export default function CreateOrganizationBranchPage() {
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-semibold">
-                    Branch Code <span className="text-[var(--status-danger)]">*</span>
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={code}
-                    onChange={(e) => {
-                      setCodeTouched(true);
-                      setCode(e.target.value.toUpperCase());
-                    }}
-                    placeholder="e.g. VIC"
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="flex flex-col gap-1.5">
                   <span className="text-xs font-semibold">
                     URL Slug <span className="text-[var(--status-danger)]">*</span>
@@ -222,17 +191,18 @@ export default function CreateOrganizationBranchPage() {
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-semibold">Branch Phone (Optional)</span>
-                  <input
-                    type="text"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="+234 800 000 0000"
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                  />
-                </label>
               </div>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold">Branch Phone (Optional)</span>
+                <input
+                  type="text"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="+234 800 000 0000"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                />
+              </label>
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-xs font-semibold">Location / Address</span>
@@ -520,7 +490,6 @@ export default function CreateOrganizationBranchPage() {
                 disabled={
                   submitting ||
                   name.trim().length < 2 ||
-                  code.trim().length < 2 ||
                   slug.trim().length < 2 ||
                   (leadershipMode === "create" &&
                     (headFullName.trim().length < 2 || headPassword.length < 8))

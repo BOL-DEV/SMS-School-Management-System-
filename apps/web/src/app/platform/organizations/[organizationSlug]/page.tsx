@@ -219,7 +219,6 @@ export default function PlatformOrganizationWorkspacePage() {
   // Create branch modal inside org workspace
   const [createBranchOpen, setCreateBranchOpen] = useState(false);
   const [branchName, setBranchName] = useState("");
-  const [branchCode, setBranchCode] = useState("");
   const [branchSlug, setBranchSlug] = useState("");
   const [branchSlugTouched, setBranchSlugTouched] = useState(false);
   const [branchAddress, setBranchAddress] = useState("");
@@ -507,13 +506,19 @@ export default function PlatformOrganizationWorkspacePage() {
     if (!org) return;
     setError(null);
     setNotice(null);
+    const derivedCode =
+      (branchSlug.trim() || branchName.trim())
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "BRANCH";
     try {
       await apiFetch("/api/v1/branches", {
         method: "POST",
         body: JSON.stringify({
           organizationId: org.id,
           name: branchName,
-          code: branchCode.toUpperCase(),
+          code: derivedCode.length >= 2 ? derivedCode : `${derivedCode}BR`,
           slug: branchSlug.toLowerCase(),
           ...(branchAddress ? { address: branchAddress } : {}),
           ...(branchPhone ? { phoneNumber: branchPhone } : {}),
@@ -524,7 +529,6 @@ export default function PlatformOrganizationWorkspacePage() {
       setNotice(`Branch "${branchName}" created inside ${org.name}.`);
       setCreateBranchOpen(false);
       setBranchName("");
-      setBranchCode("");
       setBranchSlug("");
       setBranchSlugTouched(false);
       setBranchAddress("");
@@ -935,13 +939,13 @@ export default function PlatformOrganizationWorkspacePage() {
         subtitle={org ? org.slug : "Loading organization workspace..."}
         meta={
           org ? (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               {org.logoUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={org.logoUrl}
                   alt={`${org.name} logo`}
-                  className="w-7 h-7 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                  className="w-12 h-12 rounded-[var(--radius-md)] object-contain p-1 border border-[var(--border-subtle)] bg-white shrink-0"
                 />
               )}
               <StatusBadge status={org.status} dot>
@@ -1992,13 +1996,17 @@ export default function PlatformOrganizationWorkspacePage() {
                 {/* School Logo Upload */}
                 <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div className="w-14 h-14 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
+                    <div
+                      className={`w-16 h-16 rounded-[var(--radius-md)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden shrink-0 ${
+                        editLogoUrl ? "bg-white p-1.5" : "bg-[var(--bg-canvas)]"
+                      }`}
+                    >
                       {editLogoUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={editLogoUrl}
                           alt={`${org.name} logo`}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       ) : (
                         <Building2 className="w-6 h-6 text-[var(--text-muted)]" />
@@ -2329,32 +2337,19 @@ export default function PlatformOrganizationWorkspacePage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Branch Code</label>
-              <input
-                type="text"
-                required
-                value={branchCode}
-                onChange={(e) => setBranchCode(e.target.value.toUpperCase())}
-                placeholder="LEKKI"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Branch Slug</label>
-              <input
-                type="text"
-                required
-                value={branchSlug}
-                onChange={(e) => {
-                  setBranchSlugTouched(true);
-                  setBranchSlug(e.target.value.toLowerCase());
-                }}
-                placeholder="lekki-campus"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
-            </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Branch Slug</label>
+            <input
+              type="text"
+              required
+              value={branchSlug}
+              onChange={(e) => {
+                setBranchSlugTouched(true);
+                setBranchSlug(e.target.value.toLowerCase());
+              }}
+              placeholder="lekki-campus"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -2410,7 +2405,7 @@ export default function PlatformOrganizationWorkspacePage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={!branchName.trim() || !branchCode.trim() || !branchSlug.trim()}
+              disabled={!branchName.trim() || !branchSlug.trim()}
             >
               Create Branch
             </PrimaryButton>

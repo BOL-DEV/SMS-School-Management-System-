@@ -122,7 +122,6 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Create Branch" }).first().click();
   await expect(page).toHaveURL(/\/org\/branches\/create$/);
   await page.getByPlaceholder("e.g. Victoria Island Campus", { exact: true }).fill("Ikeja Campus");
-  await page.getByPlaceholder("e.g. VIC", { exact: true }).fill("IKEJA");
   await page.getByPlaceholder("e.g. victoria-island-campus", { exact: true }).fill("ikeja-campus");
   await page.getByRole("button", { name: "Create Branch" }).click();
   await expect(page).toHaveURL(/\/org\/branches\/ikeja-campus$/);

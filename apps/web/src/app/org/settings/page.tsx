@@ -349,12 +349,16 @@ export default function OrganizationSettingsPage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
                 <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center overflow-hidden shrink-0">
+                  <div
+                    className={`w-16 h-16 rounded-[var(--radius-md)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden shrink-0 ${
+                      org?.logoUrl ? "bg-white p-1.5" : "bg-[var(--bg-surface)]"
+                    }`}
+                  >
                     {org?.logoUrl ? (
                       <img
                         src={org.logoUrl}
                         alt={`${org.name} logo`}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     ) : (
                       <Building2 className="w-6 h-6 text-[var(--text-muted)]" />

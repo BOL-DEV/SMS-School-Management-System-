@@ -708,12 +708,18 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           {/* Brand Header */}
           <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
+              <div
+                className={`w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden ${
+                  account?.organizationLogoUrl && account.scopeType !== "PLATFORM"
+                    ? "bg-white p-0.5"
+                    : "bg-[var(--bg-surface-container)]"
+                }`}
+              >
                 {account?.organizationLogoUrl && account.scopeType !== "PLATFORM" ? (
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 ) : (
                   <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
@@ -846,7 +852,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
-                    className="w-6 h-6 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]"
+                    className="w-8 h-8 rounded-[var(--radius-sm)] object-contain p-0.5 bg-white border border-[var(--border-subtle)]"
                   />
                 ) : (
                   <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
