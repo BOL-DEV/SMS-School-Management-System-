@@ -158,7 +158,7 @@ export default function PlatformBranchDetailPage() {
     enrollmentId: string;
     fullName: string;
     admissionNumber: string;
-    currentClassId: string;
+    currentClassId: string | null;
     currentClassName: string;
   } | null>(null);
   const [reassignStudentClassId, setReassignStudentClassId] = useState("");
@@ -166,6 +166,9 @@ export default function PlatformBranchDetailPage() {
   // Create Class modal
   const [createClassOpen, setCreateClassOpen] = useState(false);
   const [newClassName, setNewClassName] = useState("");
+  const [newClassIsGraduating, setNewClassIsGraduating] = useState(false);
+  const [newClassAllowNextPromotion, setNewClassAllowNextPromotion] = useState(false);
+  const [newClassDefaultNextClassId, setNewClassDefaultNextClassId] = useState("");
 
   // Create Session & Term modals
   const [createSessionOpen, setCreateSessionOpen] = useState(false);
@@ -918,6 +921,12 @@ export default function PlatformBranchDetailPage() {
             branchId: detail.branch.id,
             name: newClassName.trim(),
             code: derivedCode,
+            isGraduatingClass: newClassIsGraduating,
+            allowNextClassPromotion: newClassIsGraduating ? newClassAllowNextPromotion : false,
+            defaultNextClassId:
+              newClassIsGraduating && newClassAllowNextPromotion
+                ? newClassDefaultNextClassId || null
+                : null,
           }),
         },
       );
@@ -925,6 +934,9 @@ export default function PlatformBranchDetailPage() {
       setNotice(`Created class ${created.schoolClass.name}.`);
       setCreateClassOpen(false);
       setNewClassName("");
+      setNewClassIsGraduating(false);
+      setNewClassAllowNextPromotion(false);
+      setNewClassDefaultNextClassId("");
       await loadDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to create class");
@@ -1771,7 +1783,7 @@ export default function PlatformBranchDetailPage() {
                             </td>
                             <td className="px-5 py-3 text-right">
                               <div className="inline-flex flex-wrap justify-end gap-1.5">
-                                {latest && latest.status === "ACTIVE" && placement && (
+                                {latest && latest.status === "ACTIVE" && (
                                   <SecondaryButton
                                     type="button"
                                     onClick={() => {
@@ -1779,14 +1791,14 @@ export default function PlatformBranchDetailPage() {
                                         enrollmentId: latest.id,
                                         fullName: `${st.lastName} ${st.firstName}`,
                                         admissionNumber: st.admissionNumber,
-                                        currentClassId: placement.schoolClass.id,
-                                        currentClassName: placement.schoolClass.name,
+                                        currentClassId: placement?.schoolClass.id ?? null,
+                                        currentClassName: placement?.schoolClass.name ?? "Unplaced",
                                       });
                                       setReassignStudentClassId("");
                                     }}
                                     className="py-1 px-2 text-[11px]"
                                   >
-                                    Reassign Class
+                                    {placement ? "Reassign Class" : "Assign Class"}
                                   </SecondaryButton>
                                 )}
                                 {portalAcc ? (
@@ -2778,7 +2790,7 @@ export default function PlatformBranchDetailPage() {
       <ModalDialog
         open={Boolean(reassignStudentTarget)}
         onClose={() => setReassignStudentTarget(null)}
-        title="Reassign Student Class"
+        title={reassignStudentTarget?.currentClassId ? "Reassign Student Class" : "Assign Student Class"}
         subtitle={
           reassignStudentTarget
             ? `${reassignStudentTarget.fullName} · ${reassignStudentTarget.admissionNumber}`
@@ -2880,6 +2892,56 @@ export default function PlatformBranchDetailPage() {
               Enter a direct class name such as SS 1 Science, SS 1 Art, or JSS 2.
             </p>
           </div>
+          <label className="flex items-start gap-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={newClassIsGraduating}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setNewClassIsGraduating(checked);
+                if (!checked) {
+                  setNewClassAllowNextPromotion(false);
+                  setNewClassDefaultNextClassId("");
+                }
+              }}
+              className="mt-0.5 rounded border-[var(--border-subtle)] bg-[var(--bg-canvas)] accent-[var(--accent-primary)]"
+            />
+            <span>Graduating Class (e.g. Primary 6, JSS 3, SS 3)</span>
+          </label>
+          {newClassIsGraduating && (
+            <div className="space-y-3 pl-5 border-l-2 border-[var(--border-subtle)]">
+              <label className="flex items-start gap-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={newClassAllowNextPromotion}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNewClassAllowNextPromotion(checked);
+                    if (!checked) setNewClassDefaultNextClassId("");
+                  }}
+                  className="mt-0.5 rounded border-[var(--border-subtle)] bg-[var(--bg-canvas)] accent-[var(--accent-primary)]"
+                />
+                <span>Also allow moving to next class (e.g. JSS 3 to SS 1 in this school)</span>
+              </label>
+              {newClassAllowNextPromotion && (
+                <div className="space-y-1">
+                  <label className="font-semibold block">Default Next Class (Optional)</label>
+                  <select
+                    value={newClassDefaultNextClassId}
+                    onChange={(e) => setNewClassDefaultNextClassId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  >
+                    <option value="">None (pick during promotion)</option>
+                    {(detail?.schoolClasses ?? []).map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setCreateClassOpen(false)}>
               Cancel

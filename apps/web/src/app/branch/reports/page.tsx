@@ -36,7 +36,6 @@ interface ReportCardRow {
   studentEnrollmentId: string;
   academicTermId: string | null;
   reportScope: "TERM" | "ANNUAL";
-  versionNumber: number;
   status: string;
   fileName: string | null;
   academicTerm?: { id: string; name: string } | null;
@@ -49,13 +48,6 @@ interface ReportCardRow {
   };
 }
 
-interface SessionItem {
-  id: string;
-  name: string;
-  status: string;
-  terms: Array<{ id: string; name: string; status: string }>;
-}
-
 interface ClassItem {
   id: string;
   name: string;
@@ -65,14 +57,8 @@ export default function BranchReportsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [cards, setCards] = useState<ReportCardRow[]>([]);
-  const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [portalEnabled, setPortalEnabled] = useState(false);
-
-  const [scope, setScope] = useState<"TERM" | "ANNUAL">("TERM");
-  const [sessionId, setSessionId] = useState("");
-  const [termId, setTermId] = useState("");
-  const [classId, setClassId] = useState("");
 
   const [search, setSearch] = useState("");
   const [scopeFilter, setScopeFilter] = useState<"ALL" | "TERM" | "ANNUAL">("ALL");
@@ -138,16 +124,14 @@ export default function BranchReportsPage() {
 
   const refreshData = useCallback(async (acct?: AuthAccountDto | null) => {
     const canManagePortal = Boolean(acct?.permissions.includes("portal.manage"));
-    const [cRes, sRes, clRes, psRes] = await Promise.all([
+    const [cRes, clRes, psRes] = await Promise.all([
       apiFetch<{ cards: ReportCardRow[] }>("/api/v1/reports/cards"),
-      apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
       canManagePortal
         ? apiFetch<{ settings: { portalEnabled: boolean } }>("/api/v1/portal/settings")
         : Promise.resolve(null),
     ]);
     setCards(cRes.cards);
-    setSessions(sRes.sessions);
     setClasses(clRes.classes);
     if (psRes) setPortalEnabled(psRes.settings.portalEnabled);
   }, []);
@@ -175,30 +159,6 @@ export default function BranchReportsPage() {
       active = false;
     };
   }, [router, refreshData, setError]);
-
-  const handleGenerateBatch = async (e: FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiFetch<{ cards: ReportCardRow[] }>("/api/v1/reports/batches", {
-        method: "POST",
-        body: JSON.stringify({
-          reportScope: scope,
-          ...(scope === "TERM" ? { academicTermId: termId, allowPartial: true } : { academicSessionId: sessionId }),
-          schoolClassId: classId,
-          autoPublish: true,
-        }),
-      });
-      setNotice(`Generated and published ${res.cards.length} report card PDF(s).`);
-      await refreshData(account);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Batch generation blocked");
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleTogglePortal = async () => {
     setError(null);
@@ -261,16 +221,12 @@ export default function BranchReportsPage() {
     }
   };
 
-  const allTerms = sessions.flatMap((s) =>
-    s.terms.map((t) => ({ id: t.id, label: `${s.name} · ${t.name}` })),
-  );
   const publishedCards = cards.filter((c) => c.status === "PUBLISHED").length;
   const revokedOrSuperseded = cards.filter(
     (c) => c.status === "REVOKED" || c.status === "SUPERSEDED",
   ).length;
   const canRevoke = Boolean(account?.permissions.includes("reports.revoke"));
   const canManagePortal = Boolean(account?.permissions.includes("portal.manage"));
-  const canGenerateReports = Boolean(account?.permissions.includes("reports.generate"));
 
   const filteredCards = cards.filter((c) => {
     if (c.status === "SUPERSEDED") return false;
@@ -293,7 +249,7 @@ export default function BranchReportsPage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Report Cards"]}
         title="Report Cards"
-        subtitle="Generate published term and annual PDF report cards per class and control student portal release."
+        subtitle="Manage issued student report cards, attach branch notes, customize templates, and control portal release."
         meta={
           canManagePortal ? (
             <StatusBadge status={portalEnabled ? "ACTIVE" : "SUSPENDED"} dot>
@@ -311,7 +267,7 @@ export default function BranchReportsPage() {
         }
       />
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KpiCard
           label="Generated Report Cards"
           value={cards.length}
@@ -344,92 +300,6 @@ export default function BranchReportsPage() {
         <InlineLoadingState label="Loading report cards..." />
       ) : (
         <div className="space-y-6">
-          {canGenerateReports && (
-            <SectionCard
-              title="Release Partial or Annual Report Cards"
-              description="Term report cards publish automatically once every offered subject in a class is published. Use this control to release available Term results early or publish Annual PDFs."
-            >
-            <form
-              onSubmit={handleGenerateBatch}
-              className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
-            >
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Report Scope</label>
-                <select
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value as "TERM" | "ANNUAL")}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  <option value="TERM">Term Report Card</option>
-                  <option value="ANNUAL">Annual Report Card</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">
-                  {scope === "TERM" ? "Academic Term" : "Academic Session"}
-                </label>
-                {scope === "TERM" ? (
-                  <select
-                    required
-                    value={termId}
-                    onChange={(e) => setTermId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">Select term...</option>
-                    {allTerms.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <select
-                    required
-                    value={sessionId}
-                    onChange={(e) => setSessionId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">Select session...</option>
-                    {sessions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Class</label>
-                <select
-                  required
-                  value={classId}
-                  onChange={(e) => setClassId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  <option value="">Select class...</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <PrimaryButton
-                type="submit"
-                disabled={
-                  submitting || (scope === "TERM" ? !termId : !sessionId) || !classId
-                }
-                className="w-full"
-              >
-                {submitting ? "Generating PDFs..." : "Generate & Publish PDFs"}
-              </PrimaryButton>
-            </form>
-          </SectionCard>
-          )}
-
           <SectionCard
             title={`Issued Report Cards (${filteredCards.length})`}
             noPadding
@@ -474,7 +344,7 @@ export default function BranchReportsPage() {
                 <EmptyState
                   icon={<FileText className="w-5 h-5" />}
                   title="No matching report cards"
-                  description="Publish class subject results first, then generate and publish report card PDFs above."
+                  description="Issued student report cards appear here once subject results are published or released."
                 />
               </div>
             ) : (
@@ -486,7 +356,6 @@ export default function BranchReportsPage() {
                       <th className="px-5 py-3">Class</th>
                       <th className="px-5 py-3">Period</th>
                       <th className="px-5 py-3">Scope</th>
-                      <th className="px-5 py-3">Version</th>
                       <th className="px-5 py-3">Status</th>
                       <th className="px-5 py-3 text-right">Action</th>
                     </tr>
@@ -513,9 +382,6 @@ export default function BranchReportsPage() {
                             {periodLabel}
                           </td>
                           <td className="px-5 py-3.5 font-mono-tabular text-xs">{c.reportScope}</td>
-                          <td className="px-5 py-3.5 font-mono-tabular text-xs">
-                            v{c.versionNumber}
-                          </td>
                           <td className="px-5 py-3.5">
                             <StatusBadge status={c.status} dot>
                               {c.status}
