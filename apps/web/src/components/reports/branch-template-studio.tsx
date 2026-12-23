@@ -187,11 +187,27 @@ export function BranchReportTemplateStudio({
     }
   };
 
+  const resolveValidHexColor = (value: string): string => {
+    const trimmed = value.trim();
+    const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+    if (/^#[0-9a-fA-F]{6}$/.test(withHash)) return withHash;
+    if (/^#[0-9a-fA-F]{3}$/.test(withHash)) {
+      const [, r, g, b] = withHash;
+      return `#${r}${r}${g}${g}${b}${b}`;
+    }
+    return DEFAULT_DEF.primaryColor;
+  };
+
   const buildCleanedDefinition = (): ReportTemplateDefinitionDto => ({
     ...def,
+    primaryColor: resolveValidHexColor(def.primaryColor),
     motto: def.motto?.trim() || undefined,
     headerSubtitle: def.headerSubtitle?.trim() || undefined,
     footerNote: def.footerNote?.trim() || undefined,
+    classTeacherSignatureLabel:
+      def.classTeacherSignatureLabel?.trim() || DEFAULT_DEF.classTeacherSignatureLabel,
+    principalSignatureLabel:
+      def.principalSignatureLabel?.trim() || DEFAULT_DEF.principalSignatureLabel,
     customPdfScript: def.mode === "custom" ? def.customPdfScript : undefined,
   });
 
@@ -199,6 +215,7 @@ export function BranchReportTemplateStudio({
     setPreviewing(true);
     setPreviewError(null);
     setError(null);
+    setNotice(null);
     try {
       const csrf = getCsrfTokenFromDocument();
       const response = await fetch("/api/v1/reports/templates/sample-pdf", {
@@ -227,7 +244,8 @@ export function BranchReportTemplateStudio({
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Downloaded sample report card PDF using the current form settings.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sample PDF preview failed");
     } finally {
@@ -293,7 +311,7 @@ export function BranchReportTemplateStudio({
         <div className="flex items-center gap-2">
           {activeVersionNum !== null && (
             <StatusBadge status="ACTIVE" dot>
-              Active · v{activeVersionNum}
+              Active
             </StatusBadge>
           )}
           <SecondaryButton
@@ -428,20 +446,24 @@ export function BranchReportTemplateStudio({
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
-                    disabled={!canEdit}
-                    value={def.primaryColor}
+                    disabled={!canEdit || (def.mode === "preset" && def.preset === "minimal")}
+                    value={resolveValidHexColor(def.primaryColor)}
                     onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
-                    className="h-9 w-12 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] cursor-pointer p-0.5"
+                    className="h-9 w-12 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] cursor-pointer p-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <input
                     type="text"
-                    disabled={!canEdit}
+                    disabled={!canEdit || (def.mode === "preset" && def.preset === "minimal")}
                     value={def.primaryColor}
                     onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
-                    pattern="^#[0-9a-fA-F]{6}$"
-                    className="flex-1 px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                    className="flex-1 px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular disabled:opacity-50"
                   />
                 </div>
+                {def.mode === "preset" && def.preset === "minimal" && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Minimal Monochrome prints in black &amp; slate; choose Modern or Classic to apply accent colors.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1 sm:col-span-2">

@@ -508,9 +508,9 @@ export async function generateSampleReportPdf(
             { gradeLabel: "F9", minScore: 0, maxScore: 44.99, remark: "Fail" },
           ],
     signatories: {
-      classTeacherName: actor.canSignAsClassTeacher ? actor.fullName : "Class Teacher",
+      classTeacherName: actor.canSignAsClassTeacher ? actor.fullName : null,
       classTeacherSignatureBuffer: actor.canSignAsClassTeacher ? actorSignatureBuffer : null,
-      principalName: principalAccount?.fullName ?? "Principal / Branch Head",
+      principalName: principalAccount?.fullName ?? null,
       principalSignatureBuffer,
     },
     templateDefinition,

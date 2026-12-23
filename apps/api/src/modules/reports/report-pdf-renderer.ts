@@ -407,26 +407,37 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           ellipsis: true,
         });
 
-      const subParts = [payload.school.branchName];
-      if (def.motto) subParts.push(def.motto);
-      else if (def.headerSubtitle) subParts.push(def.headerSubtitle);
-      else if (payload.school.address) subParts.push(payload.school.address);
+      const mottoText = def.motto || def.headerSubtitle || "";
+      const branchLine = payload.school.address
+        ? `${payload.school.branchName}  |  ${payload.school.address}`
+        : payload.school.branchName;
 
       doc
         .font("Helvetica")
         .fontSize(8.5)
         .fillColor("#e2e8f0")
-        .text(sanitizePdfText(subParts.join("  |  ")), textX, y + 32, {
+        .text(sanitizePdfText(branchLine), textX, y + 31, {
           width: textWidth,
           ellipsis: true,
         });
 
+      if (mottoText) {
+        doc
+          .font("Helvetica-Oblique")
+          .fontSize(8.2)
+          .fillColor("#f8fafc")
+          .text(sanitizePdfText(mottoText), textX, y + 43, {
+            width: textWidth,
+            ellipsis: true,
+          });
+      }
+
       if (payload.school.phone) {
         doc
           .font("Helvetica")
-          .fontSize(8)
+          .fontSize(7.8)
           .fillColor("#cbd5e1")
-          .text(sanitizePdfText(`Tel: ${payload.school.phone}`), textX, y + 46, {
+          .text(sanitizePdfText(`Tel: ${payload.school.phone}`), textX, y + (mottoText ? 55 : 45), {
             width: textWidth,
           });
       }
@@ -1022,7 +1033,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
     }
 
     // 6. Signature Block (Embeds Actual Class Teacher & Designated Branch Manager Signatures)
-    const sigSectionHeight = 76;
+    const sigSectionHeight = def.footerNote ? 92 : 76;
     if (y + sigSectionHeight > bottomLimit) {
       doc.addPage();
       drawPageChrome();

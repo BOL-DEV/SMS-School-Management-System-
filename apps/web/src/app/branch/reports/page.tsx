@@ -465,7 +465,7 @@ export default function BranchReportsPage() {
         <form onSubmit={handleRevokeCard} className="space-y-4 text-xs">
           <p className="text-[var(--text-muted)] leading-relaxed">
             Revoking removes this PDF from the Student Portal while keeping a permanent audit trail.
-            Re-generate a new batch later to publish an updated version.
+            Republish subject results later to issue an updated report card.
           </p>
           <div className="space-y-1">
             <label className="font-semibold block">Reason for Revocation</label>
