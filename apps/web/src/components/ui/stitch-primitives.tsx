@@ -394,12 +394,73 @@ export function PageLoadingState({
   );
 }
 
+function DisabledReasonWrapper({
+  disabled,
+  disabledReason,
+  fullWidth,
+  button,
+}: {
+  disabled?: boolean;
+  disabledReason?: string;
+  fullWidth: boolean;
+  button: React.ReactElement;
+}) {
+  const [coords, setCoords] = useState<{ top: number; left: number; placeBelow: boolean } | null>(
+    null,
+  );
+  const wrapperRef = useRef<HTMLSpanElement | null>(null);
+
+  if (!disabled || !disabledReason) {
+    return button;
+  }
+
+  const show = () => {
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const placeBelow = rect.top < 64;
+    const centerX = Math.min(Math.max(rect.left + rect.width / 2, 120), window.innerWidth - 120);
+    setCoords({
+      top: placeBelow ? rect.bottom + 8 : rect.top - 8,
+      left: centerX,
+      placeBelow,
+    });
+  };
+
+  return (
+    <span
+      ref={wrapperRef}
+      title={disabledReason}
+      onMouseEnter={show}
+      onMouseLeave={() => setCoords(null)}
+      onFocus={show}
+      onBlur={() => setCoords(null)}
+      className={`${fullWidth ? "flex w-full" : "inline-flex"} cursor-not-allowed`}
+    >
+      {button}
+      {coords && (
+        <span
+          role="tooltip"
+          style={{
+            top: coords.top,
+            left: coords.left,
+            transform: coords.placeBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
+          }}
+          className="fixed z-[100] pointer-events-none max-w-xs px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--text-primary)] shadow-xl text-center whitespace-normal"
+        >
+          {disabledReason}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function PrimaryButton({
   children,
   className = "",
+  disabledReason,
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { disabledReason?: string }) {
+  const button = (
     <button
       {...props}
       className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-[var(--brand-primary-ink)] text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
@@ -407,20 +468,37 @@ export function PrimaryButton({
       {children}
     </button>
   );
+  return (
+    <DisabledReasonWrapper
+      disabled={props.disabled}
+      disabledReason={disabledReason}
+      fullWidth={className.includes("w-full")}
+      button={button}
+    />
+  );
 }
 
 export function SecondaryButton({
   children,
   className = "",
+  disabledReason,
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { disabledReason?: string }) {
+  const button = (
     <button
       {...props}
       className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
     >
       {children}
     </button>
+  );
+  return (
+    <DisabledReasonWrapper
+      disabled={props.disabled}
+      disabledReason={disabledReason}
+      fullWidth={className.includes("w-full")}
+      button={button}
+    />
   );
 }
 

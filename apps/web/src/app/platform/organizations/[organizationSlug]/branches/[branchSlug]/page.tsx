@@ -1880,6 +1880,15 @@ export default function PlatformBranchDetailPage() {
                   <SecondaryButton
                     type="button"
                     disabled={detail.schoolClasses.length === 0 || detail.academicSessions.length === 0}
+                    disabledReason={
+                      detail.schoolClasses.length === 0 && detail.academicSessions.length === 0
+                        ? "Create a class and an academic session & term first."
+                        : detail.schoolClasses.length === 0
+                          ? "Create a class first before adding subjects."
+                          : detail.academicSessions.length === 0
+                            ? "Create a session and term first."
+                            : undefined
+                    }
                     onClick={() => openAddSubjectModal()}
                     className="py-1.5 px-3 text-xs"
                   >
@@ -1951,6 +1960,7 @@ export default function PlatformBranchDetailPage() {
                             <SecondaryButton
                               type="button"
                               disabled={detail.academicSessions.length === 0}
+                              disabledReason="Create a session and term first."
                               onClick={() => openAddSubjectModal(cl.id)}
                               className="py-1 px-2.5 text-[11px]"
                             >

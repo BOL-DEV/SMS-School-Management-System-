@@ -457,6 +457,7 @@ export default function TeacherReportsPage() {
                               <SecondaryButton
                                 type="button"
                                 disabled={selectedTermIds.length === 0 && !workspace?.activeTerm?.id}
+                                disabledReason="Create and activate an academic session and term first."
                                 onClick={() => void handleOpenNote(st.enrollmentId, st.fullName)}
                                 className="py-1 px-2.5 text-xs"
                               >

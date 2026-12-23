@@ -684,6 +684,11 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                   <PrimaryButton
                     type="submit"
                     disabled={!termSessionId || !termName.trim() || !termStart || !termEnd}
+                    disabledReason={
+                      sessions.length === 0
+                        ? "Create an academic session first."
+                        : "Select a session and enter the term name and dates."
+                    }
                     className="w-full"
                   >
                     Add Term to Session
@@ -984,6 +989,17 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                         !subjectName.trim() ||
                         selectedSubjectClassIds.length === 0 ||
                         !subjectSessionId
+                      }
+                      disabledReason={
+                        sessions.length === 0
+                          ? "Create a session and term first."
+                          : classes.length === 0
+                            ? "Add at least one class first."
+                            : !subjectName.trim()
+                              ? "Enter a subject name."
+                              : selectedSubjectClassIds.length === 0
+                                ? "Select at least one class."
+                                : undefined
                       }
                       className="w-full"
                     >

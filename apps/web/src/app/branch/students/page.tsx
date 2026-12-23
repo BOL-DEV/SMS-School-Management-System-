@@ -757,6 +757,13 @@ export default function BranchStudentsPage() {
             <PrimaryButton
               type="submit"
               disabled={!admNo.trim() || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
+              disabledReason={
+                sessions.length === 0
+                  ? "Create an academic session and term first."
+                  : classes.length === 0
+                    ? "Create at least one class first."
+                    : "Fill in all required student, session, and class fields."
+              }
             >
               Admit Student
             </PrimaryButton>

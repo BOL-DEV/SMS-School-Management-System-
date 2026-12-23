@@ -548,6 +548,17 @@ export default function BranchTeachersPage() {
                       !ctaClassId ||
                       Boolean(selectedClassHolder)
                     }
+                    disabledReason={
+                      sessions.length === 0
+                        ? "Create an academic session and term first."
+                        : classes.length === 0
+                          ? "Create at least one class first."
+                          : teachers.length === 0
+                            ? "Add a teacher first."
+                            : selectedClassHolder
+                              ? "End the current class teacher assignment first."
+                              : "Select a teacher, session, and class."
+                    }
                   >
                     {submitting ? "Assigning..." : "Assign Class Teacher"}
                   </PrimaryButton>
@@ -642,6 +653,15 @@ export default function BranchTeachersPage() {
                     type="submit"
                     disabled={
                       submitting || !stTeacherId || !stClassSubjectId || Boolean(selectedSubjectHolder)
+                    }
+                    disabledReason={
+                      classSubjects.length === 0
+                        ? "Create an academic session & term and add subjects to classes first."
+                        : teachers.length === 0
+                          ? "Add a teacher first."
+                          : selectedSubjectHolder
+                            ? "End the current subject assignment first."
+                            : "Select a teacher and class subject."
                     }
                   >
                     {submitting ? "Assigning..." : "Assign Subject Teacher"}

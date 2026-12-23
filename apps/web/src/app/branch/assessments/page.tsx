@@ -773,6 +773,17 @@ export default function BranchAssessmentsPage() {
                     roundedTotalCheck !== 100 ||
                     termSessionSubjects.length === 0
                   }
+                  disabledReason={
+                    !activeTerm
+                      ? "Create and activate an academic session and term first."
+                      : !activeScale
+                        ? "Save a branch grading scale first."
+                        : termSessionSubjects.length === 0
+                          ? "Add subjects to at least one class in this session first."
+                          : roundedTotalCheck !== 100
+                            ? "Assessment component scores must total 100."
+                            : undefined
+                  }
                   className="w-full"
                 >
                   {submittingStandard
