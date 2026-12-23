@@ -88,7 +88,7 @@ export default function PlatformOverviewPage() {
                 <span>Billing &amp; Revenue</span>
               </SecondaryButton>
             </Link>
-            <Link href="/platform/organizations?action=create">
+            <Link href="/platform/organizations/create">
               <PrimaryButton type="button">
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create Organization</span>
