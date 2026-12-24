@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { BookOpen, Calendar, Eye, GraduationCap, Layers, Plus, UserCheck, X } from "lucide-react";
+import { BookOpen, Calendar, Eye, GraduationCap, Layers, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -59,42 +59,6 @@ interface ClassSubjectItem {
   schoolClass: { id: string; name: string };
   subject: { id: string; name: string; code: string };
   academicSession?: { id: string; name: string; status: string };
-}
-
-interface ClassDetailTeacherRow {
-  id: string;
-  account: { id: string; username: string; fullName: string; status: string };
-  classTeacherAssignments: Array<{
-    id: string;
-    schoolClass: { id: string; name: string };
-    academicSession: { id: string; name: string };
-  }>;
-  teachingAssignments: Array<{
-    id: string;
-    classSubject: {
-      id: string;
-      schoolClass: { id: string; name: string };
-      subject: { id: string; name: string; code: string };
-    };
-  }>;
-}
-
-interface ClassDetailStudentRow {
-  id: string;
-  admissionNumber: string;
-  firstName: string;
-  lastName: string;
-  status: string;
-  enrollments: Array<{
-    id: string;
-    status: string;
-    academicSession: { id: string; name: string; status: string };
-    classPlacements: Array<{
-      id: string;
-      effectiveTo: string | null;
-      schoolClass: { id: string; name: string };
-    }>;
-  }>;
 }
 
 function deriveClassCode(name: string): string {
@@ -175,11 +139,6 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     defaultNextClassId: string;
   } | null>(null);
 
-  const [detailClass, setDetailClass] = useState<ClassItem | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTeachers, setDetailTeachers] = useState<ClassDetailTeacherRow[]>([]);
-  const [detailStudents, setDetailStudents] = useState<ClassDetailStudentRow[]>([]);
-
   const [subjectName, setSubjectName] = useState("");
   const [subjectSessionId, setSubjectSessionId] = useState("");
   const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
@@ -220,27 +179,6 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
       active = false;
     };
   }, [router, refreshData]);
-
-  const handleOpenClassDetails = async (cls: ClassItem) => {
-    setDetailClass(cls);
-    setDetailLoading(true);
-    setDetailTeachers([]);
-    setDetailStudents([]);
-    try {
-      const [tRes, stRes] = await Promise.all([
-        apiFetch<{ teachers: ClassDetailTeacherRow[] }>("/api/v1/teachers"),
-        apiFetch<{ students: ClassDetailStudentRow[] }>(
-          `/api/v1/students?schoolClassId=${encodeURIComponent(cls.id)}`,
-        ),
-      ]);
-      setDetailTeachers(tRes.teachers);
-      setDetailStudents(stRes.students);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to load class details");
-    } finally {
-      setDetailLoading(false);
-    }
-  };
 
   const handleCreateSession = async (e: FormEvent) => {
     e.preventDefault();
@@ -533,24 +471,6 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
   const totalTerms = sessions.reduce((acc, s) => acc + s.terms.length, 0);
   const activeTerm = activeSession?.terms.find((t) => t.status === "ACTIVE");
   const graduatingCount = classes.filter((c) => c.isGraduatingClass).length;
-
-  const detailSessionId = subjectSessionId || activeSession?.id || "";
-  const detailOfferings = detailClass
-    ? classSubjects.filter(
-        (cs) =>
-          cs.schoolClass.id === detailClass.id &&
-          (!detailSessionId || !cs.academicSession?.id || cs.academicSession.id === detailSessionId),
-      )
-    : [];
-  const detailClassTeachers = detailClass
-    ? detailTeachers.filter((t) =>
-        t.classTeacherAssignments.some(
-          (cta) =>
-            cta.schoolClass.id === detailClass.id &&
-            (!detailSessionId || cta.academicSession.id === detailSessionId),
-        ),
-      )
-    : [];
 
   return (
     <AppShell activeNav={mode === "sessions" ? "sessions" : "academics"} account={account}>
@@ -1139,14 +1059,12 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                             </td>
                             <td className="px-4 sm:px-5 py-3.5 text-right align-top">
                               <div className="inline-flex items-center justify-end gap-1.5">
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() => void handleOpenClassDetails(c)}
-                                  className="py-1.5 px-2.5 text-xs"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>Details</span>
-                                </SecondaryButton>
+                                <Link href={`/branch/academics/${encodeURIComponent(c.id)}`}>
+                                  <SecondaryButton type="button" className="py-1.5 px-2.5 text-xs">
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>Details</span>
+                                  </SecondaryButton>
+                                </Link>
                                 <SecondaryButton
                                   type="button"
                                   onClick={() => {
@@ -1470,154 +1388,6 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
             </PrimaryButton>
           </div>
         </form>
-      </ModalDialog>
-
-      <ModalDialog
-        open={Boolean(detailClass)}
-        onClose={() => setDetailClass(null)}
-        title={detailClass ? `${detailClass.name} — Class Details` : "Class Details"}
-        subtitle={
-          sessions.find((s) => s.id === detailSessionId)?.name
-            ? `Roster, Class Teacher, Subjects & Subject Teachers (${
-                sessions.find((s) => s.id === detailSessionId)!.name
-              })`
-            : "Roster, Class Teacher, Subjects & Subject Teachers"
-        }
-      >
-        {detailClass && (
-          <div className="space-y-4 text-xs">
-            {detailLoading ? (
-              <InlineLoadingState label="Loading class details..." />
-            ) : (
-              <>
-                <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 p-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                      Class Teacher
-                    </span>
-                    {detailClassTeachers.length > 0 ? (
-                      <div className="mt-1 space-y-0.5 font-semibold text-sm">
-                        {detailClassTeachers.map((ct) => (
-                          <div key={ct.id} className="flex items-center gap-1.5">
-                            <UserCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                            <span>{ct.account.fullName}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="mt-1 flex items-center gap-2">
-                        <span className="text-[var(--text-muted)]">Not assigned</span>
-                        <Link href="/branch/teachers" className="underline font-semibold">
-                          Assign
-                        </Link>
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                      Active Roster &amp; Progression
-                    </span>
-                    <p className="mt-1 text-sm font-semibold">
-                      {detailStudents.length} Student(s) · {detailOfferings.length} Subject(s)
-                    </p>
-                    {detailClass.isGraduatingClass && (
-                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                        {detailClass.allowNextClassPromotion
-                          ? `Graduating + Next Class${
-                              detailClass.defaultNextClass
-                                ? ` (${detailClass.defaultNextClass.name})`
-                                : ""
-                            }`
-                          : "Graduating Class"}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-semibold text-[var(--text-primary)]">
-                      Subjects &amp; Subject Teachers ({detailOfferings.length})
-                    </h4>
-                    <Link href="/branch/teachers" className="text-[11px] underline text-[var(--text-muted)]">
-                      Manage Assignments
-                    </Link>
-                  </div>
-                  {detailOfferings.length === 0 ? (
-                    <p className="text-[var(--text-muted)]">No subjects configured for this class.</p>
-                  ) : (
-                    <div className="max-h-44 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
-                      {detailOfferings.map((cs) => {
-                        const assignedTeachers = detailTeachers.filter((t) =>
-                          t.teachingAssignments.some((ta) => ta.classSubject.id === cs.id),
-                        );
-                        return (
-                          <div
-                            key={cs.id}
-                            className="px-3 py-2 flex items-center justify-between gap-2"
-                          >
-                            <span className="font-semibold">{cs.subject.name}</span>
-                            {assignedTeachers.length > 0 ? (
-                              <span className="text-[var(--text-muted)]">
-                                {assignedTeachers.map((t) => t.account.fullName).join(", ")}
-                              </span>
-                            ) : (
-                              <StatusBadge tone="warning">Unassigned</StatusBadge>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-semibold text-[var(--text-primary)]">
-                      Enrolled Students ({detailStudents.length})
-                    </h4>
-                    <Link href="/branch/students" className="text-[11px] underline text-[var(--text-muted)]">
-                      Manage Students
-                    </Link>
-                  </div>
-                  {detailStudents.length === 0 ? (
-                    <p className="text-[var(--text-muted)]">No students placed in {detailClass.name} yet.</p>
-                  ) : (
-                    <div className="max-h-48 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
-                      {detailStudents.map((st) => {
-                        const latestEnroll = st.enrollments[0];
-                        return (
-                          <div
-                            key={st.id}
-                            className="px-3 py-2 flex items-center justify-between gap-2"
-                          >
-                            <div>
-                              <span className="font-semibold">
-                                {st.lastName} {st.firstName}
-                              </span>
-                              <span className="ml-2 font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                                {st.admissionNumber}
-                              </span>
-                            </div>
-                            <StatusBadge status={latestEnroll?.status ?? st.status}>
-                              {latestEnroll?.status ?? st.status}
-                            </StatusBadge>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex justify-end pt-1">
-                  <SecondaryButton type="button" onClick={() => setDetailClass(null)}>
-                    Close
-                  </SecondaryButton>
-                </div>
-              </>
-            )}
-          </div>
-        )}
       </ModalDialog>
 
       <ModalDialog
