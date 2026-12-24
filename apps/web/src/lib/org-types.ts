@@ -23,6 +23,7 @@ export interface OrgBranchSummaryDto {
     username: string;
     email: string | null;
     phoneNumber: string | null;
+    roleName?: string | null;
   } | null;
   currentSession: { id: string; name: string; status: string } | null;
   currentTerm: {
@@ -225,6 +226,7 @@ export interface OrgBranchControlDetailDto {
       approvalMode: string;
       cumulativeVisibilityMode: string;
       annualResultMode: string;
+      principalSignatoryAccountId?: string | null;
     } | null;
     _count: {
       students: number;

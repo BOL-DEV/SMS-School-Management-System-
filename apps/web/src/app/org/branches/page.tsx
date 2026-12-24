@@ -284,6 +284,7 @@ export default function OrganizationBranchesPage() {
                             <p className="font-medium">{branch.branchHead.fullName}</p>
                             <p className="font-mono-tabular text-[var(--text-muted)]">
                               @{branch.branchHead.username}
+                              {branch.branchHead.roleName ? ` · ${branch.branchHead.roleName}` : ""}
                             </p>
                           </div>
                         ) : (

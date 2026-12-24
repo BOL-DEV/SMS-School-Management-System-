@@ -1054,10 +1054,16 @@ export async function getOrganizationOwnerOverview(actor: AuthAccountDto, idOrSl
             email: true,
             phoneNumber: true,
             status: true,
+            createdAt: true,
             teacherProfile: { select: { id: true } },
             accountRoles: {
               include: {
-                role: { select: { name: true } },
+                role: {
+                  select: {
+                    name: true,
+                    _count: { select: { rolePermissions: true } },
+                  },
+                },
               },
             },
           },
@@ -1090,19 +1096,24 @@ export async function getOrganizationOwnerOverview(actor: AuthAccountDto, idOrSl
     if (b.status === "ACTIVE") activeBranches += 1;
     if (b.status === "SUSPENDED" || b.status === "ARCHIVED") suspendedBranches += 1;
 
-    const hasBranchHeadRole = (u: (typeof b.userAccounts)[number]) =>
-      u.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head");
-    const isNonTeachingAdmin = (u: (typeof b.userAccounts)[number]) => !u.teacherProfile;
     const signatoryId = b.branchSettings?.principalSignatoryAccountId ?? null;
+    const permissionScore = (u: (typeof b.userAccounts)[number]) =>
+      u.accountRoles.reduce((sum, ar) => sum + ar.role._count.rolePermissions, 0);
+
+    const nonTeachingAdmins = b.userAccounts
+      .filter((u) => !u.teacherProfile)
+      .sort((a, z) => {
+        if (a.status !== z.status) return a.status === "ACTIVE" ? -1 : 1;
+        const scoreDiff = permissionScore(z) - permissionScore(a);
+        if (scoreDiff !== 0) return scoreDiff;
+        return a.createdAt.getTime() - z.createdAt.getTime();
+      });
 
     const branchHeadAccount =
       (signatoryId
-        ? b.userAccounts.find((u) => u.id === signatoryId && u.status === "ACTIVE")
+        ? b.userAccounts.find((u) => u.id === signatoryId && !u.teacherProfile)
         : undefined) ??
-      b.userAccounts.find((u) => u.status === "ACTIVE" && hasBranchHeadRole(u)) ??
-      b.userAccounts.find((u) => u.status === "ACTIVE" && isNonTeachingAdmin(u)) ??
-      b.userAccounts.find((u) => hasBranchHeadRole(u)) ??
-      b.userAccounts.find((u) => isNonTeachingAdmin(u)) ??
+      nonTeachingAdmins[0] ??
       null;
 
     const currentSession =
@@ -1198,6 +1209,8 @@ export async function getOrganizationOwnerOverview(actor: AuthAccountDto, idOrSl
             username: branchHeadAccount.username,
             email: branchHeadAccount.email,
             phoneNumber: branchHeadAccount.phoneNumber,
+            roleName:
+              branchHeadAccount.accountRoles.map((ar) => ar.role.name).join(", ") || null,
           }
         : null,
       currentSession: currentSession

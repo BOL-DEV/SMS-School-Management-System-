@@ -182,6 +182,10 @@ export async function createBranchAtomic(actor: AuthAccountDto, input: CreateBra
           roleId: branchHeadRole.id,
         },
       });
+      await tx.branchSettings.update({
+        where: { branchId: branch.id },
+        data: { principalSignatoryAccountId: createdHead.id },
+      });
     }
 
     return {
@@ -544,27 +548,6 @@ export async function assignBranchHead(
   const prisma = getPrismaClient();
 
   const result = await prisma.$transaction(async (tx) => {
-    let headRole = await tx.role.findFirst({
-      where: { branchId: branch.id, scopeType: "BRANCH", name: "Branch Head" },
-      select: { id: true },
-    });
-    if (!headRole) {
-      headRole = await tx.role.create({
-        data: {
-          name: "Branch Head",
-          scopeType: "BRANCH",
-          branchId: branch.id,
-          isSystemRole: true,
-        },
-        select: { id: true },
-      });
-      await assignPermissionsToRole(tx, headRole.id, BRANCH_HEAD_DEFAULT_PERMISSIONS);
-    }
-
-    await tx.accountRole.deleteMany({
-      where: { roleId: headRole.id },
-    });
-
     let assignedAccount: { id: string; username: string; fullName: string } | null = null;
     if (input.accountId) {
       const target = await tx.userAccount.findUnique({
@@ -577,6 +560,7 @@ export async function assignBranchHead(
           branchId: true,
           teacherProfile: { select: { id: true } },
           studentPortalAccount: { select: { id: true } },
+          accountRoles: { select: { roleId: true } },
         },
       });
       if (
@@ -593,15 +577,55 @@ export async function assignBranchHead(
         );
       }
 
-      await tx.accountRole.create({
-        data: { accountId: target.id, roleId: headRole.id },
-      });
+      if (target.accountRoles.length === 0) {
+        let fallbackRole = await tx.role.findFirst({
+          where: {
+            branchId: branch.id,
+            scopeType: "BRANCH",
+            name: { notIn: ["Class Teacher", "Subject Teacher", "Student Portal"] },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+        if (!fallbackRole) {
+          fallbackRole = await tx.role.create({
+            data: {
+              name: "Branch Head",
+              scopeType: "BRANCH",
+              branchId: branch.id,
+              isSystemRole: true,
+            },
+            select: { id: true },
+          });
+          await assignPermissionsToRole(tx, fallbackRole.id, BRANCH_HEAD_DEFAULT_PERMISSIONS);
+        }
+        await tx.accountRole.create({
+          data: { accountId: target.id, roleId: fallbackRole.id },
+        });
+      }
+
       assignedAccount = {
         id: target.id,
         username: target.username,
         fullName: target.fullName,
       };
     }
+
+    await tx.branchSettings.upsert({
+      where: { branchId: branch.id },
+      update: { principalSignatoryAccountId: assignedAccount?.id ?? null },
+      create: {
+        branchId: branch.id,
+        resultEntryMode: "SUBJECT_TEACHER",
+        approvalMode: "REQUIRES_APPROVAL",
+        absentScorePolicy: "REQUIRE_RESOLUTION",
+        excusedScorePolicy: "REQUIRE_RESOLUTION",
+        cumulativeVisibilityMode: "AFTER_EACH_TERM_PUBLICATION",
+        annualResultMode: "REQUIRED",
+        allowSingleTermCumulative: false,
+        principalSignatoryAccountId: assignedAccount?.id ?? null,
+      },
+    });
 
     return assignedAccount;
   });

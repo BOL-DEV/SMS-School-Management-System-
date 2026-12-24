@@ -83,12 +83,14 @@ export default function EditOrganizationBranchPage() {
               );
               setAnnualMode(d.branch.branchSettings.annualResultMode as "REQUIRED" | "OPTIONAL");
             }
-            const currentHead = d.branchAccounts.find(
-              (a) =>
-                !a.studentPortalAccount &&
-                !a.teacherProfile &&
-                a.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
-            );
+            const designatedId = d.branch.branchSettings?.principalSignatoryAccountId ?? null;
+            const currentHead =
+              (designatedId
+                ? d.branchAccounts.find(
+                    (a) => !a.studentPortalAccount && !a.teacherProfile && a.id === designatedId,
+                  )
+                : undefined) ??
+              d.branchAccounts.find((a) => !a.studentPortalAccount && !a.teacherProfile);
             setSelectedHeadId(currentHead?.id ?? "");
             setInitialHeadId(currentHead?.id ?? "");
           }

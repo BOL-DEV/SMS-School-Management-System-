@@ -1241,15 +1241,14 @@ export default function OrganizationBranchDetailsPage() {
     : null;
 
   const nonStudentAccounts = branchAccounts.filter((a) => !a.studentPortalAccount);
+  const nonTeachingAdmins = nonStudentAccounts.filter((a) => !a.teacherProfile);
+  const designatedSignatoryId = branch.branchSettings?.principalSignatoryAccountId ?? null;
   const branchHead =
-    nonStudentAccounts.find(
-      (a) =>
-        a.status === "ACTIVE" &&
-        a.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
-    ) ??
-    nonStudentAccounts.find((a) =>
-      a.accountRoles.some((ar) => ar.role.name.toLowerCase() === "branch head"),
-    ) ??
+    (designatedSignatoryId
+      ? nonTeachingAdmins.find((a) => a.id === designatedSignatoryId)
+      : undefined) ??
+    nonTeachingAdmins.find((a) => a.status === "ACTIVE") ??
+    nonTeachingAdmins[0] ??
     null;
 
   const nonTeachingAdminCount = adminAccounts.length;
@@ -1594,7 +1593,10 @@ export default function OrganizationBranchDetailsPage() {
                     <div className="min-w-0 flex-1 space-y-0.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold text-sm truncate">{branchHead.fullName}</p>
-                        <StatusBadge tone="info">Branch Head</StatusBadge>
+                        <StatusBadge tone="info">
+                          {branchHead.accountRoles.map((ar) => ar.role.name).join(", ") ||
+                            "Branch Lead"}
+                        </StatusBadge>
                       </div>
                       <p className="font-mono-tabular text-[var(--text-muted)] truncate">
                         @{branchHead.username}
