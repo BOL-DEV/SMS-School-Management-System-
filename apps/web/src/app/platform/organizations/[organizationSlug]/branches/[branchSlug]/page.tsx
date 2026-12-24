@@ -788,7 +788,7 @@ export default function PlatformBranchDetailPage() {
           admissionNumber: newStudentAdmNo.trim(),
           firstName: newStudentFirst.trim(),
           lastName: newStudentLast.trim(),
-          ...(newStudentGender.trim() ? { gender: newStudentGender.trim() } : {}),
+          gender: newStudentGender,
           ...(newStudentEmail.trim() ? { email: newStudentEmail.trim() } : {}),
           ...(newStudentEnrollNow && newStudentSessionId && newStudentClassId
             ? {
@@ -2662,14 +2662,21 @@ export default function PlatformBranchDetailPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="font-semibold block">Gender (Optional)</label>
-              <input
-                type="text"
+              <label htmlFor="platform-new-student-gender" className="font-semibold block">
+                Gender
+              </label>
+              <select
+                id="platform-new-student-gender"
+                aria-label="Gender"
+                required
                 value={newStudentGender}
                 onChange={(e) => setNewStudentGender(e.target.value)}
-                placeholder="Female / Male"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
+              >
+                <option value="">Select gender...</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2787,6 +2794,7 @@ export default function PlatformBranchDetailPage() {
                 !newStudentAdmNo.trim() ||
                 !newStudentFirst.trim() ||
                 !newStudentLast.trim() ||
+                !newStudentGender ||
                 (newStudentEnrollNow &&
                   (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
                 (newStudentPortalNow && newStudentPortalPwd.length < 8)

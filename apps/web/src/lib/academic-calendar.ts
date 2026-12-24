@@ -22,3 +22,4 @@ export function resolveDefaultTermStartDate(
   const latestTerm = [...terms].sort((a, b) => a.sequenceNumber - b.sequenceNumber).at(-1);
   return latestTerm?.endDate ? latestTerm.endDate.slice(0, 10) : session.startDate.slice(0, 10);
 }
+

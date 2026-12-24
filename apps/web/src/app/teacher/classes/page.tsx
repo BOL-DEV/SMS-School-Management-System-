@@ -70,6 +70,7 @@ function TeacherClassesContent() {
 
   const [admitOpen, setAdmitOpen] = useState(false);
   const [admNo, setAdmNo] = useState("");
+  const [gender, setGender] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [submittingStudent, setSubmittingStudent] = useState(false);
@@ -164,6 +165,7 @@ function TeacherClassesContent() {
           admissionNumber: admNo.trim(),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          gender,
           initialEnrollment: {
             academicSessionId: activeAssignment.academicSession.id,
             schoolClassId: activeAssignment.schoolClass.id,
@@ -173,6 +175,7 @@ function TeacherClassesContent() {
         }),
       });
       setAdmNo("");
+      setGender("");
       setFirstName("");
       setLastName("");
       setAdmitOpen(false);
@@ -746,16 +749,35 @@ function TeacherClassesContent() {
         }
       >
         <form onSubmit={handleRegisterClassStudent} autoComplete="off" className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Admission Number</label>
-            <input
-              type="text"
-              required
-              value={admNo}
-              onChange={(e) => setAdmNo(e.target.value)}
-              placeholder="e.g. ADM-2026-005"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Admission Number</label>
+              <input
+                type="text"
+                required
+                value={admNo}
+                onChange={(e) => setAdmNo(e.target.value)}
+                placeholder="e.g. ADM-2026-005"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="teacher-student-gender" className="text-xs font-semibold block">
+                Gender
+              </label>
+              <select
+                id="teacher-student-gender"
+                aria-label="Gender"
+                required
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="">Select gender...</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -788,7 +810,7 @@ function TeacherClassesContent() {
             <PrimaryButton
               type="submit"
               disabled={
-                submittingStudent || !admNo.trim() || !firstName.trim() || !lastName.trim()
+                submittingStudent || !admNo.trim() || !gender || !firstName.trim() || !lastName.trim()
               }
             >
               {submittingStudent ? "Registering..." : "Register Student"}

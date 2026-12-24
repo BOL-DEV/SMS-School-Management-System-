@@ -444,6 +444,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await expect(page.getByText(/Zainab/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Register Student" }).click();
   await page.getByPlaceholder("ADM-2026-001").fill(`ADM-E2E-${admin.suffix.slice(0, 4)}`);
+  await page.getByLabel("Gender").selectOption("Female");
   await page.getByPlaceholder("First Name").fill("Ngozi");
   await page.getByPlaceholder("Last Name").fill("Eze");
   await page.locator("form").getByRole("button", { name: "Register Student" }).click();

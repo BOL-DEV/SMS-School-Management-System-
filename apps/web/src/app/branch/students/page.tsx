@@ -86,6 +86,7 @@ export default function BranchStudentsPage() {
   const [admitModalOpen, setAdmitModalOpen] = useState(false);
 
   const [admNo, setAdmNo] = useState("");
+  const [gender, setGender] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [sessionId, setSessionId] = useState("");
@@ -160,6 +161,7 @@ export default function BranchStudentsPage() {
           admissionNumber: admNo,
           firstName,
           lastName,
+          gender,
           initialEnrollment: {
             academicSessionId: sessionId,
             schoolClassId: classId,
@@ -169,6 +171,7 @@ export default function BranchStudentsPage() {
         }),
       });
       setAdmNo("");
+      setGender("");
       setFirstName("");
       setLastName("");
       setSessionId("");
@@ -678,16 +681,35 @@ export default function BranchStudentsPage() {
         subtitle="Creates a branch-scoped student profile and places them into an academic session and class."
       >
         <form onSubmit={handleRegisterStudent} autoComplete="off" className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Admission Number</label>
-            <input
-              type="text"
-              required
-              value={admNo}
-              onChange={(e) => setAdmNo(e.target.value)}
-              placeholder="e.g. ADM-2026-001"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Admission Number</label>
+              <input
+                type="text"
+                required
+                value={admNo}
+                onChange={(e) => setAdmNo(e.target.value)}
+                placeholder="e.g. ADM-2026-001"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="branch-student-gender" className="text-xs font-semibold block">
+                Gender
+              </label>
+              <select
+                id="branch-student-gender"
+                aria-label="Gender"
+                required
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="">Select gender...</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -756,7 +778,7 @@ export default function BranchStudentsPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={!admNo.trim() || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
+              disabled={!admNo.trim() || !gender || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
               disabledReason={
                 sessions.length === 0
                   ? "Create an academic session and term first."

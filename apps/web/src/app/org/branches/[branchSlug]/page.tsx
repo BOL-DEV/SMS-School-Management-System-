@@ -702,7 +702,7 @@ export default function OrganizationBranchDetailsPage() {
           admissionNumber: newStudentAdmNo.trim(),
           firstName: newStudentFirst.trim(),
           lastName: newStudentLast.trim(),
-          ...(newStudentGender.trim() ? { gender: newStudentGender.trim() } : {}),
+          gender: newStudentGender,
           ...(newStudentEmail.trim() ? { email: newStudentEmail.trim() } : {}),
           ...(newStudentEnrollNow && newStudentSessionId && newStudentClassId
             ? {
@@ -2133,18 +2133,25 @@ export default function OrganizationBranchDetailsPage() {
                                 <SecondaryButton
                                   type="button"
                                   onClick={() => {
+                                    const rawGender = (st.gender ?? "").trim().toLowerCase();
+                                    const normalizedGender =
+                                      rawGender === "male"
+                                        ? "Male"
+                                        : rawGender === "female"
+                                          ? "Female"
+                                          : "";
                                     setEditStudentTarget({
                                       id: st.id,
                                       admissionNumber: st.admissionNumber,
                                       initialFirst: st.firstName.trim(),
                                       initialLast: st.lastName.trim(),
-                                      initialGender: (st.gender ?? "").trim(),
+                                      initialGender: normalizedGender,
                                       initialEmail: (st.email ?? "").trim(),
                                       initialStatus: st.status,
                                     });
                                     setEditStudentFirst(st.firstName);
                                     setEditStudentLast(st.lastName);
-                                    setEditStudentGender(st.gender ?? "");
+                                    setEditStudentGender(normalizedGender);
                                     setEditStudentEmail(st.email ?? "");
                                     setEditStudentStatus(st.status);
                                   }}
@@ -3131,14 +3138,21 @@ export default function OrganizationBranchDetailsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="font-semibold block">Gender (Optional)</label>
-              <input
-                type="text"
+              <label htmlFor="new-student-gender" className="font-semibold block">
+                Gender
+              </label>
+              <select
+                id="new-student-gender"
+                aria-label="Gender"
+                required
                 value={newStudentGender}
                 onChange={(e) => setNewStudentGender(e.target.value)}
-                placeholder="Female / Male"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
+              >
+                <option value="">Select gender...</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3256,6 +3270,7 @@ export default function OrganizationBranchDetailsPage() {
                 !newStudentAdmNo.trim() ||
                 !newStudentFirst.trim() ||
                 !newStudentLast.trim() ||
+                !newStudentGender ||
                 (newStudentEnrollNow &&
                   (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
                 (newStudentPortalNow && newStudentPortalPwd.length < 8)
@@ -3299,14 +3314,21 @@ export default function OrganizationBranchDetailsPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-semibold block">Gender (Optional)</label>
-              <input
-                type="text"
+              <label htmlFor="edit-student-gender" className="font-semibold block">
+                Gender
+              </label>
+              <select
+                id="edit-student-gender"
+                aria-label="Gender"
+                required
                 value={editStudentGender}
                 onChange={(e) => setEditStudentGender(e.target.value)}
-                placeholder="Female / Male"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
+              >
+                <option value="">Select gender...</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
             </div>
             <div className="space-y-1">
               <label className="font-semibold block">Status</label>
@@ -3343,7 +3365,8 @@ export default function OrganizationBranchDetailsPage() {
                 submitting ||
                 !isEditStudentDirty ||
                 !editStudentFirst.trim() ||
-                !editStudentLast.trim()
+                !editStudentLast.trim() ||
+                !editStudentGender
               }
             >
               {submitting ? "Saving..." : "Save Changes"}
