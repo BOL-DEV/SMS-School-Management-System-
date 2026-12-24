@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { ClassesSubjectsSection } from "@/components/academics/classes-subjects-section";
 import {
   BRANCH_PERMISSION_PRESETS,
   PermissionSelector,
@@ -85,7 +86,6 @@ export default function OrganizationBranchDetailsPage() {
   // Filters
   const [teacherSearch, setTeacherSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
-  const [classSearch, setClassSearch] = useState("");
 
   // Create / Edit Branch Admin modals
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
@@ -361,19 +361,9 @@ export default function OrganizationBranchDetailsPage() {
       st.lastName.toLowerCase().includes(q)
     );
   });
-  const filteredClasses = (detail?.schoolClasses ?? []).filter((cl) => {
-    const q = classSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      cl.name.toLowerCase().includes(q) ||
-      cl.classSubjects.some((cs) => cs.subject.name.toLowerCase().includes(q))
-    );
-  });
-
   const adminsPagination = usePagination(adminAccounts, 10);
   const teachersPagination = usePagination(filteredTeachers, 10);
   const studentsPagination = usePagination(filteredStudents, 10);
-  const classesPagination = usePagination(filteredClasses, 10);
 
   // Action handlers
   const handleToggleStatus = async () => {
@@ -2273,155 +2263,24 @@ export default function OrganizationBranchDetailsPage() {
 
       {/* 5. CLASSES & SUBJECTS */}
       {activeTab === "classes" && (
-        <SectionCard
-          title={`Classes & Subjects (${filteredClasses.length})`}
+        <ClassesSubjectsSection
+          titlePrefix="Classes & Subjects"
           description="Direct named classes and the subjects offered under each class."
-          noPadding
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-48">
-                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={classSearch}
-                  onChange={(e) => setClassSearch(e.target.value)}
-                  placeholder="Search class or subject..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
-                />
-              </div>
-              {canManageSubjects && (
-                <SecondaryButton
-                  type="button"
-                  disabled={detail.schoolClasses.length === 0 || academicSessions.length === 0}
-                  disabledReason={
-                    detail.schoolClasses.length === 0 && academicSessions.length === 0
-                      ? "Create a class and an academic session & term first."
-                      : detail.schoolClasses.length === 0
-                        ? "Create a class first before adding subjects."
-                        : academicSessions.length === 0
-                          ? "Create a session and term first."
-                          : undefined
-                  }
-                  onClick={() => openAddSubjectModal()}
-                  className="py-1.5 px-3 text-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Subject</span>
-                </SecondaryButton>
-              )}
-              {canManageAcademics && (
-                <PrimaryButton
-                  type="button"
-                  onClick={() => setCreateClassOpen(true)}
-                  className="py-1.5 px-3 text-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Class</span>
-                </PrimaryButton>
-              )}
-            </div>
+          emptyDescription="Create named classes for this branch, then add subjects directly under each class."
+          schoolClasses={detail.schoolClasses}
+          academicSessions={academicSessions}
+          canManageAcademics={canManageAcademics}
+          canManageSubjects={canManageSubjects}
+          onOpenCreateClass={() => setCreateClassOpen(true)}
+          onOpenAddSubject={(classId) => openAddSubjectModal(classId)}
+          onRemoveClassSubject={(id, subjectName, className) =>
+            void handleRemoveClassSubject(id, subjectName, className)
           }
-        >
-          {filteredClasses.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                icon={<BookOpen className="w-5 h-5" />}
-                title="No classes configured"
-                description="Create named classes for this branch, then add subjects directly under each class."
-              />
-            </div>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-5 py-3">Class</th>
-                      <th className="px-4 py-3">Subjects Offered</th>
-                      <th className="px-5 py-3 text-right">Controls</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {classesPagination.paginatedItems.map((cl) => (
-                      <tr key={cl.id}>
-                        <td className="px-5 py-3.5 font-semibold text-sm">{cl.name}</td>
-                        <td className="px-4 py-3.5">
-                          {cl.classSubjects.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {cl.classSubjects.map((cs) => (
-                                <StatusBadge key={cs.id} tone="info">
-                                  <span>
-                                    {cs.subject.name} · {cs.academicSession.name}
-                                  </span>
-                                  {canManageSubjects && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void handleRemoveClassSubject(
-                                          cs.id,
-                                          cs.subject.name,
-                                          cl.name,
-                                        )
-                                      }
-                                      title={`Remove ${cs.subject.name} from ${cl.name}`}
-                                      aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
-                                      className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </StatusBadge>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">No subjects added yet</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            {canManageAcademics && (
-                              <SecondaryButton
-                                type="button"
-                                onClick={() => {
-                                  setEditClassTarget({ id: cl.id, initialName: cl.name.trim() });
-                                  setEditClassName(cl.name);
-                                }}
-                                className="py-1 px-2.5 text-[11px]"
-                              >
-                                Edit
-                              </SecondaryButton>
-                            )}
-                            {canManageSubjects && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={academicSessions.length === 0}
-                                disabledReason="Create a session and term first."
-                                onClick={() => openAddSubjectModal(cl.id)}
-                                className="py-1 px-2.5 text-[11px]"
-                              >
-                                + Add Subject
-                              </SecondaryButton>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <TablePagination
-                page={classesPagination.page}
-                pageSize={classesPagination.pageSize}
-                totalItems={classesPagination.totalItems}
-                totalPages={classesPagination.totalPages}
-                startItem={classesPagination.startItem}
-                endItem={classesPagination.endItem}
-                onPageChange={classesPagination.setPage}
-                onPageSizeChange={classesPagination.setPageSize}
-              />
-            </>
-          )}
-        </SectionCard>
+          onEditClass={(cl) => {
+            setEditClassTarget({ id: cl.id, initialName: cl.name.trim() });
+            setEditClassName(cl.name);
+          }}
+        />
       )}
 
       {/* 6. ACADEMIC SESSIONS & TERMS */}

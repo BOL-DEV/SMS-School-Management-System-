@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { ClassesSubjectsSection } from "@/components/academics/classes-subjects-section";
 import {
   BRANCH_PERMISSION_PRESETS,
   PermissionSelector,
@@ -1148,7 +1149,6 @@ export default function PlatformBranchDetailPage() {
   const adminsPagination = usePagination(adminAccounts, 10);
   const teachersPagination = usePagination(detail?.teachers ?? [], 10);
   const studentsPagination = usePagination(detail?.students ?? [], 10);
-  const classesPagination = usePagination(detail?.schoolClasses ?? [], 10);
   const activityPagination = usePagination(detail?.branchActivity ?? [], 15);
 
   const isSubjectTeacherMode =
@@ -1872,119 +1872,18 @@ export default function PlatformBranchDetailPage() {
 
           {/* 6. CLASSES (includes direct class-first Subject management) */}
           {activeSection === "classes" && (
-            <SectionCard
-              title={`Classes (${detail.schoolClasses.length})`}
+            <ClassesSubjectsSection
+              titlePrefix="Classes"
               description="Direct named academic classes and the subjects offered under each class."
-              noPadding
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  <SecondaryButton
-                    type="button"
-                    disabled={detail.schoolClasses.length === 0 || detail.academicSessions.length === 0}
-                    disabledReason={
-                      detail.schoolClasses.length === 0 && detail.academicSessions.length === 0
-                        ? "Create a class and an academic session & term first."
-                        : detail.schoolClasses.length === 0
-                          ? "Create a class first before adding subjects."
-                          : detail.academicSessions.length === 0
-                            ? "Create a session and term first."
-                            : undefined
-                    }
-                    onClick={() => openAddSubjectModal()}
-                    className="py-1.5 px-3 text-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Subject</span>
-                  </SecondaryButton>
-                  <PrimaryButton
-                    type="button"
-                    onClick={() => setCreateClassOpen(true)}
-                    className="py-1.5 px-3 text-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Create Class</span>
-                  </PrimaryButton>
-                </div>
+              emptyDescription="Create direct named classes above for this branch, then add subjects under them."
+              schoolClasses={detail.schoolClasses}
+              academicSessions={detail.academicSessions}
+              onOpenCreateClass={() => setCreateClassOpen(true)}
+              onOpenAddSubject={(classId) => openAddSubjectModal(classId)}
+              onRemoveClassSubject={(id, subjectName, className) =>
+                void handleRemoveClassSubject(id, subjectName, className)
               }
-            >
-              {detail.schoolClasses.length === 0 ? (
-                <EmptyState
-                  icon={<BookOpen className="w-5 h-5" />}
-                  title="No classes configured"
-                  description="Create direct named classes above for this branch, then add subjects under them."
-                />
-              ) : (
-                <>
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-5 py-3">Class</th>
-                        <th className="px-4 py-3">Subjects Offered</th>
-                        <th className="px-5 py-3 text-right">Controls</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {classesPagination.paginatedItems.map((cl) => (
-                        <tr key={cl.id}>
-                          <td className="px-5 py-3.5 font-semibold text-sm">{cl.name}</td>
-                          <td className="px-4 py-3.5">
-                            {cl.classSubjects.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {cl.classSubjects.map((cs) => (
-                                  <StatusBadge key={cs.id} tone="info">
-                                    <span>
-                                      {cs.subject.name} · {cs.academicSession.name}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void handleRemoveClassSubject(
-                                          cs.id,
-                                          cs.subject.name,
-                                          cl.name,
-                                        )
-                                      }
-                                      title={`Remove ${cs.subject.name} from ${cl.name}`}
-                                      aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
-                                      className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  </StatusBadge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-[var(--text-muted)]">No subjects added yet</span>
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <SecondaryButton
-                              type="button"
-                              disabled={detail.academicSessions.length === 0}
-                              disabledReason="Create a session and term first."
-                              onClick={() => openAddSubjectModal(cl.id)}
-                              className="py-1 px-2.5 text-[11px]"
-                            >
-                              + Add Subject
-                            </SecondaryButton>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <TablePagination
-                    page={classesPagination.page}
-                    pageSize={classesPagination.pageSize}
-                    totalItems={classesPagination.totalItems}
-                    totalPages={classesPagination.totalPages}
-                    startItem={classesPagination.startItem}
-                    endItem={classesPagination.endItem}
-                    onPageChange={classesPagination.setPage}
-                    onPageSizeChange={classesPagination.setPageSize}
-                  />
-                </>
-              )}
-            </SectionCard>
+            />
           )}
 
           {/* 7. ACADEMIC SESSIONS & TERMS */}

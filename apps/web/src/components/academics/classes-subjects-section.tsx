@@ -1,0 +1,289 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Plus, Search, X } from "lucide-react";
+import {
+  EmptyState,
+  PrimaryButton,
+  SectionCard,
+  SecondaryButton,
+  StatusBadge,
+  TablePagination,
+  usePagination,
+} from "@/components/ui/stitch-primitives";
+
+export interface ClassesSubjectsSessionItem {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface ClassesSubjectsClassItem {
+  id: string;
+  name: string;
+  code: string;
+  displayOrder: number | null;
+  arms: Array<{ id: string; name: string }>;
+  classSubjects: Array<{
+    id: string;
+    subject: { id: string; name: string; code: string };
+    academicSession: { id: string; name: string };
+  }>;
+}
+
+interface ClassesSubjectsSectionProps {
+  titlePrefix?: string;
+  description?: string;
+  emptyDescription?: string;
+  schoolClasses: ClassesSubjectsClassItem[];
+  academicSessions: ClassesSubjectsSessionItem[];
+  canManageAcademics?: boolean;
+  canManageSubjects?: boolean;
+  onOpenCreateClass: () => void;
+  onOpenAddSubject: (classId?: string) => void;
+  onRemoveClassSubject: (classSubjectId: string, subjectName: string, className: string) => void;
+  onEditClass?: (cls: ClassesSubjectsClassItem) => void;
+}
+
+/**
+ * Shared Classes & Subjects table card with natural class sorting,
+ * session filtering (eliminating repetitive per-chip session suffixes),
+ * and single-row inline action controls.
+ */
+export function ClassesSubjectsSection({
+  titlePrefix = "Classes & Subjects",
+  description = "Direct named classes and the subjects offered under each class.",
+  emptyDescription = "Create named classes for this branch, then add subjects directly under each class.",
+  schoolClasses,
+  academicSessions,
+  canManageAcademics = true,
+  canManageSubjects = true,
+  onOpenCreateClass,
+  onOpenAddSubject,
+  onRemoveClassSubject,
+  onEditClass,
+}: ClassesSubjectsSectionProps) {
+  const [classSearch, setClassSearch] = useState("");
+  const activeSession = useMemo(
+    () => academicSessions.find((s) => s.status === "ACTIVE") ?? null,
+    [academicSessions],
+  );
+  const [sessionFilter, setSessionFilter] = useState<string>("__INIT__");
+
+  const resolvedSessionFilter = useMemo(() => {
+    if (academicSessions.length === 0) return "ALL";
+    if (sessionFilter === "__INIT__") {
+      return activeSession?.id ?? "ALL";
+    }
+    if (sessionFilter !== "ALL" && !academicSessions.some((s) => s.id === sessionFilter)) {
+      return activeSession?.id ?? "ALL";
+    }
+    return sessionFilter;
+  }, [academicSessions, activeSession, sessionFilter]);
+
+  useEffect(() => {
+    if (sessionFilter === "__INIT__" && academicSessions.length > 0 && activeSession) {
+      setSessionFilter(activeSession.id);
+    }
+  }, [academicSessions.length, activeSession, sessionFilter]);
+
+  const sortedAndFiltered = useMemo(() => {
+    const q = classSearch.trim().toLowerCase();
+    return [...schoolClasses]
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
+      )
+      .filter((cl) => {
+        if (!q) return true;
+        return (
+          cl.name.toLowerCase().includes(q) ||
+          cl.classSubjects.some(
+            (cs) =>
+              (resolvedSessionFilter === "ALL" ||
+                cs.academicSession.id === resolvedSessionFilter) &&
+              cs.subject.name.toLowerCase().includes(q),
+          )
+        );
+      });
+  }, [schoolClasses, classSearch, resolvedSessionFilter]);
+
+  const pagination = usePagination(sortedAndFiltered, 10);
+
+  return (
+    <SectionCard
+      title={`${titlePrefix} (${sortedAndFiltered.length})`}
+      description={description}
+      noPadding
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-44 sm:w-48">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={classSearch}
+              onChange={(e) => setClassSearch(e.target.value)}
+              placeholder="Search class or subject..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+            />
+          </div>
+          {academicSessions.length > 0 && (
+            <select
+              aria-label="Filter subjects by academic session"
+              value={resolvedSessionFilter}
+              onChange={(e) => setSessionFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+            >
+              {academicSessions.map((ses) => (
+                <option key={ses.id} value={ses.id}>
+                  {ses.name} {ses.status === "ACTIVE" ? "(Active)" : `(${ses.status})`}
+                </option>
+              ))}
+              <option value="ALL">All Sessions</option>
+            </select>
+          )}
+          {canManageSubjects && (
+            <SecondaryButton
+              type="button"
+              disabled={schoolClasses.length === 0 || academicSessions.length === 0}
+              disabledReason={
+                schoolClasses.length === 0 && academicSessions.length === 0
+                  ? "Create a class and an academic session & term first."
+                  : schoolClasses.length === 0
+                    ? "Create a class first before adding subjects."
+                    : academicSessions.length === 0
+                      ? "Create a session and term first."
+                      : undefined
+              }
+              onClick={() => onOpenAddSubject()}
+              className="py-1.5 px-3 text-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Subject</span>
+            </SecondaryButton>
+          )}
+          {canManageAcademics && (
+            <PrimaryButton
+              type="button"
+              onClick={onOpenCreateClass}
+              className="py-1.5 px-3 text-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Class</span>
+            </PrimaryButton>
+          )}
+        </div>
+      }
+    >
+      {sortedAndFiltered.length === 0 ? (
+        <div className="p-6">
+          <EmptyState
+            icon={<BookOpen className="w-5 h-5" />}
+            title="No classes configured"
+            description={emptyDescription}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-5 py-3 w-[1%] whitespace-nowrap">Class</th>
+                  <th className="px-4 py-3">Subjects Offered</th>
+                  <th className="px-5 py-3 w-[1%] whitespace-nowrap text-right">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {pagination.paginatedItems.map((cl) => {
+                  const visibleSubjects = cl.classSubjects
+                    .filter(
+                      (cs) =>
+                        resolvedSessionFilter === "ALL" ||
+                        cs.academicSession.id === resolvedSessionFilter,
+                    )
+                    .sort((a, b) => a.subject.name.localeCompare(b.subject.name));
+
+                  return (
+                    <tr key={cl.id} className="hover:bg-[var(--bg-surface-container)]/35">
+                      <td className="px-5 py-3.5 font-semibold text-sm whitespace-nowrap align-top">
+                        {cl.name}
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        {visibleSubjects.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {visibleSubjects.map((cs) => (
+                              <StatusBadge key={cs.id} tone="info">
+                                <span>
+                                  {resolvedSessionFilter === "ALL"
+                                    ? `${cs.subject.name} · ${cs.academicSession.name}`
+                                    : cs.subject.name}
+                                </span>
+                                {canManageSubjects && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onRemoveClassSubject(cs.id, cs.subject.name, cl.name)
+                                    }
+                                    title={`Remove ${cs.subject.name} from ${cl.name}`}
+                                    aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
+                                    className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </StatusBadge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">
+                            {cl.classSubjects.length > 0
+                              ? "No subjects in selected session"
+                              : "No subjects added yet"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right whitespace-nowrap align-top">
+                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                          {canManageAcademics && onEditClass && (
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => onEditClass(cl)}
+                              className="py-1 px-2.5 text-[11px] whitespace-nowrap"
+                            >
+                              Edit
+                            </SecondaryButton>
+                          )}
+                          {canManageSubjects && (
+                            <SecondaryButton
+                              type="button"
+                              disabled={academicSessions.length === 0}
+                              disabledReason="Create a session and term first."
+                              onClick={() => onOpenAddSubject(cl.id)}
+                              className="py-1 px-2.5 text-[11px] whitespace-nowrap"
+                            >
+                              + Add Subject
+                            </SecondaryButton>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={pagination.totalItems}
+            totalPages={pagination.totalPages}
+            startItem={pagination.startItem}
+            endItem={pagination.endItem}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
+        </>
+      )}
+    </SectionCard>
+  );
+}
