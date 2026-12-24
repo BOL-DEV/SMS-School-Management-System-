@@ -308,7 +308,7 @@ export default function PlatformConfigurationPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[var(--text-muted)]">
               {config?.updatedBy
-                ? `Last updated by @${config.updatedBy.username} on ${config.updatedAt.slice(0, 10)}`
+                ? `Last updated by ${config.updatedBy.username} on ${config.updatedAt.slice(0, 10)}`
                 : "Default baseline configuration active"}
             </span>
             <PrimaryButton type="submit" disabled={!isConfigDirty || saving}>

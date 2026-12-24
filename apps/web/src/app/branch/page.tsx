@@ -7,7 +7,6 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
   AlertTriangle,
   BookOpen,
-  Calendar,
   ClipboardCheck,
   GraduationCap,
   Users,
@@ -109,21 +108,11 @@ export default function BranchConsolePage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<BranchOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [switchingContext, setSwitchingContext] = useState(false);
 
-  const loadOverview = useCallback(
-    async (branchId: string, academicSessionId?: string, academicTermId?: string) => {
-      const qs = new URLSearchParams();
-      if (academicSessionId) qs.set("academicSessionId", academicSessionId);
-      if (academicTermId) qs.set("academicTermId", academicTermId);
-      const query = qs.toString();
-      const res = await apiFetch<BranchOverviewResponse>(
-        `/api/v1/branches/${branchId}/overview${query ? `?${query}` : ""}`,
-      );
-      setOverview(res);
-    },
-    [],
-  );
+  const loadOverview = useCallback(async (branchId: string) => {
+    const res = await apiFetch<BranchOverviewResponse>(`/api/v1/branches/${branchId}/overview`);
+    setOverview(res);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -156,30 +145,6 @@ export default function BranchConsolePage() {
       active = false;
     };
   }, [router, loadOverview, feedback]);
-
-  const handleSessionChange = async (sessionId: string) => {
-    if (!account?.branchId) return;
-    setSwitchingContext(true);
-    try {
-      await loadOverview(account.branchId, sessionId);
-    } catch (err) {
-      feedback.error(err instanceof ApiClientError ? err.message : "Failed to switch session");
-    } finally {
-      setSwitchingContext(false);
-    }
-  };
-
-  const handleTermChange = async (termId: string) => {
-    if (!account?.branchId || !overview?.selectedSessionId) return;
-    setSwitchingContext(true);
-    try {
-      await loadOverview(account.branchId, overview.selectedSessionId, termId);
-    } catch (err) {
-      feedback.error(err instanceof ApiClientError ? err.message : "Failed to switch term");
-    } finally {
-      setSwitchingContext(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -305,50 +270,7 @@ export default function BranchConsolePage() {
   }
 
   return (
-    <AppShell
-      activeNav="branch"
-      account={account}
-      topMeta={
-        overview && overview.sessions.length > 0 ? (
-          <div className="hidden sm:flex items-center gap-1.5">
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-mono-tabular">
-              <Calendar className="w-3 h-3 text-[var(--text-muted)]" />
-              <select
-                aria-label="Branch academic session"
-                disabled={switchingContext}
-                value={activeSession?.id ?? ""}
-                onChange={(e) => void handleSessionChange(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer"
-              >
-                {overview.sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {activeSession && activeSession.terms.length > 0 && (
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand-primary)]" />
-                <select
-                  aria-label="Branch term"
-                  disabled={switchingContext}
-                  value={activeTerm?.id ?? ""}
-                  onChange={(e) => void handleTermChange(e.target.value)}
-                  className="bg-transparent outline-none cursor-pointer"
-                >
-                  {activeSession.terms.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        ) : undefined
-      }
-    >
+    <AppShell activeNav="branch" account={account}>
       <PageHeader
         title={`${getTimeGreeting()}, ${account?.fullName ?? "Branch Head"}`}
         subtitle={`Here's ${branchName}'s academic and operational overview.`}

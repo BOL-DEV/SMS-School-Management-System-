@@ -1104,9 +1104,10 @@ function StudentPortalContent() {
               >
                 <div className="space-y-4 text-xs">
                   <div>
-                    <span className="text-[var(--text-muted)] block">Portal Username</span>
+                    <span className="text-[var(--text-muted)] block">Sign-In Credentials</span>
                     <span className="font-mono-tabular font-semibold mt-0.5 block">
-                      @{account?.username}
+                      {overview.student.admissionNumber}
+                      {account?.username ? ` · ${account.username}` : ""}
                     </span>
                   </div>
                   <div>

@@ -204,10 +204,7 @@ export default function TeacherAssignmentsPage() {
                       >
                         <div>
                           <p className="font-semibold text-sm">
-                            {reqItem.teacherProfile.account.fullName}{" "}
-                            <span className="font-mono-tabular font-normal text-[var(--text-muted)]">
-                              (@{reqItem.teacherProfile.account.username})
-                            </span>
+                            {reqItem.teacherProfile.account.fullName}
                           </p>
                           <p className="text-[var(--text-muted)] mt-0.5">
                             Requesting: {reqItem.classSubject.schoolClass.name}{" "}

@@ -131,6 +131,13 @@ export default function BranchTeachersPage() {
     setSessions(sRes.sessions);
     setClasses(cRes.classes);
     setClassSubjects(csRes.classSubjects);
+    const activeSessions = sRes.sessions.filter((s) => s.status === "ACTIVE");
+    const defaultSessionId = activeSessions[0]?.id ?? sRes.sessions[0]?.id ?? "";
+    setCtaSessionId((prev) =>
+      prev && (activeSessions.length > 0 ? activeSessions : sRes.sessions).some((s) => s.id === prev)
+        ? prev
+        : defaultSessionId,
+    );
     if (settingsRes?.settings) {
       setResultEntryMode(settingsRes.settings.resultEntryMode);
     }
@@ -170,7 +177,7 @@ export default function BranchTeachersPage() {
       setTeacherEmail("");
       setTempPass("");
       setAddModalOpen(false);
-      feedback.success(`Teacher onboarded cleanly (@${res.account.username}).`);
+      feedback.success(`Teacher onboarded cleanly (${res.account.username}).`);
       await refreshData(account?.branchId);
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to create teacher");
@@ -303,7 +310,7 @@ export default function BranchTeachersPage() {
         method: "POST",
         body: JSON.stringify({ newPassword: resetPassword }),
       });
-      feedback.success(`Password updated for @${resetTarget.username}.`);
+      feedback.success(`Password updated for ${resetTarget.fullName}.`);
       setResetTarget(null);
       setResetPassword("");
     } catch (err) {
@@ -484,7 +491,7 @@ export default function BranchTeachersPage() {
                         <option value="">Select teacher...</option>
                         {teachers.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.account.fullName} (@{t.account.username})
+                            {t.account.fullName}
                           </option>
                         ))}
                       </select>
@@ -497,12 +504,22 @@ export default function BranchTeachersPage() {
                         onChange={(e) => setCtaSessionId(e.target.value)}
                         className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                       >
-                        <option value="">Select session...</option>
-                        {sessions.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.status})
-                          </option>
-                        ))}
+                        {(() => {
+                          const activeSessions = sessions.filter((s) => s.status === "ACTIVE");
+                          const selectable = activeSessions.length > 0 ? activeSessions : sessions;
+                          return (
+                            <>
+                              {selectable.length === 0 && (
+                                <option value="">No active session...</option>
+                              )}
+                              {selectable.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name} ({s.status})
+                                </option>
+                              ))}
+                            </>
+                          );
+                        })()}
                       </select>
                     </div>
                   </div>
@@ -614,7 +631,7 @@ export default function BranchTeachersPage() {
                         <option value="">Select teacher...</option>
                         {teachers.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.account.fullName} (@{t.account.username})
+                            {t.account.fullName}
                           </option>
                         ))}
                     </select>
@@ -712,7 +729,7 @@ export default function BranchTeachersPage() {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search teacher or @username..."
+                    placeholder="Search teacher or username..."
                     className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                   />
                 </div>
@@ -766,7 +783,7 @@ export default function BranchTeachersPage() {
                         <td className="px-5 py-3.5">
                           <p className="font-semibold">{t.account.fullName}</p>
                           <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                            @{t.account.username}
+                            {t.account.username}
                             {t.account.email ? ` · ${t.account.email}` : ""}
                           </p>
                         </td>
@@ -959,7 +976,7 @@ export default function BranchTeachersPage() {
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
         title="Reset Teacher Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetTeacherPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">

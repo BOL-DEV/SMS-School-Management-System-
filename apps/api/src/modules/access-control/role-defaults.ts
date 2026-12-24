@@ -184,7 +184,7 @@ async function allocateUniqueScopedRoleName(
   }
 
   for (let i = 1; i <= 50; i++) {
-    const suffix = i === 1 ? ` (@${username})` : ` (@${username} ${i})`;
+    const suffix = i === 1 ? ` (${username})` : ` (${username} ${i})`;
     const maxBase = Math.max(2, 100 - suffix.length);
     const candidate = `${cleanDesired.slice(0, maxBase).trimEnd()}${suffix}`;
     const clash = await findRoleByNameCi(tx, scopeType, organizationId, branchId, candidate);

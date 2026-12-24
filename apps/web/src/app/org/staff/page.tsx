@@ -145,7 +145,7 @@ export default function OrganizationStaffPage() {
           password: staffPassword,
         }),
       });
-      feedback.success(`Created @${res.account.username} (${res.account.fullName}).`);
+      feedback.success(`Created ${res.account.fullName} (${res.account.username}).`);
       setStaffName("");
       setStaffRoleName("");
       setStaffEmail("");
@@ -197,7 +197,7 @@ export default function OrganizationStaffPage() {
           permissionKeys: editPermKeys,
         }),
       });
-      feedback.success(`Updated access for @${editTarget.username}.`);
+      feedback.success(`Updated access for ${editTarget.fullName}.`);
       setEditTarget(null);
       await loadData();
     } catch (err) {
@@ -214,7 +214,7 @@ export default function OrganizationStaffPage() {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
-      feedback.success(`@${acc.username} is now ${nextStatus}.`);
+      feedback.success(`${acc.fullName} is now ${nextStatus}.`);
       await loadData();
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to change status");
@@ -230,7 +230,7 @@ export default function OrganizationStaffPage() {
         method: "POST",
         body: JSON.stringify({ password: resetPassword }),
       });
-      feedback.success(`Password updated for @${resetTarget.username}.`);
+      feedback.success(`Password updated for ${resetTarget.fullName}.`);
       setResetTarget(null);
       setResetPassword("");
     } catch (err) {
@@ -449,7 +449,7 @@ export default function OrganizationStaffPage() {
                     <td className="px-5 py-3.5">
                       <p className="font-semibold">{acc.fullName}</p>
                       <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                        @{acc.username}
+                        {acc.username}
                         {acc.email ? ` · ${acc.email}` : ""}
                       </p>
                     </td>
@@ -691,7 +691,7 @@ export default function OrganizationStaffPage() {
         open={Boolean(editTarget)}
         onClose={() => setEditTarget(null)}
         title="Edit Administrator Permissions"
-        subtitle={editTarget ? `@${editTarget.username}` : undefined}
+        subtitle={editTarget ? editTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveEdit} className="space-y-4">
@@ -763,7 +763,7 @@ export default function OrganizationStaffPage() {
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
         title="Reset Account Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <label className="flex flex-col gap-1.5">

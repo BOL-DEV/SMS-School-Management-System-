@@ -419,7 +419,7 @@ export default function OrganizationBranchDetailsPage() {
         method: "POST",
         body: JSON.stringify({ password: resetTempPassword }),
       });
-      feedback.success(`Password updated for @${resetTarget.username}.`);
+      feedback.success(`Password updated for ${resetTarget.fullName}.`);
       setResetTarget(null);
       setResetTempPassword("");
       await reload();
@@ -452,7 +452,7 @@ export default function OrganizationBranchDetailsPage() {
           }),
         },
       );
-      feedback.success(`Created branch administrator @${res.account.username}.`);
+      feedback.success(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setNewAdminName("");
       setNewAdminRoleName("");
@@ -506,7 +506,7 @@ export default function OrganizationBranchDetailsPage() {
           permissionKeys: editAdminPermKeys,
         }),
       });
-      feedback.success(`Updated @${editAdminTarget.username}.`);
+      feedback.success(`Updated ${editAdminFullName.trim()}.`);
       setEditAdminTarget(null);
       await reload();
     } catch (err) {
@@ -536,7 +536,7 @@ export default function OrganizationBranchDetailsPage() {
           }),
         },
       );
-      feedback.success(`Created teacher @${res.account.username} (${res.account.fullName}).`);
+      feedback.success(`Created teacher ${res.account.fullName} (${res.account.username}).`);
       setCreateTeacherOpen(false);
       setNewTeacherName("");
       setNewTeacherEmail("");
@@ -561,7 +561,7 @@ export default function OrganizationBranchDetailsPage() {
           email: editTeacherEmail.trim() || null,
         }),
       });
-      feedback.success(`Updated teacher @${editTeacherTarget.username}.`);
+      feedback.success(`Updated teacher ${editTeacherName.trim()}.`);
       setEditTeacherTarget(null);
       await reload();
     } catch (err) {
@@ -723,7 +723,7 @@ export default function OrganizationBranchDetailsPage() {
       }
 
       feedback.success(
-        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` · Portal @${portalUsername}` : ""}.`,
+        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` · Portal enabled (${portalUsername})` : ""}.`,
       );
       setCreateStudentOpen(false);
       setNewStudentAdmNo("");
@@ -844,7 +844,7 @@ export default function OrganizationBranchDetailsPage() {
         },
       );
       feedback.success(
-        `Provisioned portal @${res.account.username} for ${provisionPortalStudent.fullName}.`,
+        `Provisioned portal login (${res.account.username}) for ${provisionPortalStudent.fullName}.`,
       );
       setProvisionPortalStudent(null);
       setProvisionPortalPwd("");
@@ -1626,7 +1626,7 @@ export default function OrganizationBranchDetailsPage() {
                         </StatusBadge>
                       </div>
                       <p className="font-mono-tabular text-[var(--text-muted)] truncate">
-                        @{branchHead.username}
+                        {branchHead.username}
                         {branchHead.email ? ` · ${branchHead.email}` : ""}
                       </p>
                       {branchHead.phoneNumber && (
@@ -1736,7 +1736,7 @@ export default function OrganizationBranchDetailsPage() {
                         <td className="px-5 py-3">
                           <p className="font-semibold text-sm">{acc.fullName}</p>
                           <p className="font-mono-tabular text-[var(--text-muted)]">
-                            @{acc.username}
+                            {acc.username}
                           </p>
                         </td>
                         <td className="px-4 py-3 hidden sm:table-cell">
@@ -1875,7 +1875,7 @@ export default function OrganizationBranchDetailsPage() {
                         <td className="px-5 py-3">
                           <p className="font-semibold text-sm">{t.account.fullName}</p>
                           <p className="font-mono-tabular text-[var(--text-muted)]">
-                            @{t.account.username}
+                            {t.account.username}
                             {t.account.email ? ` · ${t.account.email}` : ""}
                           </p>
                         </td>
@@ -2140,12 +2140,12 @@ export default function OrganizationBranchDetailsPage() {
                           <td className="px-4 py-3">
                             {portalAcc ? (
                               <div className="space-y-0.5">
-                                <p className="font-mono-tabular font-semibold">
-                                  @{portalAcc.username}
-                                </p>
                                 <StatusBadge status={portalAcc.status} dot>
-                                  {portalAcc.status}
+                                  {portalAcc.status === "ACTIVE" ? "Enabled" : portalAcc.status}
                                 </StatusBadge>
+                                <p className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                                  {portalAcc.username}
+                                </p>
                               </div>
                             ) : (
                               <span className="text-[var(--text-muted)]">No portal login</span>
@@ -2604,7 +2604,7 @@ export default function OrganizationBranchDetailsPage() {
           setResetTempPassword("");
         }}
         title="Reset Account Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
@@ -2722,7 +2722,7 @@ export default function OrganizationBranchDetailsPage() {
         open={Boolean(editAdminTarget)}
         onClose={() => setEditAdminTarget(null)}
         title="Edit Branch Administrator"
-        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        subtitle={editAdminTarget ? editAdminTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleUpdateBranchAdmin} className="space-y-4 text-xs">
@@ -2839,7 +2839,7 @@ export default function OrganizationBranchDetailsPage() {
         open={Boolean(editTeacherTarget)}
         onClose={() => setEditTeacherTarget(null)}
         title="Edit Teacher Details"
-        subtitle={editTeacherTarget ? `@${editTeacherTarget.username}` : undefined}
+        subtitle={editTeacherTarget ? editTeacherTarget.username : undefined}
       >
         <form onSubmit={handleUpdateTeacher} className="space-y-3.5 text-xs">
           <div className="space-y-1">
@@ -2892,11 +2892,15 @@ export default function OrganizationBranchDetailsPage() {
               onChange={(e) => setAssignClassSessionId(e.target.value)}
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             >
-              {academicSessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.status})
-                </option>
-              ))}
+              {(() => {
+                const active = academicSessions.filter((s) => s.status === "ACTIVE");
+                const list = active.length > 0 ? active : academicSessions;
+                return list.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.status})
+                  </option>
+                ));
+              })()}
             </select>
           </div>
           <div className="space-y-1">

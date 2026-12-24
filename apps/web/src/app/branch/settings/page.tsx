@@ -76,6 +76,7 @@ export default function BranchSettingsPage() {
   const [branchAccounts, setBranchAccounts] = useState<BranchAdminAccountItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [togglingUploadWindow, setTogglingUploadWindow] = useState(false);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
@@ -169,7 +170,6 @@ export default function BranchSettingsPage() {
             cumulativeVisibilityMode: settings.cumulativeVisibilityMode,
             annualResultMode: settings.annualResultMode,
             allowSingleTermCumulative: settings.allowSingleTermCumulative,
-            resultUploadOpen: settings.resultUploadOpen,
             showSubjectPosition: settings.showSubjectPosition,
             showClassPosition: settings.showClassPosition,
             principalSignatoryAccountId: settings.principalSignatoryAccountId ?? null,
@@ -189,6 +189,40 @@ export default function BranchSettingsPage() {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to save branch settings");
     } finally {
       setSavingPolicy(false);
+    }
+  };
+
+  const handleToggleUploadWindow = async () => {
+    if (!account?.branchId || !settings || !canEditPolicy || togglingUploadWindow) return;
+    const nextOpen = !settings.resultUploadOpen;
+    setTogglingUploadWindow(true);
+    try {
+      const res = await apiFetch<{ settings: BranchSettingsDto }>(
+        `/api/v1/branches/${account.branchId}/settings`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            resultUploadOpen: nextOpen,
+          }),
+        },
+      );
+      setSettings((prev) =>
+        prev ? { ...prev, resultUploadOpen: res.settings.resultUploadOpen } : prev,
+      );
+      setInitialSettings((prev) =>
+        prev ? { ...prev, resultUploadOpen: res.settings.resultUploadOpen } : prev,
+      );
+      feedback.success(
+        res.settings.resultUploadOpen
+          ? "Result upload window opened. Teachers can now enter, edit & submit scores."
+          : "Result upload window closed. Score uploads are now locked.",
+      );
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to update result upload window",
+      );
+    } finally {
+      setTogglingUploadWindow(false);
     }
   };
 
@@ -224,7 +258,7 @@ export default function BranchSettingsPage() {
           permissionKeys: adminPermKeys,
         }),
       });
-      feedback.success(`Created branch administrator @${res.account.username}.`);
+      feedback.success(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setAdminFullName("");
       setAdminRoleName("");
@@ -273,7 +307,7 @@ export default function BranchSettingsPage() {
           permissionKeys: editAdminPermKeys,
         }),
       });
-      feedback.success(`Updated @${editAdminTarget.username}.`);
+      feedback.success(`Updated ${editAdminFullName.trim()}.`);
       setEditAdminTarget(null);
       await loadSettingsData(account.branchId);
     } catch (err) {
@@ -307,7 +341,7 @@ export default function BranchSettingsPage() {
         method: "POST",
         body: JSON.stringify({ newPassword: resetPassword }),
       });
-      feedback.success(`Password updated for @${resetTarget.username}.`);
+      feedback.success(`Password updated for ${resetTarget.fullName}.`);
       setResetTarget(null);
       setResetPassword("");
     } catch (err) {
@@ -342,7 +376,6 @@ export default function BranchSettingsPage() {
       initialSettings &&
       (settings.resultEntryMode !== initialSettings.resultEntryMode ||
         settings.approvalMode !== initialSettings.approvalMode ||
-        settings.resultUploadOpen !== initialSettings.resultUploadOpen ||
         settings.showSubjectPosition !== initialSettings.showSubjectPosition ||
         settings.showClassPosition !== initialSettings.showClassPosition ||
         (settings.principalSignatoryAccountId ?? null) !==
@@ -378,75 +411,104 @@ export default function BranchSettingsPage() {
       />
 
       {settings && (
-        <SectionCard
-          title={
-            <div className="flex items-center gap-2">
-              <Settings2 className="w-4 h-4 text-[var(--text-muted)]" />
-              <h2 className="text-sm font-semibold">Result Entry &amp; Approval Policy</h2>
+        <div className="space-y-6">
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-sm font-semibold">Result Upload Window</h2>
+                <StatusBadge tone={settings.resultUploadOpen ? "success" : "warning"} dot>
+                  Upload Window: {settings.resultUploadOpen ? "OPEN" : "CLOSED"}
+                </StatusBadge>
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                {settings.resultUploadOpen
+                  ? "Teachers can currently enter, edit, and submit term scores. Click the toggle to lock uploads immediately."
+                  : "Score entry and submissions are currently locked. Click the toggle to reopen uploads immediately."}
+              </p>
             </div>
-          }
-          description="Control whether teachers can currently upload scores, who enters results, and whether submissions publish immediately or require Branch approval."
-          actions={
-            <StatusBadge tone={settings.resultUploadOpen ? "success" : "warning"} dot>
-              Upload Window: {settings.resultUploadOpen ? "OPEN" : "CLOSED"}
-            </StatusBadge>
-          }
-        >
-          <form onSubmit={handleSaveSettings} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Result Upload Window</label>
-                <select
-                  aria-label="Result Upload Window"
-                  disabled={!canEditPolicy}
-                  value={settings.resultUploadOpen ? "OPEN" : "CLOSED"}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      resultUploadOpen: e.target.value === "OPEN",
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
-                >
-                  <option value="OPEN">OPEN — Teachers can enter, edit &amp; submit</option>
-                  <option value="CLOSED">CLOSED — Score uploads locked</option>
-                </select>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Result Upload Window"
+              aria-checked={settings.resultUploadOpen}
+              disabled={!canEditPolicy || togglingUploadWindow}
+              onClick={() => void handleToggleUploadWindow()}
+              className={`inline-flex items-center justify-center gap-2.5 px-3.5 py-2 rounded-[var(--radius-md)] border text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
+                settings.resultUploadOpen
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  settings.resultUploadOpen
+                    ? "bg-emerald-500"
+                    : "bg-neutral-400 dark:bg-neutral-600"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    settings.resultUploadOpen ? "translate-x-[18px]" : "translate-x-1"
+                  }`}
+                />
+              </span>
+              <span>
+                {togglingUploadWindow
+                  ? "Updating..."
+                  : settings.resultUploadOpen
+                    ? "Open"
+                    : "Closed"}
+              </span>
+            </button>
+          </div>
+
+          <SectionCard
+            title={
+              <div className="flex items-center gap-2">
+                <Settings2 className="w-4 h-4 text-[var(--text-muted)]" />
+                <h2 className="text-sm font-semibold">Result Entry &amp; Approval Policy</h2>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Result Entry Mode</label>
-                <select
-                  disabled={!canEditPolicy}
-                  value={settings.resultEntryMode}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      resultEntryMode: e.target.value as BranchSettingsDto["resultEntryMode"],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
-                >
-                  <option value="CLASS_TEACHER">CLASS_TEACHER</option>
-                  <option value="SUBJECT_TEACHER">SUBJECT_TEACHER</option>
-                </select>
+            }
+            description="Control who enters results, whether submissions publish immediately or require Branch approval, and report card display rules."
+          >
+            <form onSubmit={handleSaveSettings} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold">Result Entry Mode</label>
+                  <select
+                    disabled={!canEditPolicy}
+                    value={settings.resultEntryMode}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        resultEntryMode: e.target.value as BranchSettingsDto["resultEntryMode"],
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                  >
+                    <option value="CLASS_TEACHER">CLASS_TEACHER</option>
+                    <option value="SUBJECT_TEACHER">SUBJECT_TEACHER</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold">Approval Mode</label>
+                  <select
+                    disabled={!canEditPolicy}
+                    value={settings.approvalMode}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        approvalMode: e.target.value as BranchSettingsDto["approvalMode"],
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                  >
+                    <option value="DIRECT_PUBLISH">DIRECT_PUBLISH</option>
+                    <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
+                  </select>
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Approval Mode</label>
-                <select
-                  disabled={!canEditPolicy}
-                  value={settings.approvalMode}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      approvalMode: e.target.value as BranchSettingsDto["approvalMode"],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
-                >
-                  <option value="DIRECT_PUBLISH">DIRECT_PUBLISH</option>
-                  <option value="REQUIRES_APPROVAL">REQUIRES_APPROVAL</option>
-                </select>
-              </div>
-            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs cursor-pointer">
@@ -517,7 +579,7 @@ export default function BranchSettingsPage() {
                   <option value="">None designated yet</option>
                   {(settings.eligibleSignatories ?? []).map((adm) => (
                     <option key={adm.id} value={adm.id}>
-                      {adm.fullName} (@{adm.username})
+                      {adm.fullName}
                     </option>
                   ))}
                 </select>
@@ -561,6 +623,7 @@ export default function BranchSettingsPage() {
             )}
           </form>
         </SectionCard>
+        </div>
       )}
 
       <SectionCard
@@ -646,7 +709,7 @@ export default function BranchSettingsPage() {
                         <td className="px-5 py-3">
                           <p className="font-semibold text-sm">{adm.fullName}</p>
                           <p className="font-mono-tabular text-[var(--text-muted)]">
-                            @{adm.username}
+                            {adm.username}
                             {adm.email ? ` · ${adm.email}` : ""}
                           </p>
                         </td>
@@ -804,7 +867,7 @@ export default function BranchSettingsPage() {
         open={Boolean(editAdminTarget)}
         onClose={() => setEditAdminTarget(null)}
         title="Edit Branch Administrator"
-        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        subtitle={editAdminTarget ? editAdminTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleUpdateBranchAdmin} autoComplete="off" className="space-y-4">
@@ -874,7 +937,7 @@ export default function BranchSettingsPage() {
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
         title="Reset Administrator Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">

@@ -370,7 +370,7 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: createdAccount.id,
-    summary: `Provisioned ${input.scopeType.toLowerCase()} account @${createdAccount.username} (${createdAccount.fullName}) as ${resolvedRoleName}`,
+    summary: `Provisioned ${input.scopeType.toLowerCase()} account ${createdAccount.username} (${createdAccount.fullName}) as ${resolvedRoleName}`,
   });
 
   return createdAccount;
@@ -486,7 +486,7 @@ export async function updateScopedAccount(
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: updated.id,
-    summary: `Updated ${targetFull.scopeType.toLowerCase()} account @${updated.username} (${resolvedRoleName})`,
+    summary: `Updated ${targetFull.scopeType.toLowerCase()} account ${updated.username} (${resolvedRoleName})`,
   });
 
   return updated;
@@ -534,7 +534,7 @@ export async function updateScopedAccountStatus(
     severity: status === "ACTIVE" ? "INFO" : "WARNING",
     targetType: "USER_ACCOUNT",
     targetId: target.id,
-    summary: `Changed account @${target.username} status from ${target.status} to ${status}`,
+    summary: `Changed account ${target.username} status from ${target.status} to ${status}`,
   });
 
   return updated;
@@ -573,7 +573,7 @@ export async function resetScopedAccountPassword(
     severity: "WARNING",
     targetType: "USER_ACCOUNT",
     targetId: target.id,
-    summary: `Issued temporary recovery password for @${target.username}`,
+    summary: `Issued temporary recovery password for ${target.username}`,
   });
 
   return updated;

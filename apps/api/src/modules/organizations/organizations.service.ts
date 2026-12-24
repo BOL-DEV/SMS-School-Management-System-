@@ -344,7 +344,7 @@ export async function createOrganization(input: CreateOrganizationDto, actor?: A
     severity: "INFO",
     targetType: "SCHOOL_ORGANIZATION",
     targetId: result.organization.id,
-    summary: `Onboarded school organization "${result.organization.name}" (${result.organization.slug}) with status ${result.organization.status}${result.ownerAccount ? ` and owner @${result.ownerAccount.username}` : ""}`,
+    summary: `Onboarded school organization "${result.organization.name}" (${result.organization.slug}) with status ${result.organization.status}${result.ownerAccount ? ` and owner ${result.ownerAccount.username}` : ""}`,
   });
 
   return result;

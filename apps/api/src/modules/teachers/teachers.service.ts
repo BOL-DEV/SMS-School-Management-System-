@@ -143,7 +143,7 @@ export async function createTeacherWithAccount(
     actionType: "TEACHER_CREATED",
     targetType: "TEACHER",
     targetId: created.teacherProfile.id,
-    summary: `Onboarded teacher ${created.account.fullName} (@${created.account.username})`,
+    summary: `Onboarded teacher ${created.account.fullName} (${created.account.username})`,
   });
 
   return created;

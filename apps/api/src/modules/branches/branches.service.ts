@@ -640,7 +640,7 @@ export async function assignBranchHead(
     targetType: "BRANCH",
     targetId: branch.id,
     summary: result
-      ? `Assigned ${result.fullName} (@${result.username}) as Branch Head for ${branch.name}`
+      ? `Assigned ${result.fullName} (${result.username}) as Branch Head for ${branch.name}`
       : `Cleared Branch Head assignment for ${branch.name}`,
   });
 

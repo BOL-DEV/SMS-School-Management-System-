@@ -424,7 +424,7 @@ export default function PlatformBranchDetailPage() {
         method: "POST",
         body: JSON.stringify({ password: resetTempPassword }),
       });
-      setNotice(`Password reset for @${resetTarget.username}.`);
+      setNotice(`Password reset for ${resetTarget.fullName} (${resetTarget.username}).`);
       setResetTarget(null);
       setResetTempPassword("");
       await loadDetail();
@@ -459,7 +459,7 @@ export default function PlatformBranchDetailPage() {
           }),
         },
       );
-      setNotice(`Created branch administrator @${res.account.username} (${res.account.fullName}).`);
+      setNotice(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setNewAdminName("");
       setNewAdminRoleName("");
@@ -519,7 +519,7 @@ export default function PlatformBranchDetailPage() {
           permissionKeys: editAdminPermKeys,
         }),
       });
-      setNotice(`Updated branch administrator @${editAdminTarget.username}.`);
+      setNotice(`Updated branch administrator ${editAdminFullName.trim()} (${editAdminTarget.username}).`);
       setEditAdminTarget(null);
       await loadDetail();
     } catch (err) {
@@ -551,7 +551,7 @@ export default function PlatformBranchDetailPage() {
           }),
         },
       );
-      setNotice(`Created teacher @${res.account.username} (${res.account.fullName}).`);
+      setNotice(`Created teacher ${res.account.fullName} (${res.account.username}).`);
       setCreateTeacherOpen(false);
       setNewTeacherName("");
       setNewTeacherEmail("");
@@ -855,7 +855,7 @@ export default function PlatformBranchDetailPage() {
       }
 
       setNotice(
-        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` with portal @${portalUsername}` : ""}.`,
+        `Registered student ${res.student.lastName} ${res.student.firstName} (${res.student.admissionNumber})${portalUsername ? ` with portal ${portalUsername}` : ""}.`,
       );
       setCreateStudentOpen(false);
       setNewStudentAdmNo("");
@@ -893,7 +893,7 @@ export default function PlatformBranchDetailPage() {
         },
       );
       setNotice(
-        `Provisioned portal @${res.account.username} for ${provisionPortalStudent.fullName}.`,
+        `Provisioned portal login (${res.account.username}) for ${provisionPortalStudent.fullName}.`,
       );
       setProvisionPortalStudent(null);
       setProvisionPortalPwd("");
@@ -1484,7 +1484,7 @@ export default function PlatformBranchDetailPage() {
                           <td className="px-5 py-3">
                             <p className="font-semibold text-sm">{acc.fullName}</p>
                             <p className="font-mono-tabular text-[var(--text-muted)]">
-                              @{acc.username}
+                              {acc.username}
                             </p>
                           </td>
                           <td className="px-4 py-3 hidden sm:table-cell">
@@ -1599,7 +1599,7 @@ export default function PlatformBranchDetailPage() {
                           <td className="px-5 py-3">
                             <p className="font-semibold text-sm">{t.account.fullName}</p>
                             <p className="font-mono-tabular text-[var(--text-muted)]">
-                              @{t.account.username}
+                              {t.account.username}
                               {t.employeeNumber ? ` · ${t.employeeNumber}` : ""}
                             </p>
                           </td>
@@ -1809,10 +1809,12 @@ export default function PlatformBranchDetailPage() {
                             <td className="px-4 py-3 hidden md:table-cell">
                               {portalAcc ? (
                                 <div className="flex items-center gap-2">
-                                  <span className="font-mono-tabular">@{portalAcc.username}</span>
                                   <StatusBadge status={portalAcc.status}>
-                                    {portalAcc.status}
+                                    {portalAcc.status === "ACTIVE" ? "Enabled" : portalAcc.status}
                                   </StatusBadge>
+                                  <span className="font-mono-tabular text-[var(--text-muted)]">
+                                    {portalAcc.username}
+                                  </span>
                                 </div>
                               ) : (
                                 <span className="text-[var(--text-muted)]">Not provisioned</span>
@@ -2278,7 +2280,7 @@ export default function PlatformBranchDetailPage() {
                             <span>{ev.actorName}</span>
                             {ev.actorUsername && (
                               <span className="ml-1 font-mono-tabular text-[var(--text-muted)]">
-                                @{ev.actorUsername}
+                                {ev.actorUsername}
                               </span>
                             )}
                           </td>
@@ -2335,7 +2337,7 @@ export default function PlatformBranchDetailPage() {
           setResetTempPassword("");
         }}
         title="Reset Account Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
@@ -2454,7 +2456,7 @@ export default function PlatformBranchDetailPage() {
         open={Boolean(editAdminTarget)}
         onClose={() => setEditAdminTarget(null)}
         title="Edit Branch Administrator"
-        subtitle={editAdminTarget ? `@${editAdminTarget.username}` : undefined}
+        subtitle={editAdminTarget ? editAdminTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleUpdateBranchAdmin} className="space-y-4 text-xs">
@@ -3062,11 +3064,16 @@ export default function PlatformBranchDetailPage() {
               onChange={(e) => setAssignClassSessionId(e.target.value)}
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             >
-              {(detail?.academicSessions ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.status})
-                </option>
-              ))}
+              {(() => {
+                const sessions = detail?.academicSessions ?? [];
+                const active = sessions.filter((s) => s.status === "ACTIVE");
+                const list = active.length > 0 ? active : sessions;
+                return list.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.status})
+                  </option>
+                ));
+              })()}
             </select>
           </div>
           <div className="space-y-1">

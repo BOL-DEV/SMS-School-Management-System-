@@ -85,10 +85,10 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Confirm & Create Organization" }).click();
 
-  const noticeBanner = page.getByText(/Created .* with owner username @/).first();
+  const noticeBanner = page.getByText(/Created .* with owner username /).first();
   await expect(noticeBanner).toBeVisible();
   const noticeText = await noticeBanner.innerText();
-  const usernameMatch = noticeText.match(/@([a-z0-9._-]+)/i);
+  const usernameMatch = noticeText.match(/with owner username ([a-z0-9._-]+)/i);
   if (!usernameMatch?.[1]) {
     throw new Error(`Expected owner username in notice text: ${noticeText}`);
   }
@@ -166,7 +166,8 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByLabel("Select all students on page").uncheck();
 
   await page.goto("/branch/settings");
-  await expect(page.getByLabel("Result Upload Window")).toHaveValue("OPEN");
+  const uploadSwitch = page.getByRole("switch", { name: "Result Upload Window" });
+  await expect(uploadSwitch).toHaveAttribute("aria-checked", "true");
   await expect(page.getByText("Upload Window: OPEN")).toBeVisible();
 
   await signOutViaUi(page);

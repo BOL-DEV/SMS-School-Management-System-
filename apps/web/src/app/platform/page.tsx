@@ -196,7 +196,7 @@ export default function PlatformOverviewPage() {
                         <div>
                           <p className="font-medium">{org.ownerFullName}</p>
                           <p className="font-mono-tabular text-[var(--text-muted)]">
-                            @{org.ownerUsername}
+                            {org.ownerUsername}
                           </p>
                         </div>
                       ) : (

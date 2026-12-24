@@ -179,7 +179,7 @@ export default function PlatformOrganizationsPage() {
         <div className="rounded-[var(--radius-md)] border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-4 py-3.5 text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="font-medium text-[var(--status-success)]">
             {createdResult.ownerUsername
-              ? `Created ${createdResult.name} (${createdResult.slug}) with owner username @${createdResult.ownerUsername}`
+              ? `Created ${createdResult.name} (${createdResult.slug}) with owner username ${createdResult.ownerUsername}`
               : `Created ${createdResult.name} (${createdResult.slug})`}
           </div>
           <Link href={`/platform/organizations/${createdResult.slug}`}>

@@ -354,7 +354,7 @@ export default function EditOrganizationBranchPage() {
                   <option value="">Unassigned (No Branch Head assigned)</option>
                   {eligibleStaff.map((staff) => (
                     <option key={staff.id} value={staff.id}>
-                      {staff.fullName} (@{staff.username})
+                      {staff.fullName}
                       {staff.email ? ` · ${staff.email}` : ""}
                     </option>
                   ))}

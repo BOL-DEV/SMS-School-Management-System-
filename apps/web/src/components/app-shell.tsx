@@ -813,7 +813,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold truncate">{account.fullName}</p>
                   <p className="text-[11px] text-[var(--text-muted)] truncate">
-                    @{account.username} · {account.roles[0] ?? account.scopeType}
+                    {account.roles[0] ?? account.scopeType}
                   </p>
                 </div>
               )}
@@ -1103,7 +1103,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
                     <div className="px-2.5 py-2 border-b border-[var(--border-subtle)]">
                       <p className="font-semibold truncate">{account.fullName}</p>
                       <p className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-                        @{account.username} · {account.scopeType}
+                        {account.username} · {account.scopeType}
                       </p>
                     </div>
                     <Link

@@ -370,7 +370,7 @@ export async function globalPlatformSearch(actor: AuthAccountDto, rawQuery: stri
         entityType,
         id: acc.id,
         title: acc.fullName,
-        subtitle: `@${acc.username}${roleNames ? ` · ${roleNames}` : ""}`,
+        subtitle: `${acc.username}${roleNames ? ` · ${roleNames}` : ""}`,
         organizationName: orgName,
         organizationSlug: orgSlug,
         branchName: acc.branch?.name ?? null,
@@ -559,7 +559,7 @@ export async function createPlatformAdmin(
     severity: "WARNING",
     targetType: "PLATFORM_ADMIN",
     targetId: created.id,
-    summary: `Created platform administrator @${created.username} (${resolvedRoleName})`,
+    summary: `Created platform administrator ${created.username} (${resolvedRoleName})`,
     metadata: {
       roleName: resolvedRoleName,
       ...(permsToAssign ? { permissionKeys: permsToAssign.map((p) => p.key) } : {}),
@@ -673,7 +673,7 @@ export async function updatePlatformAdmin(
     severity: "WARNING",
     targetType: "PLATFORM_ADMIN",
     targetId: target.id,
-    summary: `Updated platform administrator @${target.username} (${resolvedRoleName})`,
+    summary: `Updated platform administrator ${target.username} (${resolvedRoleName})`,
     metadata: {
       roleName: resolvedRoleName,
       ...(permsToAssign ? { permissionKeys: permsToAssign.map((p) => p.key) } : {}),
@@ -733,7 +733,7 @@ export async function updatePlatformAdminStatus(
     severity: status === "ACTIVE" ? "INFO" : "CRITICAL",
     targetType: "PLATFORM_ADMIN",
     targetId: target.id,
-    summary: `Changed platform admin @${target.username} status from ${target.status} to ${status}`,
+    summary: `Changed platform admin ${target.username} status from ${target.status} to ${status}`,
     metadata: { previousStatus: target.status, nextStatus: status },
     ipAddress,
   });
@@ -776,7 +776,7 @@ export async function resetPlatformAdminPassword(
     severity: "CRITICAL",
     targetType: "PLATFORM_ADMIN",
     targetId: target.id,
-    summary: `Reset password for platform admin @${target.username}`,
+    summary: `Reset password for platform admin ${target.username}`,
     ipAddress,
   });
 

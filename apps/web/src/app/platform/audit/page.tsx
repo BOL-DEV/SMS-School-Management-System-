@@ -239,7 +239,7 @@ export default function PlatformSecurityAuditPage() {
                       </p>
                       {ev.actorUsername && (
                         <p className="font-mono-tabular text-[var(--text-muted)]">
-                          @{ev.actorUsername}
+                          {ev.actorUsername}
                         </p>
                       )}
                     </td>

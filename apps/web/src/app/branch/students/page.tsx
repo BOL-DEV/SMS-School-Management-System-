@@ -294,9 +294,9 @@ export default function BranchStudentsPage() {
           method: "POST",
           body: JSON.stringify({ password: portalPassword }),
         });
-        setNotice(`Reset Student Portal password for @${portalTarget.existingUsername}.`);
+        setNotice(`Reset Student Portal password for ${portalTarget.studentName}.`);
       } else {
-        const res = await apiFetch<{ account: { username: string } }>(
+        await apiFetch<{ account: { username: string } }>(
           "/api/v1/portal/accounts/provision",
           {
             method: "POST",
@@ -306,7 +306,7 @@ export default function BranchStudentsPage() {
             }),
           },
         );
-        setNotice(`Enabled Student Portal login @${res.account.username} for ${portalTarget.studentName}.`);
+        setNotice(`Enabled Student Portal login for ${portalTarget.studentName} (${portalTarget.admissionNumber}).`);
       }
       setPortalTarget(null);
       setPortalPassword("");
@@ -543,11 +543,11 @@ export default function BranchStudentsPage() {
                       </td>
                       <td className="px-5 py-3.5 text-xs">
                         {st.portalAccount && !st.portalAccount.deactivatedAt ? (
-                          <span className="font-mono-tabular text-emerald-500">
-                            @{st.portalAccount.account.username}
-                          </span>
+                          <StatusBadge tone="success" dot>
+                            Enabled
+                          </StatusBadge>
                         ) : (
-                          <span className="text-[var(--text-muted)]">Not enabled</span>
+                          <StatusBadge tone="neutral">Not enabled</StatusBadge>
                         )}
                       </td>
                       <td className="px-5 py-3.5">
@@ -890,17 +890,25 @@ export default function BranchStudentsPage() {
       >
         <form onSubmit={handleSavePortalLogin} autoComplete="off" className="space-y-4 text-xs">
           {portalTarget?.existingUsername ? (
-            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
-              <span className="text-[var(--text-muted)]">Portal Username</span>
-              <span className="font-mono-tabular font-semibold text-sm">
-                @{portalTarget.existingUsername}
-              </span>
+            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-1.5">
+              <div className="flex justify-between items-center">
+                <span className="text-[var(--text-muted)]">Admission Number</span>
+                <span className="font-mono-tabular font-semibold text-sm">
+                  {portalTarget.admissionNumber}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-[var(--text-muted)]">Portal Username</span>
+                <span className="font-mono-tabular font-semibold text-sm">
+                  {portalTarget.existingUsername}
+                </span>
+              </div>
             </div>
           ) : (
             <p className="text-[var(--text-muted)] leading-relaxed">
-              A username will be generated automatically for{" "}
-              <strong>{portalTarget?.studentName}</strong> so they can sign in to view published
-              results and download report cards.
+              Enable portal sign-in for <strong>{portalTarget?.studentName}</strong> so they can log
+              in with their Admission Number (<strong>{portalTarget?.admissionNumber}</strong>) to
+              view published results and download report cards.
             </p>
           )}
           <div className="space-y-1">

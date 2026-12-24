@@ -78,7 +78,7 @@ export default function LoginPage() {
             </div>
             <h2 className="text-xl font-bold tracking-tight">Sign in to your workspace</h2>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              Enter your assigned lowercase username and password to access your workspace.
+              Enter your username (or student admission number) and password to sign in.
             </p>
           </div>
 
@@ -101,7 +101,7 @@ export default function LoginPage() {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. adaeze.okafor"
+                placeholder="e.g. adaeze.okafor or ADM-2026-001"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--brand-secondary)]"
               />
             </div>

@@ -237,7 +237,7 @@ export default function ProfileWorkspacePage() {
                 <div className="min-w-0 space-y-1">
                   <p className="text-base font-bold truncate">{account.fullName}</p>
                   <p className="font-mono-tabular text-[var(--text-muted)] truncate">
-                    @{account.username} · {account.scopeType}
+                    {account.username} · {account.scopeType}
                   </p>
                   <div className="flex flex-wrap gap-1 pt-0.5">
                     {account.roles.map((r) => (

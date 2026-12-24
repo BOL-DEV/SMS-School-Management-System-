@@ -141,7 +141,7 @@ export default function PlatformAdministratorsPage() {
         },
       );
       setNotice(
-        `Created platform administrator @${res.admin.username} (${res.admin.fullName}).`,
+        `Created platform administrator ${res.admin.fullName} (${res.admin.username}).`,
       );
       setCreateAdminOpen(false);
       setFullName("");
@@ -190,7 +190,7 @@ export default function PlatformAdministratorsPage() {
           permissionKeys: editPermKeys,
         }),
       });
-      setNotice(`Updated platform administrator @${editTarget.username}.`);
+      setNotice(`Updated platform administrator ${editFullName.trim()}.`);
       setEditTarget(null);
       await loadAdmins();
     } catch (err) {
@@ -208,7 +208,7 @@ export default function PlatformAdministratorsPage() {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
-      setNotice(`Platform admin @${confirmStatusTarget.username} set to ${nextStatus}.`);
+      setNotice(`Platform admin ${confirmStatusTarget.fullName} set to ${nextStatus}.`);
       setConfirmStatusTarget(null);
       await loadAdmins();
     } catch (err) {
@@ -226,7 +226,7 @@ export default function PlatformAdministratorsPage() {
         method: "POST",
         body: JSON.stringify({ password: resetTempPwd }),
       });
-      setNotice(`Password reset for @${resetTarget.username}.`);
+      setNotice(`Password reset for ${resetTarget.fullName}.`);
       setResetTarget(null);
       setResetTempPwd("");
       await loadAdmins();
@@ -296,7 +296,7 @@ export default function PlatformAdministratorsPage() {
                       <td className="px-5 py-3">
                         <p className="font-semibold text-sm">{adm.fullName}</p>
                         <p className="font-mono-tabular text-[var(--text-muted)]">
-                          @{adm.username}
+                          {adm.username}
                           {adm.email ? ` · ${adm.email}` : ""}
                         </p>
                       </td>
@@ -454,7 +454,7 @@ export default function PlatformAdministratorsPage() {
         open={Boolean(editTarget)}
         onClose={() => setEditTarget(null)}
         title="Edit Platform Administrator"
-        subtitle={editTarget ? `@${editTarget.username}` : undefined}
+        subtitle={editTarget ? editTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleUpdateAdmin} className="space-y-4">
@@ -521,7 +521,7 @@ export default function PlatformAdministratorsPage() {
         }
         subtitle={
           confirmStatusTarget
-            ? `${confirmStatusTarget.fullName} (@${confirmStatusTarget.username})`
+            ? `${confirmStatusTarget.fullName} (${confirmStatusTarget.username})`
             : undefined
         }
       >
@@ -550,7 +550,7 @@ export default function PlatformAdministratorsPage() {
           setResetTempPwd("");
         }}
         title="Recover Platform Administrator Account"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">

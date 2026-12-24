@@ -291,7 +291,7 @@ export default function BranchClassDetailsPage() {
           }
           subtext={
             classTeachers.length > 0
-              ? classTeachers.map((ct) => `@${ct.account.username}`).join(", ")
+              ? "Assigned for active session"
               : "Assign in Branch Teachers"
           }
           icon={<UserCheck className="w-4 h-4" />}
@@ -377,7 +377,7 @@ export default function BranchClassDetailsPage() {
                               <td className="px-4 py-3 text-[var(--text-muted)]">
                                 {assignedTeachers.length > 0
                                   ? assignedTeachers
-                                      .map((t) => `${t.account.fullName} (@${t.account.username})`)
+                                      .map((t) => t.account.fullName)
                                       .join(", ")
                                   : "—"}
                               </td>

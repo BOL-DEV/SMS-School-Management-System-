@@ -65,17 +65,38 @@ export async function loginWithPassword(
   loginRateLimiter.assertAllowed(rateKey, LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_MS);
 
   const prisma = getPrismaClient();
-  const account = await prisma.userAccount.findUnique({
+  let account = await prisma.userAccount.findUnique({
     where: { username },
     include: AUTH_ACCOUNT_INCLUDE,
   });
+
+  if (!account) {
+    const admissionMatches = await prisma.student.findMany({
+      where: {
+        admissionNumber: { equals: input.username.trim(), mode: "insensitive" },
+        portalAccount: { is: { deactivatedAt: null } },
+      },
+      select: {
+        portalAccount: {
+          select: { accountId: true },
+        },
+      },
+      take: 2,
+    });
+    if (admissionMatches.length === 1 && admissionMatches[0]?.portalAccount) {
+      account = await prisma.userAccount.findUnique({
+        where: { id: admissionMatches[0].portalAccount.accountId },
+        include: AUTH_ACCOUNT_INCLUDE,
+      });
+    }
+  }
 
   if (!account) {
     await recordPlatformAudit({
       actorUsername: username,
       actionType: "AUTH_LOGIN_FAILED",
       severity: "WARNING",
-      summary: `Failed sign-in attempt for unknown username "@${username}"`,
+      summary: `Failed sign-in attempt for unknown username "${username}"`,
       ipAddress: clientIp,
     });
     throw new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Invalid username or password");
@@ -90,7 +111,7 @@ export async function loginWithPassword(
       branchId: account.branchId ?? null,
       actionType: "AUTH_LOGIN_FAILED",
       severity: "WARNING",
-      summary: `Invalid password provided for "@${account.username}"`,
+      summary: `Invalid password provided for "${account.username}"`,
       ipAddress: clientIp,
     });
     throw new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Invalid username or password");
@@ -104,7 +125,7 @@ export async function loginWithPassword(
       branchId: account.branchId ?? null,
       actionType: "AUTH_LOGIN_BLOCKED",
       severity: "WARNING",
-      summary: `Blocked sign-in for ${account.status.toLowerCase()} account "@${account.username}"`,
+      summary: `Blocked sign-in for ${account.status.toLowerCase()} account "${account.username}"`,
       ipAddress: clientIp,
     });
     throw new ApiHttpError(
@@ -275,7 +296,7 @@ export async function updateOwnProfile(
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: actor.id,
-    summary: `Updated profile details for @${actor.username}`,
+    summary: `Updated profile details for ${actor.username}`,
     ipAddress,
   });
 
@@ -322,7 +343,7 @@ export async function uploadOwnProfileSignature(
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: actor.id,
-    summary: `Updated report card signature for @${actor.username}`,
+    summary: `Updated report card signature for ${actor.username}`,
     ipAddress,
   });
 
@@ -358,7 +379,7 @@ export async function clearOwnProfileSignature(
     severity: "INFO",
     targetType: "USER_ACCOUNT",
     targetId: actor.id,
-    summary: `Cleared report card signature for @${actor.username}`,
+    summary: `Cleared report card signature for ${actor.username}`,
     ipAddress,
   });
 

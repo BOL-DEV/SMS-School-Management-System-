@@ -589,7 +589,7 @@ export default function PlatformOrganizationWorkspacePage() {
         body: JSON.stringify({ password: resetTempPassword }),
       });
       setNotice(
-        `Password updated for @${resetTarget.username}. Active sessions were revoked.`,
+        `Password updated for ${resetTarget.fullName} (${resetTarget.username}). Active sessions were revoked.`,
       );
       setResetTarget(null);
       setResetTempPassword("");
@@ -624,7 +624,7 @@ export default function PlatformOrganizationWorkspacePage() {
           }),
         },
       );
-      setNotice(`Provisioned Organization Admin @${res.account.username} (${res.account.fullName}).`);
+      setNotice(`Provisioned Organization Admin ${res.account.fullName} (${res.account.username}).`);
       setAddOrgAdminOpen(false);
       setNewAdminName("");
       setNewAdminRoleName("");
@@ -699,7 +699,7 @@ export default function PlatformOrganizationWorkspacePage() {
           permissionKeys: editAccountPermKeys,
         }),
       });
-      setNotice(`Updated @${editOrgAccountTarget.username}.`);
+      setNotice(`Updated ${editAccountFullName.trim()} (${editOrgAccountTarget.username}).`);
       setEditOrgAccountTarget(null);
       await loadOrganizationDetail();
     } catch (err) {
@@ -1067,7 +1067,7 @@ export default function PlatformOrganizationWorkspacePage() {
                     <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle)]">
                       <span className="text-[var(--text-muted)]">Organization Owners / Admins</span>
                       <span className="font-semibold">
-                        {org.userAccounts.map((u) => `${u.fullName} (@${u.username})`).join(", ") ||
+                        {org.userAccounts.map((u) => u.fullName).join(", ") ||
                           "None"}
                       </span>
                     </div>
@@ -1348,7 +1348,7 @@ export default function PlatformOrganizationWorkspacePage() {
                       <tr key={u.id}>
                         <td className="px-5 py-3">
                           <p className="font-semibold text-sm">{u.fullName}</p>
-                          <p className="font-mono-tabular text-[var(--text-muted)]">@{u.username}</p>
+                          <p className="font-mono-tabular text-[var(--text-muted)]">{u.username}</p>
                         </td>
                         <td className="px-4 py-3 text-[var(--text-muted)] hidden sm:table-cell">
                           <p className="font-medium text-[var(--text-primary)]">
@@ -1451,7 +1451,7 @@ export default function PlatformOrganizationWorkspacePage() {
                         type="text"
                         value={dirSearch}
                         onChange={(e) => setDirSearch(e.target.value)}
-                        placeholder="Search name or @username..."
+                        placeholder="Search name or username..."
                         className="pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs w-48"
                       />
                     </div>
@@ -1484,7 +1484,7 @@ export default function PlatformOrganizationWorkspacePage() {
                               <td className="px-5 py-3">
                                 <p className="font-semibold text-sm">{acc.fullName}</p>
                                 <p className="font-mono-tabular text-[var(--text-muted)]">
-                                  @{acc.username}
+                                  {acc.username}
                                   {acc.studentPortalAccount
                                     ? ` · ${acc.studentPortalAccount.student.admissionNumber}`
                                     : ""}
@@ -1647,7 +1647,7 @@ export default function PlatformOrganizationWorkspacePage() {
                           )}
                         </p>
                         <p className="text-[var(--text-muted)] mt-1">
-                          Set by @{activeAgreement.createdBy.username} on{" "}
+                          Set by {activeAgreement.createdBy.fullName} ({activeAgreement.createdBy.username}) on{" "}
                           {activeAgreement.effectiveFrom.slice(0, 10)}
                           {activeAgreement.internalNotes
                             ? ` · ${activeAgreement.internalNotes}`
@@ -2269,7 +2269,7 @@ export default function PlatformOrganizationWorkspacePage() {
                             <span className="font-medium">{ev.actorName}</span>
                             {ev.actorUsername && (
                               <span className="ml-1 font-mono-tabular text-[var(--text-muted)]">
-                                @{ev.actorUsername}
+                                {ev.actorUsername}
                               </span>
                             )}
                           </td>
@@ -2619,7 +2619,7 @@ export default function PlatformOrganizationWorkspacePage() {
             ? "Edit Organization User"
             : "Edit Branch Administrator"
         }
-        subtitle={editOrgAccountTarget ? `@${editOrgAccountTarget.username}` : undefined}
+        subtitle={editOrgAccountTarget ? editOrgAccountTarget.username : undefined}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveEditedScopedAdmin} className="space-y-4">
@@ -2697,7 +2697,7 @@ export default function PlatformOrganizationWorkspacePage() {
           setResetTempPassword("");
         }}
         title="Reset Account Password"
-        subtitle={resetTarget ? `${resetTarget.fullName} (@${resetTarget.username})` : undefined}
+        subtitle={resetTarget ? `${resetTarget.fullName} (${resetTarget.username})` : undefined}
       >
         <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
           <div className="space-y-1">
