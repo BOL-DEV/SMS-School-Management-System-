@@ -14,6 +14,7 @@ import {
   type UpdateAcademicSessionDto,
   type UpdateAcademicTermDto,
   type UpdateSchoolClassDto,
+  type UpdateSubjectDto,
 } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
@@ -988,6 +989,54 @@ export async function createSubject(actor: AuthAccountDto, input: CreateSubjectD
       description: input.description ?? null,
     },
   });
+}
+
+export async function updateSubject(
+  actor: AuthAccountDto,
+  subjectId: string,
+  input: UpdateSubjectDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.subject.findFirst({
+    where: { id: subjectId, branchId },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Subject not found in branch");
+  }
+
+  const nextName = input.name.trim();
+  const duplicate = await prisma.subject.findFirst({
+    where: {
+      branchId,
+      id: { not: existing.id },
+      name: { equals: nextName, mode: "insensitive" },
+    },
+    select: { id: true, name: true },
+  });
+  if (duplicate) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Another subject named "${duplicate.name}" already exists in this branch.`,
+    );
+  }
+
+  const updated = await prisma.subject.update({
+    where: { id: existing.id },
+    data: { name: nextName },
+  });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SUBJECT_UPDATED",
+    targetType: "Subject",
+    targetId: updated.id,
+    summary: `Updated subject "${existing.name}" → "${updated.name}"`,
+  });
+
+  return updated;
 }
 
 async function assertCanManageClassSubjects(

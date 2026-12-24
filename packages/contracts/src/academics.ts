@@ -96,6 +96,11 @@ export const createSubjectSchema = z.object({
 });
 export type CreateSubjectDto = z.infer<typeof createSubjectSchema>;
 
+export const updateSubjectSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+});
+export type UpdateSubjectDto = z.infer<typeof updateSubjectSchema>;
+
 export const createClassSubjectOfferingSchema = z.object({
   branchId: z.string().uuid().optional(),
   subjectName: z.string().trim().min(1).max(100),

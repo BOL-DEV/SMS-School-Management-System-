@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { BookOpen, Plus, Search, X } from "lucide-react";
 import {
   EmptyState,
+  ModalDialog,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -41,7 +42,12 @@ interface ClassesSubjectsSectionProps {
   canManageSubjects?: boolean;
   onOpenCreateClass: () => void;
   onOpenAddSubject: (classId?: string) => void;
-  onRemoveClassSubject: (classSubjectId: string, subjectName: string, className: string) => void;
+  onRemoveClassSubject: (
+    classSubjectId: string,
+    subjectName: string,
+    className: string,
+  ) => Promise<void> | void;
+  onUpdateSubject?: (subjectId: string, name: string) => Promise<void>;
   onEditClass?: (cls: ClassesSubjectsClassItem) => void;
   onReorderClasses?: (orderedClassIds: string[]) => Promise<void>;
 }
@@ -75,6 +81,7 @@ export function ClassesSubjectsSection({
   onOpenCreateClass,
   onOpenAddSubject,
   onRemoveClassSubject,
+  onUpdateSubject,
   onEditClass,
   onReorderClasses,
 }: ClassesSubjectsSectionProps) {
@@ -83,6 +90,16 @@ export function ClassesSubjectsSection({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
   const [optimisticOrderIds, setOptimisticOrderIds] = useState<string[] | null>(null);
+
+  const [selectedSubject, setSelectedSubject] = useState<{
+    classSubjectId: string;
+    subjectId: string;
+    subjectName: string;
+    className: string;
+    sessionName: string;
+  } | null>(null);
+  const [editSubjectName, setEditSubjectName] = useState("");
+  const [subjectActionBusy, setSubjectActionBusy] = useState(false);
 
   const activeSession = useMemo(
     () => academicSessions.find((s) => s.status === "ACTIVE") ?? null,
@@ -319,21 +336,51 @@ export function ClassesSubjectsSection({
                         {visibleSubjects.length > 0 ? (
                           <div className="flex flex-wrap items-center gap-1.5">
                             {visibleSubjects.map((cs) => (
-                              <StatusBadge key={cs.id} tone="info">
-                                <span>
-                                  {resolvedSessionFilter === "ALL"
-                                    ? `${cs.subject.name} · ${cs.academicSession.name}`
-                                    : cs.subject.name}
-                                </span>
+                              <StatusBadge
+                                key={cs.id}
+                                tone="info"
+                                className={
+                                  canManageSubjects
+                                    ? "cursor-pointer hover:brightness-110 transition [&_*]:cursor-pointer"
+                                    : undefined
+                                }
+                              >
+                                {canManageSubjects ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedSubject({
+                                        classSubjectId: cs.id,
+                                        subjectId: cs.subject.id,
+                                        subjectName: cs.subject.name,
+                                        className: cl.name,
+                                        sessionName: cs.academicSession.name,
+                                      });
+                                      setEditSubjectName(cs.subject.name);
+                                    }}
+                                    title={`Click to edit or remove ${cs.subject.name}`}
+                                    className="text-left focus:outline-none cursor-pointer"
+                                  >
+                                    {resolvedSessionFilter === "ALL"
+                                      ? `${cs.subject.name} · ${cs.academicSession.name}`
+                                      : cs.subject.name}
+                                  </button>
+                                ) : (
+                                  <span>
+                                    {resolvedSessionFilter === "ALL"
+                                      ? `${cs.subject.name} · ${cs.academicSession.name}`
+                                      : cs.subject.name}
+                                  </span>
+                                )}
                                 {canManageSubjects && (
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      onRemoveClassSubject(cs.id, cs.subject.name, cl.name)
+                                      void onRemoveClassSubject(cs.id, cs.subject.name, cl.name)
                                     }
                                     title={`Remove ${cs.subject.name} from ${cl.name}`}
                                     aria-label={`Remove ${cs.subject.name} from ${cl.name}`}
-                                    className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                    className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5 cursor-pointer"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>
@@ -391,6 +438,98 @@ export function ClassesSubjectsSection({
           />
         </>
       )}
+
+      <ModalDialog
+        open={Boolean(selectedSubject)}
+        onClose={() => {
+          if (!subjectActionBusy) setSelectedSubject(null);
+        }}
+        title={selectedSubject?.subjectName ?? "Manage Subject"}
+        subtitle={
+          selectedSubject
+            ? `${selectedSubject.className} · ${selectedSubject.sessionName}`
+            : undefined
+        }
+      >
+        {selectedSubject && (
+          <form
+            onSubmit={async (e: FormEvent) => {
+              e.preventDefault();
+              if (!onUpdateSubject) return;
+              const trimmed = editSubjectName.trim();
+              if (!trimmed || trimmed === selectedSubject.subjectName.trim()) return;
+              setSubjectActionBusy(true);
+              try {
+                await onUpdateSubject(selectedSubject.subjectId, trimmed);
+                setSelectedSubject(null);
+              } finally {
+                setSubjectActionBusy(false);
+              }
+            }}
+            className="space-y-4 text-xs"
+          >
+            {onUpdateSubject && (
+              <div className="space-y-1.5">
+                <label className="font-semibold block">Subject Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editSubjectName}
+                  onChange={(e) => setEditSubjectName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Saving updates this subject name across classes offering it. Deleting removes it
+                  from {selectedSubject.className} only.
+                </p>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <SecondaryButton
+                type="button"
+                disabled={subjectActionBusy}
+                onClick={async () => {
+                  setSubjectActionBusy(true);
+                  try {
+                    await onRemoveClassSubject(
+                      selectedSubject.classSubjectId,
+                      selectedSubject.subjectName,
+                      selectedSubject.className,
+                    );
+                    setSelectedSubject(null);
+                  } finally {
+                    setSubjectActionBusy(false);
+                  }
+                }}
+                className="text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+              >
+                Remove from {selectedSubject.className}
+              </SecondaryButton>
+              <div className="flex items-center gap-2 ml-auto">
+                <SecondaryButton
+                  type="button"
+                  disabled={subjectActionBusy}
+                  onClick={() => setSelectedSubject(null)}
+                >
+                  Cancel
+                </SecondaryButton>
+                {onUpdateSubject && (
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      subjectActionBusy ||
+                      !editSubjectName.trim() ||
+                      editSubjectName.trim() === selectedSubject.subjectName.trim()
+                    }
+                  >
+                    {subjectActionBusy ? "Saving..." : "Save Changes"}
+                  </PrimaryButton>
+                )}
+              </div>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
     </SectionCard>
   );
 }

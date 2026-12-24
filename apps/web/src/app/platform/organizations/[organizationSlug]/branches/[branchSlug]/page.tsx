@@ -790,6 +790,24 @@ export default function PlatformBranchDetailPage() {
     }
   };
 
+  const handleUpdateSubject = async (subjectId: string, name: string) => {
+    if (!detail) return;
+    try {
+      await apiFetch(
+        `/api/v1/academics/subjects/${encodeURIComponent(subjectId)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        },
+      );
+      setNotice(`Updated subject to ${name}.`);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update subject");
+      throw err;
+    }
+  };
+
   const handleCreateStudent = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -1900,6 +1918,7 @@ export default function PlatformBranchDetailPage() {
               onRemoveClassSubject={(id, subjectName, className) =>
                 void handleRemoveClassSubject(id, subjectName, className)
               }
+              onUpdateSubject={handleUpdateSubject}
               onReorderClasses={handleReorderClasses}
             />
           )}

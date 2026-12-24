@@ -13,6 +13,7 @@ import {
   updateAcademicSessionSchema,
   updateAcademicTermSchema,
   updateSchoolClassSchema,
+  updateSubjectSchema,
 } from "@bolxolve/contracts";
 import {
   authenticateSession,
@@ -43,6 +44,7 @@ import {
   updateClass,
   updateSession,
   updateSessionTerm,
+  updateSubject,
 } from "./academics.service.js";
 
 const router = Router();
@@ -433,6 +435,31 @@ router.post(
     next(error);
   }
 });
+
+router.patch(
+  "/subjects/:subjectId",
+  requirePermission(
+    PERMISSIONS.SUBJECTS_MANAGE,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = updateSubjectSchema.parse(req.body);
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const subject = await updateSubject(
+        authReq.auth!.account,
+        String(req.params.subjectId),
+        input,
+        branchId,
+      );
+      res.status(200).json({ subject });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.post(
   "/classes/subjects",

@@ -1015,6 +1015,24 @@ export default function OrganizationBranchDetailsPage() {
     }
   };
 
+  const handleUpdateSubject = async (subjectId: string, name: string) => {
+    if (!detail) return;
+    try {
+      await apiFetch(
+        `/api/v1/academics/subjects/${encodeURIComponent(subjectId)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        },
+      );
+      feedback.success(`Updated subject to ${name}.`);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to update subject");
+      throw err;
+    }
+  };
+
   const handleCreateSession = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -2299,6 +2317,7 @@ export default function OrganizationBranchDetailsPage() {
             setEditClassTarget({ id: cl.id, initialName: cl.name.trim() });
             setEditClassName(cl.name);
           }}
+          onUpdateSubject={handleUpdateSubject}
           onReorderClasses={handleReorderClasses}
         />
       )}
