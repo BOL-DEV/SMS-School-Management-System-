@@ -30,6 +30,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 import { readImageFileForUpload } from "@/lib/image-upload";
 import {
   BRANCH_PERMISSION_PRESETS,
@@ -1987,11 +1988,12 @@ export default function PlatformOrganizationWorkspacePage() {
 
           {/* 6. SETTINGS */}
           {activeTab === "settings" && (
-            <SectionCard
-              title="Organization Settings & Lifecycle Control"
-              description="Manage organization branding, contact information, and lifecycle state. Branch-specific academic rules stay isolated inside each Branch workspace."
-              className="max-w-3xl"
-            >
+            <div className="space-y-6">
+              <SectionCard
+                title="Organization Settings & Lifecycle Control"
+                description="Manage organization branding, contact information, and lifecycle state. Branch-specific academic rules stay isolated inside each Branch workspace."
+                className="max-w-3xl"
+              >
               <form onSubmit={handleSaveOrgSettingsForm} className="space-y-5">
                 {/* School Logo Upload */}
                 <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-4">
@@ -2180,6 +2182,14 @@ export default function PlatformOrganizationWorkspacePage() {
                 </PrimaryButton>
               </form>
             </SectionCard>
+
+              <BranchReportTemplateStudio
+                mode="organization"
+                allowCustomCode
+                organizationId={org.id}
+                organizationName={org.name}
+              />
+            </div>
           )}
 
           {/* 7. ORGANIZATION ACTIVITY */}

@@ -125,6 +125,7 @@ export function BranchReportTemplateStudio({
   branchName,
   organizationId,
   organizationName,
+  allowCustomCode,
   canEdit = true,
 }: {
   mode: "branch" | "platform" | "organization";
@@ -132,8 +133,10 @@ export function BranchReportTemplateStudio({
   branchName?: string;
   organizationId?: string;
   organizationName?: string;
+  allowCustomCode?: boolean;
   canEdit?: boolean;
 }) {
+  const canUseCustomCode = allowCustomCode ?? mode === "platform";
   const { setError, setNotice } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -378,7 +381,7 @@ export function BranchReportTemplateStudio({
         setHasSavedOrgTemplate(true);
         setEffectiveSource("ORGANIZATION");
         setNotice(
-          `Saved organization default report card template (${savedNorm.preset}). Branches without custom overrides will use it automatically.`,
+          `Saved organization default report card template (${savedNorm.mode === "custom" ? "Custom Template" : savedNorm.preset}). Branches without custom overrides will use it automatically.`,
         );
         return;
       }
@@ -504,11 +507,12 @@ export function BranchReportTemplateStudio({
             </SecondaryButton>
           </div>
         )}
-        {mode === "branch" && def.mode === "custom" && (
+        {!canUseCustomCode && def.mode === "custom" && (
           <div className="p-3 rounded-[var(--radius-md)] bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-between gap-3">
             <span>
-              This branch currently uses a <strong>Platform Custom Report Template</strong>. Saving
-              a visual preset below will replace it for future report card downloads.
+              {mode === "organization"
+                ? "This organization currently uses a Super Admin Custom Report Template as its default. Saving a visual preset below will replace it for branches without overrides."
+                : "This branch currently uses a Platform Custom Report Template. Saving a visual preset below will replace it for future report card downloads."}
             </span>
             {canEdit && (
               <SecondaryButton
@@ -522,7 +526,7 @@ export function BranchReportTemplateStudio({
           </div>
         )}
 
-        {mode === "platform" && (
+        {canUseCustomCode && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
@@ -572,7 +576,7 @@ export function BranchReportTemplateStudio({
           </div>
         )}
 
-        {(def.mode === "preset" || mode === "branch" || mode === "organization") && (
+        {(def.mode === "preset" || !canUseCustomCode) && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {(
@@ -733,7 +737,7 @@ export function BranchReportTemplateStudio({
           </div>
         )}
 
-        {mode === "platform" && def.mode === "custom" && (
+        {canUseCustomCode && def.mode === "custom" && (
           <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
               <div className="space-y-0.5">
