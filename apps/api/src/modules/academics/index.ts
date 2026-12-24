@@ -9,6 +9,7 @@ import {
   createSchoolClassSchema,
   createSubjectSchema,
   PERMISSIONS,
+  reorderSchoolClassesSchema,
   updateAcademicSessionSchema,
   updateAcademicTermSchema,
   updateSchoolClassSchema,
@@ -37,6 +38,7 @@ import {
   listSessions,
   listSessionTerms,
   listSubjects,
+  reorderClasses,
   setTermStatus,
   updateClass,
   updateSession,
@@ -345,6 +347,21 @@ router.post(
     next(error);
   }
 });
+
+router.put(
+  "/classes/reorder",
+  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = reorderSchoolClassesSchema.parse(req.body);
+      const classes = await reorderClasses(authReq.auth!.account, input);
+      res.status(200).json({ classes });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.patch(
   "/classes/:classId",

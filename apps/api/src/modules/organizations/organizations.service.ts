@@ -613,7 +613,7 @@ export async function getOrganizationBranchControlDetail(
     }),
     prisma.schoolClass.findMany({
       where: { branchId: branch.id },
-      orderBy: { displayOrder: "asc" },
+      orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
       include: {
         arms: { orderBy: { name: "asc" } },
         classSubjects: {

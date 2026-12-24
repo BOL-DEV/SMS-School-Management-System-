@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { BookOpen, Plus, Search, X } from "lucide-react";
 import {
   EmptyState,
@@ -43,12 +43,26 @@ interface ClassesSubjectsSectionProps {
   onOpenAddSubject: (classId?: string) => void;
   onRemoveClassSubject: (classSubjectId: string, subjectName: string, className: string) => void;
   onEditClass?: (cls: ClassesSubjectsClassItem) => void;
+  onReorderClasses?: (orderedClassIds: string[]) => Promise<void>;
+}
+
+function sortByDisplayOrderThenNaturalName(
+  a: ClassesSubjectsClassItem,
+  b: ClassesSubjectsClassItem,
+): number {
+  if (a.displayOrder !== null && b.displayOrder !== null) {
+    if (a.displayOrder !== b.displayOrder) return a.displayOrder - b.displayOrder;
+  } else if (a.displayOrder !== null) {
+    return -1;
+  } else if (b.displayOrder !== null) {
+    return 1;
+  }
+  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 }
 
 /**
- * Shared Classes & Subjects table card with natural class sorting,
- * session filtering (eliminating repetitive per-chip session suffixes),
- * and single-row inline action controls.
+ * Shared Classes & Subjects table card with drag-and-drop row reordering,
+ * session filtering, and single-row inline action controls.
  */
 export function ClassesSubjectsSection({
   titlePrefix = "Classes & Subjects",
@@ -62,13 +76,23 @@ export function ClassesSubjectsSection({
   onOpenAddSubject,
   onRemoveClassSubject,
   onEditClass,
+  onReorderClasses,
 }: ClassesSubjectsSectionProps) {
   const [classSearch, setClassSearch] = useState("");
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [optimisticOrderIds, setOptimisticOrderIds] = useState<string[] | null>(null);
+
   const activeSession = useMemo(
     () => academicSessions.find((s) => s.status === "ACTIVE") ?? null,
     [academicSessions],
   );
   const [sessionFilter, setSessionFilter] = useState<string>("__INIT__");
+
+  useEffect(() => {
+    setOptimisticOrderIds(null);
+  }, [schoolClasses]);
 
   const resolvedSessionFilter = useMemo(() => {
     if (academicSessions.length === 0) return "ALL";
@@ -87,31 +111,88 @@ export function ClassesSubjectsSection({
     }
   }, [academicSessions.length, activeSession, sessionFilter]);
 
-  const sortedAndFiltered = useMemo(() => {
-    const q = classSearch.trim().toLowerCase();
-    return [...schoolClasses]
-      .sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
-      )
-      .filter((cl) => {
-        if (!q) return true;
-        return (
-          cl.name.toLowerCase().includes(q) ||
-          cl.classSubjects.some(
-            (cs) =>
-              (resolvedSessionFilter === "ALL" ||
-                cs.academicSession.id === resolvedSessionFilter) &&
-              cs.subject.name.toLowerCase().includes(q),
-          )
-        );
-      });
-  }, [schoolClasses, classSearch, resolvedSessionFilter]);
+  const orderedClasses = useMemo(() => {
+    const baseSorted = [...schoolClasses].sort(sortByDisplayOrderThenNaturalName);
+    if (!optimisticOrderIds) return baseSorted;
+    const rank = new Map(optimisticOrderIds.map((id, idx) => [id, idx]));
+    return [...baseSorted].sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return sortByDisplayOrderThenNaturalName(a, b);
+    });
+  }, [schoolClasses, optimisticOrderIds]);
 
-  const pagination = usePagination(sortedAndFiltered, 10);
+  const filteredClasses = useMemo(() => {
+    const q = classSearch.trim().toLowerCase();
+    return orderedClasses.filter((cl) => {
+      if (!q) return true;
+      return (
+        cl.name.toLowerCase().includes(q) ||
+        cl.classSubjects.some(
+          (cs) =>
+            (resolvedSessionFilter === "ALL" ||
+              cs.academicSession.id === resolvedSessionFilter) &&
+            cs.subject.name.toLowerCase().includes(q),
+        )
+      );
+    });
+  }, [orderedClasses, classSearch, resolvedSessionFilter]);
+
+  const pagination = usePagination(filteredClasses, 10);
+  const canReorder = Boolean(canManageAcademics && onReorderClasses && !savingOrder);
+
+  const handleDragStart = (e: DragEvent<HTMLTableRowElement>, classId: string) => {
+    if (!canReorder) return;
+    setDraggingId(classId);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", classId);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLTableRowElement>, targetId: string) => {
+    if (!canReorder || !draggingId || draggingId === targetId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverId !== targetId) setDragOverId(targetId);
+  };
+
+  const handleDrop = async (e: DragEvent<HTMLTableRowElement>, targetId: string) => {
+    e.preventDefault();
+    const sourceId = draggingId || e.dataTransfer.getData("text/plain");
+    setDraggingId(null);
+    setDragOverId(null);
+    if (!canReorder || !sourceId || sourceId === targetId || !onReorderClasses) return;
+
+    const currentIds = orderedClasses.map((c) => c.id);
+    const fromIdx = currentIds.indexOf(sourceId);
+    const toIdx = currentIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const nextIds = [...currentIds];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+
+    setOptimisticOrderIds(nextIds);
+    setSavingOrder(true);
+    try {
+      await onReorderClasses(nextIds);
+    } catch {
+      setOptimisticOrderIds(null);
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+    setDragOverId(null);
+  };
 
   return (
     <SectionCard
-      title={`${titlePrefix} (${sortedAndFiltered.length})`}
+      title={`${titlePrefix} (${filteredClasses.length})`}
       description={description}
       noPadding
       actions={
@@ -174,7 +255,7 @@ export function ClassesSubjectsSection({
         </div>
       }
     >
-      {sortedAndFiltered.length === 0 ? (
+      {filteredClasses.length === 0 ? (
         <div className="p-6">
           <EmptyState
             icon={<BookOpen className="w-5 h-5" />}
@@ -203,8 +284,34 @@ export function ClassesSubjectsSection({
                     )
                     .sort((a, b) => a.subject.name.localeCompare(b.subject.name));
 
+                  const isDragging = draggingId === cl.id;
+                  const isDragOver = dragOverId === cl.id && draggingId && draggingId !== cl.id;
+                  const draggingIndex = draggingId
+                    ? orderedClasses.findIndex((item) => item.id === draggingId)
+                    : -1;
+                  const targetIndex = orderedClasses.findIndex((item) => item.id === cl.id);
+                  const dropPositionClass = isDragOver
+                    ? draggingIndex !== -1 && draggingIndex < targetIndex
+                      ? "shadow-[inset_0_-2px_0_0_var(--brand-primary)]"
+                      : "shadow-[inset_0_2px_0_0_var(--brand-primary)]"
+                    : "";
+
                   return (
-                    <tr key={cl.id} className="hover:bg-[var(--bg-surface-container)]/35">
+                    <tr
+                      key={cl.id}
+                      draggable={canReorder}
+                      onDragStart={(e) => handleDragStart(e, cl.id)}
+                      onDragOver={(e) => handleDragOver(e, cl.id)}
+                      onDragLeave={() => {
+                        if (dragOverId === cl.id) setDragOverId(null);
+                      }}
+                      onDrop={(e) => void handleDrop(e, cl.id)}
+                      onDragEnd={handleDragEnd}
+                      title={canReorder ? "Drag row to reorder" : undefined}
+                      className={`hover:bg-[var(--bg-surface-container)]/35 transition-colors ${
+                        canReorder ? "cursor-grab active:cursor-grabbing" : ""
+                      } ${isDragging ? "opacity-45" : ""} ${dropPositionClass}`}
+                    >
                       <td className="px-5 py-3.5 font-semibold text-sm whitespace-nowrap align-top">
                         {cl.name}
                       </td>

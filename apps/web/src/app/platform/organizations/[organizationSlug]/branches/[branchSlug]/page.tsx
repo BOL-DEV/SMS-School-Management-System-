@@ -773,6 +773,23 @@ export default function PlatformBranchDetailPage() {
     }
   };
 
+  const handleReorderClasses = async (orderedClassIds: string[]) => {
+    if (!detail) return;
+    try {
+      await apiFetch("/api/v1/academics/classes/reorder", {
+        method: "PUT",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          orderedClassIds,
+        }),
+      });
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to save class order");
+      throw err;
+    }
+  };
+
   const handleCreateStudent = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -1883,6 +1900,7 @@ export default function PlatformBranchDetailPage() {
               onRemoveClassSubject={(id, subjectName, className) =>
                 void handleRemoveClassSubject(id, subjectName, className)
               }
+              onReorderClasses={handleReorderClasses}
             />
           )}
 

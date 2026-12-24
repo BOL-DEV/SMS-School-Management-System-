@@ -75,6 +75,12 @@ export const updateSchoolClassSchema = z
   });
 export type UpdateSchoolClassDto = z.infer<typeof updateSchoolClassSchema>;
 
+export const reorderSchoolClassesSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  orderedClassIds: z.array(z.string().uuid()).min(1).max(200),
+});
+export type ReorderSchoolClassesDto = z.infer<typeof reorderSchoolClassesSchema>;
+
 export const createClassArmSchema = z.object({
   name: z.string().trim().min(1).max(60),
   code: z.string().trim().toUpperCase().max(40).optional(),

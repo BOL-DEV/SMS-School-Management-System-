@@ -996,6 +996,25 @@ export default function OrganizationBranchDetailsPage() {
     }
   };
 
+  const handleReorderClasses = async (orderedClassIds: string[]) => {
+    if (!detail) return;
+    try {
+      await apiFetch("/api/v1/academics/classes/reorder", {
+        method: "PUT",
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          orderedClassIds,
+        }),
+      });
+      await reload();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to save class order",
+      );
+      throw err;
+    }
+  };
+
   const handleCreateSession = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -2280,6 +2299,7 @@ export default function OrganizationBranchDetailsPage() {
             setEditClassTarget({ id: cl.id, initialName: cl.name.trim() });
             setEditClassName(cl.name);
           }}
+          onReorderClasses={handleReorderClasses}
         />
       )}
 

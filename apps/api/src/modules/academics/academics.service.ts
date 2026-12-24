@@ -10,6 +10,7 @@ import {
   type CreateClassSubjectOfferingDto,
   type CreateSchoolClassDto,
   type CreateSubjectDto,
+  type ReorderSchoolClassesDto,
   type UpdateAcademicSessionDto,
   type UpdateAcademicTermDto,
   type UpdateSchoolClassDto,
@@ -859,6 +860,49 @@ export async function updateClass(
   });
 
   return updatedClass;
+}
+
+export async function reorderClasses(actor: AuthAccountDto, input: ReorderSchoolClassesDto) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+  const uniqueIds = [...new Set(input.orderedClassIds)];
+
+  const branchClasses = await prisma.schoolClass.findMany({
+    where: { branchId },
+    orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+    select: { id: true },
+  });
+  const branchClassIdSet = new Set(branchClasses.map((c) => c.id));
+  for (const id of uniqueIds) {
+    if (!branchClassIdSet.has(id)) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        "One or more classes do not belong to this branch.",
+      );
+    }
+  }
+
+  const remainingIds = branchClasses.map((c) => c.id).filter((id) => !uniqueIds.includes(id));
+  const finalOrderIds = [...uniqueIds, ...remainingIds];
+
+  await prisma.$transaction(
+    finalOrderIds.map((id, index) =>
+      prisma.schoolClass.update({
+        where: { id },
+        data: { displayOrder: index + 1 },
+      }),
+    ),
+  );
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SCHOOL_CLASSES_REORDERED",
+    targetType: "Branch",
+    targetId: branchId,
+    summary: `Reordered ${finalOrderIds.length} branch classes`,
+  });
+
+  return listClasses(actor, branchId);
 }
 
 export async function createClassArm(
