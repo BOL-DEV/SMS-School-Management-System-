@@ -67,6 +67,7 @@ export const authAccountDtoSchema = z.object({
   branchSlug: z.string().nullable(),
   branchName: z.string().nullable(),
   branchActiveTermIsPromotion: z.boolean().nullable().optional(),
+  branchResultEntryMode: z.enum(["CLASS_TEACHER", "SUBJECT_TEACHER"]).nullable().optional(),
   status: accountStatusSchema,
   lastLoginAt: z.string().nullable(),
   roles: z.array(z.string()),

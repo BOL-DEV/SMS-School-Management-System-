@@ -1862,7 +1862,9 @@ export default function OrganizationBranchDetailsPage() {
                     <tr>
                       <th className="px-5 py-3">Teacher</th>
                       <th className="px-4 py-3 hidden sm:table-cell">Class Teacher</th>
-                      <th className="px-4 py-3 hidden md:table-cell">Subject Teaching</th>
+                      {isSubjectTeacherMode && (
+                        <th className="px-4 py-3 hidden md:table-cell">Subject Teaching</th>
+                      )}
                       <th className="px-4 py-3">Status</th>
                       <th className="px-5 py-3 text-right">Controls</th>
                     </tr>
@@ -1910,39 +1912,41 @@ export default function OrganizationBranchDetailsPage() {
                             "—"
                           )}
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell">
-                          {t.teachingAssignments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {t.teachingAssignments.map((a) => {
-                                const label = `${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
-                                return (
-                                  <StatusBadge key={a.id}>
-                                    <span>{label}</span>
-                                    {canAssignTeacher && (
-                                      <button
-                                        type="button"
-                                        disabled={submitting}
-                                        onClick={() =>
-                                          void handleEndSubjectAssignment(
-                                            a.id,
-                                            `${label} (${t.account.fullName})`,
-                                          )
-                                        }
-                                        title={`End subject assignment for ${label}`}
-                                        aria-label={`End subject assignment for ${label}`}
-                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </StatusBadge>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
+                        {isSubjectTeacherMode && (
+                          <td className="px-4 py-3 hidden md:table-cell">
+                            {t.teachingAssignments.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {t.teachingAssignments.map((a) => {
+                                  const label = `${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
+                                  return (
+                                    <StatusBadge key={a.id}>
+                                      <span>{label}</span>
+                                      {canAssignTeacher && (
+                                        <button
+                                          type="button"
+                                          disabled={submitting}
+                                          onClick={() =>
+                                            void handleEndSubjectAssignment(
+                                              a.id,
+                                              `${label} (${t.account.fullName})`,
+                                            )
+                                          }
+                                          title={`End subject assignment for ${label}`}
+                                          aria-label={`End subject assignment for ${label}`}
+                                          className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </StatusBadge>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
                         <td className="px-4 py-3">
                           <StatusBadge status={t.account.status} dot>
                             {t.account.status}
@@ -1982,24 +1986,20 @@ export default function OrganizationBranchDetailsPage() {
                                 >
                                   Assign Class
                                 </SecondaryButton>
-                                <SecondaryButton
-                                  type="button"
-                                  disabled={!isSubjectTeacherMode}
-                                  title={
-                                    isSubjectTeacherMode
-                                      ? "Assign a subject offering to this teacher"
-                                      : "Enable SUBJECT_TEACHER mode in Branch Settings to assign subjects"
-                                  }
-                                  onClick={() =>
-                                    setAssignSubjectTarget({
-                                      teacherProfileId: t.id,
-                                      fullName: t.account.fullName,
-                                    })
-                                  }
-                                  className="py-1 px-2 text-[11px]"
-                                >
-                                  Assign Subject
-                                </SecondaryButton>
+                                {isSubjectTeacherMode && (
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() =>
+                                      setAssignSubjectTarget({
+                                        teacherProfileId: t.id,
+                                        fullName: t.account.fullName,
+                                      })
+                                    }
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    Assign Subject
+                                  </SecondaryButton>
+                                )}
                               </>
                             )}
                             {canSuspendAccount && (

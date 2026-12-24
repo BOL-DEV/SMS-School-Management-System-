@@ -94,10 +94,18 @@ export default function UnifiedTeacherOverviewPage() {
     }
   };
 
+  const isSubjectTeacherMode = workspace
+    ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
+    : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
   const classesManaged = workspace?.summary.classesManaged ?? 0;
-  const subjectAssignments = workspace?.summary.subjectAssignments ?? 0;
+  const subjectAssignments = isSubjectTeacherMode
+    ? (workspace?.summary.subjectAssignments ?? 0)
+    : 0;
   const accessibleStudents = workspace?.summary.accessibleStudents ?? 0;
-  const pendingTasksCount = workspace?.summary.pendingTasks ?? 0;
+  const pendingTasksCount = isSubjectTeacherMode
+    ? (workspace?.summary.pendingTasks ?? 0)
+    : 0;
 
   const filteredClassAssignments =
     workspace?.profile.classTeacherAssignments.filter(
@@ -105,22 +113,26 @@ export default function UnifiedTeacherOverviewPage() {
     ) ?? [];
 
   const filteredTeachingAssignments =
-    workspace?.profile.teachingAssignments.filter(
-      (t) => contextFilter === "all" || contextFilter === `subject:${t.classSubjectId}`,
-    ) ?? [];
+    isSubjectTeacherMode
+      ? (workspace?.profile.teachingAssignments.filter(
+          (t) => contextFilter === "all" || contextFilter === `subject:${t.classSubjectId}`,
+        ) ?? [])
+      : [];
 
   const actionableSubjectTasks =
-    workspace?.profile.teachingAssignments.filter((ta) => {
-      const m = workspace.subjectMetrics.find((sm) => sm.classSubjectId === ta.classSubjectId);
-      const st = m?.sheetStatus ?? "NOT_STARTED";
-      return (
-        (contextFilter === "all" || contextFilter === `subject:${ta.classSubjectId}`) &&
-        (st === "NOT_STARTED" ||
-          st === "DRAFT" ||
-          st === "RETURNED_FOR_CORRECTION" ||
-          st === "REOPENED")
-      );
-    }) ?? [];
+    isSubjectTeacherMode
+      ? (workspace?.profile.teachingAssignments.filter((ta) => {
+          const m = workspace.subjectMetrics.find((sm) => sm.classSubjectId === ta.classSubjectId);
+          const st = m?.sheetStatus ?? "NOT_STARTED";
+          return (
+            (contextFilter === "all" || contextFilter === `subject:${ta.classSubjectId}`) &&
+            (st === "NOT_STARTED" ||
+              st === "DRAFT" ||
+              st === "RETURNED_FOR_CORRECTION" ||
+              st === "REOPENED")
+          );
+        }) ?? [])
+      : [];
 
   return (
     <AppShell activeNav="teacher" account={account}>
@@ -132,7 +144,9 @@ export default function UnifiedTeacherOverviewPage() {
             ? `${account?.branchName ?? "Branch"} · ${workspace.activeSession?.name ?? "Session"}${
                 workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""
               }`
-            : "Class oversight, subject score entry, and teaching assignments."
+            : isSubjectTeacherMode
+              ? "Class oversight, subject score entry, and teaching assignments."
+              : "Class oversight and result management."
         }
         meta={
           workspace ? (
@@ -158,18 +172,23 @@ export default function UnifiedTeacherOverviewPage() {
                   {c.schoolClass.name} (Class Teacher)
                 </option>
               ))}
-              {workspace.profile.teachingAssignments.map((t) => (
-                <option key={t.id} value={`subject:${t.classSubjectId}`}>
-                  {t.classSubject.schoolClass.name} · {t.classSubject.subject.name}
-                </option>
-              ))}
+              {isSubjectTeacherMode &&
+                workspace.profile.teachingAssignments.map((t) => (
+                  <option key={t.id} value={`subject:${t.classSubjectId}`}>
+                    {t.classSubject.schoolClass.name} · {t.classSubject.subject.name}
+                  </option>
+                ))}
             </select>
           ) : undefined
         }
       />
 
-      {/* Stitch 4-Card KPI Summary */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Stitch KPI Summary */}
+      <section
+        className={`grid grid-cols-2 ${
+          isSubjectTeacherMode ? "lg:grid-cols-4" : "lg:grid-cols-3"
+        } gap-3 sm:gap-4`}
+      >
         <KpiCard
           label="Classes Managed"
           value={classesManaged}
@@ -177,12 +196,14 @@ export default function UnifiedTeacherOverviewPage() {
           icon={<UserCheck className="w-4 h-4" />}
           tone="info"
         />
-        <KpiCard
-          label="Subject Assignments"
-          value={subjectAssignments}
-          subtext="Authorized subject offerings"
-          icon={<BookOpen className="w-4 h-4" />}
-        />
+        {isSubjectTeacherMode && (
+          <KpiCard
+            label="Subject Assignments"
+            value={subjectAssignments}
+            subtext="Authorized subject offerings"
+            icon={<BookOpen className="w-4 h-4" />}
+          />
+        )}
         <KpiCard
           label="Accessible Students"
           value={accessibleStudents}
@@ -193,7 +214,7 @@ export default function UnifiedTeacherOverviewPage() {
         <KpiCard
           label="Pending Tasks"
           value={pendingTasksCount}
-          subtext="Open sheets & requests"
+          subtext={isSubjectTeacherMode ? "Open sheets & requests" : "Class overview"}
           icon={<Clock className="w-4 h-4" />}
           tone={pendingTasksCount > 0 ? "warning" : "default"}
         />
@@ -210,19 +231,29 @@ export default function UnifiedTeacherOverviewPage() {
       ) : classesManaged === 0 && subjectAssignments === 0 ? (
         <EmptyState
           icon={<ClipboardCheck className="w-5 h-5" />}
-          title="No active class or subject assignments"
-          description="Your class and subject teaching assignments have not yet been configured for this term. Request a subject allocation under Assignments."
+          title={
+            isSubjectTeacherMode
+              ? "No active class or subject assignments"
+              : "No active class teacher assignments"
+          }
+          description={
+            isSubjectTeacherMode
+              ? "Your class and subject teaching assignments have not yet been configured for this term. Request a subject allocation under Assignments."
+              : "You have not yet been assigned as a Class Teacher for the active session. Contact your Branch Administrator."
+          }
           action={
-            <Link href="/teacher/assignments">
-              <PrimaryButton type="button">View Assignment Status</PrimaryButton>
-            </Link>
+            isSubjectTeacherMode ? (
+              <Link href="/teacher/assignments">
+                <PrimaryButton type="button">View Assignment Status</PrimaryButton>
+              </Link>
+            ) : undefined
           }
         />
       ) : (
         <div className="space-y-6">
-          {/* My Responsibilities (Stitch 12-Col Grid: Class Teacher 5 + Subject Teacher 7) */}
+          {/* My Responsibilities (Stitch 12-Col Grid: Class Teacher 5 + Subject Teacher 7 in SUBJECT_TEACHER mode) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5 space-y-3">
+            <div className={`${isSubjectTeacherMode ? "lg:col-span-5" : "lg:col-span-12"} space-y-3`}>
               <div className="flex items-center justify-between">
                 <StatusBadge tone="info">Class Teacher</StatusBadge>
                 <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
@@ -337,22 +368,23 @@ export default function UnifiedTeacherOverviewPage() {
               )}
             </div>
 
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between">
-                <StatusBadge tone="lime">Subject Teacher</StatusBadge>
-                <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                  {filteredTeachingAssignments.length} Subject Assignment(s)
-                </span>
-              </div>
+            {isSubjectTeacherMode && (
+              <div className="lg:col-span-7 space-y-3">
+                <div className="flex items-center justify-between">
+                  <StatusBadge tone="lime">Subject Teacher</StatusBadge>
+                  <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                    {filteredTeachingAssignments.length} Subject Assignment(s)
+                  </span>
+                </div>
 
-              {filteredTeachingAssignments.length === 0 ? (
-                <SectionCard title="Subject Assignments">
-                  <p className="text-xs text-[var(--text-muted)]">
-                    No Subject Teacher assignments matching this filter.
-                  </p>
-                </SectionCard>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {filteredTeachingAssignments.length === 0 ? (
+                  <SectionCard title="Subject Assignments">
+                    <p className="text-xs text-[var(--text-muted)]">
+                      No Subject Teacher assignments matching this filter.
+                    </p>
+                  </SectionCard>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {filteredTeachingAssignments.map((ta) => {
                     const metric = workspace.subjectMetrics.find(
                       (m) => m.classSubjectId === ta.classSubjectId,
@@ -400,10 +432,12 @@ export default function UnifiedTeacherOverviewPage() {
                   })}
                 </div>
               )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* My Tasks */}
+          {isSubjectTeacherMode && (
           <SectionCard
             title="My Tasks"
             description="Open subject score sheets and incoming teaching assignment requests within your scope."
@@ -480,11 +514,16 @@ export default function UnifiedTeacherOverviewPage() {
               </div>
             )}
           </SectionCard>
+          )}
 
           {/* Recent Scoped Activity */}
           <SectionCard
             title="Recent Activity"
-            description="Result saves, submissions, and publications within your assigned classes and subjects."
+            description={
+              isSubjectTeacherMode
+                ? "Result saves, submissions, and publications within your assigned classes and subjects."
+                : "Result saves, submissions, and publications within your assigned classes."
+            }
             noPadding
           >
             {workspace.recentActivities.length === 0 ? (

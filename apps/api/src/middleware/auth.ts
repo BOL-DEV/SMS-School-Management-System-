@@ -56,6 +56,7 @@ export function toAuthAccountDto(
   },
   branchFlags?: {
     branchActiveTermIsPromotion?: boolean | null;
+    branchResultEntryMode?: "CLASS_TEACHER" | "SUBJECT_TEACHER" | null;
     canSignAsClassTeacher?: boolean;
     canSignAsBranchHead?: boolean;
   } | boolean | null,
@@ -91,6 +92,7 @@ export function toAuthAccountDto(
     branchSlug: record.branch?.slug ?? null,
     branchName: record.branch?.name ?? null,
     branchActiveTermIsPromotion: normalizedFlags.branchActiveTermIsPromotion ?? null,
+    branchResultEntryMode: normalizedFlags.branchResultEntryMode ?? null,
     status: record.status,
     lastLoginAt: record.lastLoginAt ? record.lastLoginAt.toISOString() : null,
     roles: roleNames,
@@ -102,6 +104,7 @@ export async function hydrateAuthAccountDto(
   record: Parameters<typeof toAuthAccountDto>[0],
 ): Promise<AuthAccountDto> {
   let branchActiveTermIsPromotion: boolean | null = null;
+  let branchResultEntryMode: "CLASS_TEACHER" | "SUBJECT_TEACHER" | null = null;
   let canSignAsClassTeacher = false;
   let canSignAsBranchHead = false;
 
@@ -129,10 +132,11 @@ export async function hydrateAuthAccountDto(
       }),
       prisma.branchSettings.findUnique({
         where: { branchId: record.branchId },
-        select: { principalSignatoryAccountId: true },
+        select: { principalSignatoryAccountId: true, resultEntryMode: true },
       }),
     ]);
     branchActiveTermIsPromotion = Boolean(activePromoTerm);
+    branchResultEntryMode = branchSettings?.resultEntryMode ?? null;
     canSignAsClassTeacher = Boolean(activeClassTeacherAssignment);
     canSignAsBranchHead = Boolean(
       branchSettings?.principalSignatoryAccountId === record.id &&
@@ -143,6 +147,7 @@ export async function hydrateAuthAccountDto(
 
   return toAuthAccountDto(record, {
     branchActiveTermIsPromotion,
+    branchResultEntryMode,
     canSignAsClassTeacher,
     canSignAsBranchHead,
   });

@@ -243,7 +243,7 @@ export function InlineResultSheet({
               ? "The result upload window is currently closed by Branch Administration."
               : canOpenIfMissing
                 ? "Open the term score sheet to start entering student assessment marks."
-                : "The subject teacher has not opened this term's score sheet yet."
+                : "Scores have not been opened or entered for this term yet."
           }
           action={
             uploadWindowOpen && canOpenIfMissing && classSubjectId ? (

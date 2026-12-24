@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { BookOpen, CheckCircle2, GraduationCap } from "lucide-react";
@@ -10,6 +11,7 @@ import {
   InlineLoadingState,
   KpiCard,
   PageHeader,
+  PrimaryButton,
   SectionCard,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
@@ -98,37 +100,45 @@ function TeacherSubjectsContent() {
     }
   };
 
+  const isSubjectTeacherMode = workspace
+    ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
+    : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
   return (
-    <AppShell activeNav="teacher-subjects" account={account}>
+    <AppShell activeNav={isSubjectTeacherMode ? "teacher-subjects" : "teacher-classes"} account={account}>
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Teacher Workspace", "My Subjects"]}
-        title={activeTa ? activeTa.classSubject.subject.name : "My Subjects"}
+        title={activeTa && isSubjectTeacherMode ? activeTa.classSubject.subject.name : "My Subjects"}
         subtitle={
-          activeTa && workspace
-            ? `${activeTa.classSubject.schoolClass.name} · ${
-                workspace.activeSession?.name ?? "Session"
-              }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""}`
-            : "Manage score entry and track published subject results."
+          !isSubjectTeacherMode
+            ? "This branch uses Class Teacher result entry mode."
+            : activeTa && workspace
+              ? `${activeTa.classSubject.schoolClass.name} · ${
+                  workspace.activeSession?.name ?? "Session"
+                }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""}`
+              : "Manage score entry and track published subject results."
         }
         meta={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {activeMetric && (
-              <StatusBadge status={activeMetric.sheetStatus}>
-                {formatSheetStatus(activeMetric.sheetStatus)}
-              </StatusBadge>
-            )}
-            {workspace && (
-              <StatusBadge
-                tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
-                dot
-              >
-                Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
-              </StatusBadge>
-            )}
-          </div>
+          isSubjectTeacherMode ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeMetric && (
+                <StatusBadge status={activeMetric.sheetStatus}>
+                  {formatSheetStatus(activeMetric.sheetStatus)}
+                </StatusBadge>
+              )}
+              {workspace && (
+                <StatusBadge
+                  tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
+                  dot
+                >
+                  Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
+                </StatusBadge>
+              )}
+            </div>
+          ) : undefined
         }
         actions={
-          workspace && workspace.profile.teachingAssignments.length > 1 ? (
+          isSubjectTeacherMode && workspace && workspace.profile.teachingAssignments.length > 1 ? (
             <select
               value={activeTa?.classSubjectId ?? ""}
               onChange={(e) => setSelectedCsId(e.target.value)}
@@ -146,6 +156,17 @@ function TeacherSubjectsContent() {
 
       {loading ? (
         <InlineLoadingState label="Loading subject workspace..." />
+      ) : !isSubjectTeacherMode ? (
+        <EmptyState
+          icon={<BookOpen className="w-5 h-5" />}
+          title="Branch uses Class Teacher mode"
+          description="Subject Teacher views are hidden because this branch enters and manages all subject scores directly from My Classes or Results."
+          action={
+            <Link href="/teacher/classes">
+              <PrimaryButton type="button">Go to My Classes</PrimaryButton>
+            </Link>
+          }
+        />
       ) : !activeTa ? (
         <EmptyState
           icon={<BookOpen className="w-5 h-5" />}

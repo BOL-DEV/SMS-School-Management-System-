@@ -100,19 +100,27 @@ export default function TeacherAssignmentsPage() {
     }
   };
 
+  const isSubjectTeacherMode = workspace
+    ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
+    : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
   return (
     <AppShell activeNav="teacher-assignments" account={account}>
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Teacher Workspace", "Assignments"]}
-        title="Assignments & Teaching Requests"
-        subtitle="View your approved Class Teacher and Subject Teacher responsibilities, and manage Subject Teaching Assignment requests."
+        title={isSubjectTeacherMode ? "Assignments & Teaching Requests" : "Class Teacher Assignments"}
+        subtitle={
+          isSubjectTeacherMode
+            ? "View your approved Class Teacher and Subject Teacher responsibilities, and manage Subject Teaching Assignment requests."
+            : "View your assigned Class Teacher responsibilities for active sessions."
+        }
       />
 
       {loading ? (
         <InlineLoadingState label="Loading assignments..." />
       ) : workspace ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className={`grid grid-cols-1 ${isSubjectTeacherMode ? "lg:grid-cols-2" : ""} gap-6 items-start`}>
             <SectionCard
               title={`Class Teacher Assignments (${workspace.profile.classTeacherAssignments.length})`}
               description="Approved class oversight scope."
@@ -142,145 +150,149 @@ export default function TeacherAssignmentsPage() {
               )}
             </SectionCard>
 
-            <SectionCard
-              title={`Subject Teacher Assignments (${workspace.profile.teachingAssignments.length})`}
-              description="Approved subject teaching allocations (read-only)."
-              actions={<BookOpen className="w-4 h-4 text-[var(--text-muted)]" />}
-            >
-              {workspace.profile.teachingAssignments.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">
-                  No active Subject Teacher assignments.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {workspace.profile.teachingAssignments.map((ta) => (
-                    <div
-                      key={ta.id}
-                      className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-semibold text-sm">{ta.classSubject.subject.name}</p>
-                        <p className="text-[var(--text-muted)]">
-                          {ta.classSubject.schoolClass.name} ({ta.classSubject.subject.code})
-                        </p>
-                      </div>
-                      <StatusBadge status="ACTIVE" dot>
-                        Approved
-                      </StatusBadge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <SectionCard
-              title={`Incoming Class Teacher Review Queue (${workspace.incomingRequests.length})`}
-              description="Subject Teacher allocation requests targeting classes you oversee."
-              actions={<ClipboardCheck className="w-4 h-4 text-[var(--text-muted)]" />}
-            >
-              {workspace.incomingRequests.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">
-                  No pending requests to review.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {workspace.incomingRequests.map((reqItem) => (
-                    <div
-                      key={reqItem.id}
-                      className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 p-4 space-y-2.5 text-xs"
-                    >
-                      <div>
-                        <p className="font-semibold text-sm">
-                          {reqItem.teacherProfile.account.fullName}{" "}
-                          <span className="font-mono-tabular font-normal text-[var(--text-muted)]">
-                            (@{reqItem.teacherProfile.account.username})
-                          </span>
-                        </p>
-                        <p className="text-[var(--text-muted)] mt-0.5">
-                          Requesting: {reqItem.classSubject.schoolClass.name}{" "}
-                          {reqItem.classSubject.subject.name}
-                        </p>
-                        {reqItem.requestMessage && (
-                          <p className="mt-1 italic text-[var(--text-muted)]">
-                            “{reqItem.requestMessage}”
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex gap-2">
-                        <PrimaryButton
-                          type="button"
-                          onClick={() => void handleReviewRequest(reqItem.id, "APPROVED")}
-                          className="py-1.5 px-3"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Approve</span>
-                        </PrimaryButton>
-                        <SecondaryButton
-                          type="button"
-                          onClick={() => void handleReviewRequest(reqItem.id, "REJECTED")}
-                          className="py-1.5 px-3"
-                        >
-                          Reject
-                        </SecondaryButton>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
-
-            <SectionCard
-              title="Request Subject Allocation"
-              description="Submit a teaching request for Class Teacher or Branch Head approval."
-            >
-              <form onSubmit={handleSubmitRequest} className="space-y-3">
-                <select
-                  required
-                  value={reqClassSubjectId}
-                  onChange={(e) => setReqClassSubjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                >
-                  <option value="">Select class &amp; subject...</option>
-                  {classSubjects.map((cs) => (
-                    <option key={cs.id} value={cs.id}>
-                      {cs.schoolClass.name} · {cs.subject.name} ({cs.subject.code})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={reqMessage}
-                  onChange={(e) => setReqMessage(e.target.value)}
-                  placeholder="Optional note for Class Teacher"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-                <PrimaryButton type="submit" disabled={submitting || !reqClassSubjectId}>
-                  {submitting ? "Submitting..." : "Submit Teaching Request"}
-                </PrimaryButton>
-              </form>
-
-              {workspace.profile.teachingAssignmentRequests.length > 0 && (
-                <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] space-y-2">
-                  <p className="text-xs font-semibold text-[var(--text-muted)]">
-                    My Submitted Requests
+            {isSubjectTeacherMode && (
+              <SectionCard
+                title={`Subject Teacher Assignments (${workspace.profile.teachingAssignments.length})`}
+                description="Approved subject teaching allocations (read-only)."
+                actions={<BookOpen className="w-4 h-4 text-[var(--text-muted)]" />}
+              >
+                {workspace.profile.teachingAssignments.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    No active Subject Teacher assignments.
                   </p>
-                  {workspace.profile.teachingAssignmentRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex items-center justify-between text-xs py-1.5 border-b border-[var(--border-subtle)] last:border-b-0"
-                    >
-                      <span>
-                        {req.classSubject.schoolClass.name} · {req.classSubject.subject.name}
-                      </span>
-                      <StatusBadge status={req.status}>{req.status}</StatusBadge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
+                ) : (
+                  <div className="space-y-2.5">
+                    {workspace.profile.teachingAssignments.map((ta) => (
+                      <div
+                        key={ta.id}
+                        className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-sm">{ta.classSubject.subject.name}</p>
+                          <p className="text-[var(--text-muted)]">
+                            {ta.classSubject.schoolClass.name} ({ta.classSubject.subject.code})
+                          </p>
+                        </div>
+                        <StatusBadge status="ACTIVE" dot>
+                          Approved
+                        </StatusBadge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
+            )}
           </div>
+
+          {isSubjectTeacherMode && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <SectionCard
+                title={`Incoming Class Teacher Review Queue (${workspace.incomingRequests.length})`}
+                description="Subject Teacher allocation requests targeting classes you oversee."
+                actions={<ClipboardCheck className="w-4 h-4 text-[var(--text-muted)]" />}
+              >
+                {workspace.incomingRequests.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    No pending requests to review.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {workspace.incomingRequests.map((reqItem) => (
+                      <div
+                        key={reqItem.id}
+                        className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 p-4 space-y-2.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-sm">
+                            {reqItem.teacherProfile.account.fullName}{" "}
+                            <span className="font-mono-tabular font-normal text-[var(--text-muted)]">
+                              (@{reqItem.teacherProfile.account.username})
+                            </span>
+                          </p>
+                          <p className="text-[var(--text-muted)] mt-0.5">
+                            Requesting: {reqItem.classSubject.schoolClass.name}{" "}
+                            {reqItem.classSubject.subject.name}
+                          </p>
+                          {reqItem.requestMessage && (
+                            <p className="mt-1 italic text-[var(--text-muted)]">
+                              “{reqItem.requestMessage}”
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex gap-2">
+                          <PrimaryButton
+                            type="button"
+                            onClick={() => void handleReviewRequest(reqItem.id, "APPROVED")}
+                            className="py-1.5 px-3"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve</span>
+                          </PrimaryButton>
+                          <SecondaryButton
+                            type="button"
+                            onClick={() => void handleReviewRequest(reqItem.id, "REJECTED")}
+                            className="py-1.5 px-3"
+                          >
+                            Reject
+                          </SecondaryButton>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
+
+              <SectionCard
+                title="Request Subject Allocation"
+                description="Submit a teaching request for Class Teacher or Branch Head approval."
+              >
+                <form onSubmit={handleSubmitRequest} className="space-y-3">
+                  <select
+                    required
+                    value={reqClassSubjectId}
+                    onChange={(e) => setReqClassSubjectId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  >
+                    <option value="">Select class &amp; subject...</option>
+                    {classSubjects.map((cs) => (
+                      <option key={cs.id} value={cs.id}>
+                        {cs.schoolClass.name} · {cs.subject.name} ({cs.subject.code})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={reqMessage}
+                    onChange={(e) => setReqMessage(e.target.value)}
+                    placeholder="Optional note for Class Teacher"
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  />
+                  <PrimaryButton type="submit" disabled={submitting || !reqClassSubjectId}>
+                    {submitting ? "Submitting..." : "Submit Teaching Request"}
+                  </PrimaryButton>
+                </form>
+
+                {workspace.profile.teachingAssignmentRequests.length > 0 && (
+                  <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] space-y-2">
+                    <p className="text-xs font-semibold text-[var(--text-muted)]">
+                      My Submitted Requests
+                    </p>
+                    {workspace.profile.teachingAssignmentRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="flex items-center justify-between text-xs py-1.5 border-b border-[var(--border-subtle)] last:border-b-0"
+                      >
+                        <span>
+                          {req.classSubject.schoolClass.name} · {req.classSubject.subject.name}
+                        </span>
+                        <StatusBadge status={req.status}>{req.status}</StatusBadge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
+            </div>
+          )}
         </div>
       ) : null}
     </AppShell>

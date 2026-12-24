@@ -456,7 +456,11 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       label: "My Subjects",
       icon: BookOpen,
       group: "School",
-      show: account?.scopeType === "BRANCH" && !isStudentPortalOnly && canTeach,
+      show:
+        account?.scopeType === "BRANCH" &&
+        !isStudentPortalOnly &&
+        canTeach &&
+        account?.branchResultEntryMode !== "CLASS_TEACHER",
     },
     {
       id: "teacher-assignments",

@@ -233,6 +233,8 @@ export default function BranchClassDetailsPage() {
     );
   }
 
+  const isSubjectTeacherMode = account?.branchResultEntryMode !== "CLASS_TEACHER";
+
   const selectedSessionName =
     sessions.find((s) => s.id === selectedSessionId)?.name ?? "All Sessions";
   const progressionLabel = targetClass.isGraduatingClass
@@ -248,7 +250,11 @@ export default function BranchClassDetailsPage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Classes & Subjects", targetClass.name]}
         title={targetClass.name}
-        subtitle={`Class roster, Class Teacher, and subject teacher assignments (${selectedSessionName}).`}
+        subtitle={
+          isSubjectTeacherMode
+            ? `Class roster, Class Teacher, and subject teacher assignments (${selectedSessionName}).`
+            : `Class roster and Class Teacher (${selectedSessionName}).`
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {sessions.length > 0 && (
@@ -300,7 +306,11 @@ export default function BranchClassDetailsPage() {
         <KpiCard
           label="Subjects Offered"
           value={offerings.length}
-          subtext={`${assignedSubjectCount} assigned · ${offerings.length - assignedSubjectCount} unassigned`}
+          subtext={
+            isSubjectTeacherMode
+              ? `${assignedSubjectCount} assigned · ${offerings.length - assignedSubjectCount} unassigned`
+              : `${offerings.length} curriculum subject(s)`
+          }
           icon={<BookOpen className="w-4 h-4" />}
         />
         <KpiCard
@@ -312,18 +322,24 @@ export default function BranchClassDetailsPage() {
       </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Subjects & Subject Teachers */}
+        {/* Subjects */}
         <div className="xl:col-span-6">
           <SectionCard
-            title={`Subjects & Subject Teachers (${offerings.length})`}
+            title={
+              isSubjectTeacherMode
+                ? `Subjects & Subject Teachers (${offerings.length})`
+                : `Subjects Offered (${offerings.length})`
+            }
             description={`Subjects configured under ${targetClass.name} for ${selectedSessionName}.`}
             noPadding
             actions={
-              <Link href="/branch/teachers">
-                <SecondaryButton type="button" className="py-1.5 px-3 text-xs">
-                  Manage Assignments
-                </SecondaryButton>
-              </Link>
+              isSubjectTeacherMode ? (
+                <Link href="/branch/teachers">
+                  <SecondaryButton type="button" className="py-1.5 px-3 text-xs">
+                    Manage Assignments
+                  </SecondaryButton>
+                </Link>
+              ) : undefined
             }
           >
             {offerings.length === 0 ? (
@@ -340,8 +356,12 @@ export default function BranchClassDetailsPage() {
                   <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
                     <tr>
                       <th className="px-5 py-3">Subject</th>
-                      <th className="px-4 py-3">Assigned Subject Teacher(s)</th>
-                      <th className="px-5 py-3 text-right">Status</th>
+                      {isSubjectTeacherMode && (
+                        <>
+                          <th className="px-4 py-3">Assigned Subject Teacher(s)</th>
+                          <th className="px-5 py-3 text-right">Status</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -352,20 +372,24 @@ export default function BranchClassDetailsPage() {
                       return (
                         <tr key={cs.id} className="hover:bg-[var(--bg-surface-container)]/35">
                           <td className="px-5 py-3 font-semibold">{cs.subject.name}</td>
-                          <td className="px-4 py-3 text-[var(--text-muted)]">
-                            {assignedTeachers.length > 0
-                              ? assignedTeachers
-                                  .map((t) => `${t.account.fullName} (@${t.account.username})`)
-                                  .join(", ")
-                              : "—"}
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            {assignedTeachers.length > 0 ? (
-                              <StatusBadge tone="success">Assigned</StatusBadge>
-                            ) : (
-                              <StatusBadge tone="warning">Unassigned</StatusBadge>
-                            )}
-                          </td>
+                          {isSubjectTeacherMode && (
+                            <>
+                              <td className="px-4 py-3 text-[var(--text-muted)]">
+                                {assignedTeachers.length > 0
+                                  ? assignedTeachers
+                                      .map((t) => `${t.account.fullName} (@${t.account.username})`)
+                                      .join(", ")
+                                  : "—"}
+                              </td>
+                              <td className="px-5 py-3 text-right">
+                                {assignedTeachers.length > 0 ? (
+                                  <StatusBadge tone="success">Assigned</StatusBadge>
+                                ) : (
+                                  <StatusBadge tone="warning">Unassigned</StatusBadge>
+                                )}
+                              </td>
+                            </>
+                          )}
                         </tr>
                       );
                     })}

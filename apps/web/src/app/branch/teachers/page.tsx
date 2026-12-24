@@ -341,6 +341,10 @@ export default function BranchTeachersPage() {
     }
   }
 
+  const effectiveEntryMode =
+    resultEntryMode ?? account?.branchResultEntryMode ?? "SUBJECT_TEACHER";
+  const isSubjectTeacherMode = effectiveEntryMode === "SUBJECT_TEACHER";
+
   const selectedClassHolder =
     ctaSessionId && ctaClassId
       ? classAssignmentHolders.get(`${ctaSessionId}:${ctaClassId}`) ?? null
@@ -364,6 +368,11 @@ export default function BranchTeachersPage() {
   const canSuspendAccount = Boolean(account?.permissions.includes("accounts.suspend"));
   const canEditAccount = Boolean(account?.permissions.includes("accounts.update"));
 
+  const effectiveRoleFilter =
+    !isSubjectTeacherMode && (roleFilter === "ST" || roleFilter === "BOTH")
+      ? "ALL"
+      : roleFilter;
+
   const filteredTeachers = teachers.filter((t) => {
     const matchesSearch =
       !search ||
@@ -372,10 +381,10 @@ export default function BranchTeachersPage() {
     const hasCt = t.classTeacherAssignments.length > 0;
     const hasSt = t.teachingAssignments.length > 0;
     const matchesRole =
-      roleFilter === "ALL" ||
-      (roleFilter === "CT" && hasCt) ||
-      (roleFilter === "ST" && hasSt) ||
-      (roleFilter === "BOTH" && hasCt && hasSt);
+      effectiveRoleFilter === "ALL" ||
+      (effectiveRoleFilter === "CT" && hasCt) ||
+      (effectiveRoleFilter === "ST" && hasSt) ||
+      (effectiveRoleFilter === "BOTH" && hasCt && hasSt);
     return matchesSearch && matchesRole;
   });
 
@@ -386,7 +395,11 @@ export default function BranchTeachersPage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Teachers"]}
         title="Teachers"
-        subtitle="Onboard active teaching accounts and manage Class Teacher & Subject Teacher assignments."
+        subtitle={
+          isSubjectTeacherMode
+            ? "Onboard active teaching accounts and manage Class Teacher & Subject Teacher assignments."
+            : "Onboard active teaching accounts and manage Class Teacher assignments."
+        }
         actions={
           canCreateTeacher ? (
             <PrimaryButton
@@ -405,8 +418,12 @@ export default function BranchTeachersPage() {
         }
       />
 
-      {/* Stitch 4-Card KPI Summary */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Stitch KPI Summary */}
+      <section
+        className={`grid grid-cols-1 sm:grid-cols-2 ${
+          isSubjectTeacherMode ? "lg:grid-cols-4" : "lg:grid-cols-3"
+        } gap-4`}
+      >
         <KpiCard
           label="Total Teachers"
           value={teachers.length}
@@ -423,16 +440,22 @@ export default function BranchTeachersPage() {
         <KpiCard
           label="Class Teachers"
           value={classTeacherHolders}
-          subtext="May also hold subject assignments"
+          subtext={
+            isSubjectTeacherMode
+              ? "May also hold subject assignments"
+              : "Assigned class overseers"
+          }
           icon={<UserCheck className="w-4 h-4" />}
           tone="info"
         />
-        <KpiCard
-          label="Subject Teachers"
-          value={subjectTeacherHolders}
-          subtext="Independent subject allocations"
-          icon={<BookOpen className="w-4 h-4" />}
-        />
+        {isSubjectTeacherMode && (
+          <KpiCard
+            label="Subject Teachers"
+            value={subjectTeacherHolders}
+            subtext="Independent subject allocations"
+            icon={<BookOpen className="w-4 h-4" />}
+          />
+        )}
       </section>
 
       {loading ? (
@@ -441,7 +464,9 @@ export default function BranchTeachersPage() {
         <div className="space-y-6">
           {/* Assignment Forms Row */}
           {canAssignTeachers && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div
+              className={`grid grid-cols-1 ${isSubjectTeacherMode ? "lg:grid-cols-2" : ""} gap-6`}
+            >
               <SectionCard
                 title="Assign Class Teacher Responsibility"
                 description="Assign one primary Class Teacher per class and academic session for oversight and review."
@@ -565,34 +590,33 @@ export default function BranchTeachersPage() {
                 </form>
               </SectionCard>
 
-              <SectionCard
-                title="Assign Subject Teaching Responsibility"
-                description="Assign a teacher to a class subject offering for score entry and submission."
-                actions={
-                  resultEntryMode ? (
-                    <StatusBadge tone={resultEntryMode === "SUBJECT_TEACHER" ? "info" : "neutral"}>
-                      {resultEntryMode === "SUBJECT_TEACHER"
-                        ? "Active in SUBJECT_TEACHER mode"
-                        : "Branch in CLASS_TEACHER mode"}
-                    </StatusBadge>
-                  ) : undefined
-                }
-              >
-                <form onSubmit={handleAssignSubjectTeacher} className="space-y-3.5 text-xs">
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Teacher</label>
-                    <select
-                      required
-                      value={stTeacherId}
-                      onChange={(e) => setStTeacherId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                    >
-                      <option value="">Select teacher...</option>
-                      {teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.account.fullName} (@{t.account.username})
-                        </option>
-                      ))}
+              {isSubjectTeacherMode && (
+                <SectionCard
+                  title="Assign Subject Teaching Responsibility"
+                  description="Assign a teacher to a class subject offering for score entry and submission."
+                  actions={
+                    resultEntryMode ? (
+                      <StatusBadge tone="info">
+                        Active in SUBJECT_TEACHER mode
+                      </StatusBadge>
+                    ) : undefined
+                  }
+                >
+                  <form onSubmit={handleAssignSubjectTeacher} className="space-y-3.5 text-xs">
+                    <div className="space-y-1">
+                      <label className="font-semibold block">Teacher</label>
+                      <select
+                        required
+                        value={stTeacherId}
+                        onChange={(e) => setStTeacherId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                      >
+                        <option value="">Select teacher...</option>
+                        {teachers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.account.fullName} (@{t.account.username})
+                          </option>
+                        ))}
                     </select>
                   </div>
                   <div className="space-y-1">
@@ -668,12 +692,17 @@ export default function BranchTeachersPage() {
                   </PrimaryButton>
                 </form>
               </SectionCard>
+              )}
             </div>
           )}
 
           <SectionCard
             title={`Teacher Directory (${filteredTeachers.length})`}
-            description="View and remove individual class or subject assignments or manage teacher accounts."
+            description={
+              isSubjectTeacherMode
+                ? "View and remove individual class or subject assignments or manage teacher accounts."
+                : "View and remove class teacher assignments or manage teacher accounts."
+            }
             noPadding
             actions={
               <div className="flex flex-wrap items-center gap-2">
@@ -688,14 +717,16 @@ export default function BranchTeachersPage() {
                   />
                 </div>
                 <select
-                  value={roleFilter}
+                  value={!isSubjectTeacherMode && (roleFilter === "ST" || roleFilter === "BOTH") ? "ALL" : roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
                   className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
                 >
                   <option value="ALL">Responsibility: All</option>
                   <option value="CT">Class Teachers</option>
-                  <option value="ST">Subject Teachers</option>
-                  <option value="BOTH">Class &amp; Subject Teachers</option>
+                  {isSubjectTeacherMode && <option value="ST">Subject Teachers</option>}
+                  {isSubjectTeacherMode && (
+                    <option value="BOTH">Class &amp; Subject Teachers</option>
+                  )}
                 </select>
               </div>
             }
@@ -722,7 +753,9 @@ export default function BranchTeachersPage() {
                     <tr>
                       <th className="px-5 py-3">Teacher</th>
                       <th className="px-5 py-3">Class Assignments</th>
-                      <th className="px-5 py-3">Subject Allocations</th>
+                      {isSubjectTeacherMode && (
+                        <th className="px-5 py-3">Subject Allocations</th>
+                      )}
                       <th className="px-5 py-3">Status</th>
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
@@ -768,40 +801,42 @@ export default function BranchTeachersPage() {
                             <span className="text-xs text-[var(--text-muted)]">—</span>
                           )}
                         </td>
-                        <td className="px-5 py-3.5">
-                          {t.teachingAssignments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {t.teachingAssignments.map((a) => (
-                                <span
-                                  key={a.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium"
-                                >
-                                  <span>
-                                    {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                        {isSubjectTeacherMode && (
+                          <td className="px-5 py-3.5">
+                            {t.teachingAssignments.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {t.teachingAssignments.map((a) => (
+                                  <span
+                                    key={a.id}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium"
+                                  >
+                                    <span>
+                                      {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                                    </span>
+                                    {canAssignTeachers && (
+                                      <button
+                                        type="button"
+                                        aria-label={`End subject assignment ${a.classSubject.subject.name}`}
+                                        disabled={submitting}
+                                        onClick={() =>
+                                          void handleEndSubjectAssignment(
+                                            a.id,
+                                            `${a.classSubject.schoolClass.name} ${a.classSubject.subject.name}`,
+                                          )
+                                        }
+                                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </span>
-                                  {canAssignTeachers && (
-                                    <button
-                                      type="button"
-                                      aria-label={`End subject assignment ${a.classSubject.subject.name}`}
-                                      disabled={submitting}
-                                      onClick={() =>
-                                        void handleEndSubjectAssignment(
-                                          a.id,
-                                          `${a.classSubject.schoolClass.name} ${a.classSubject.subject.name}`,
-                                        )
-                                      }
-                                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-[var(--text-muted)]">—</span>
-                          )}
-                        </td>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-[var(--text-muted)]">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-5 py-3.5">
                           <StatusBadge status={t.account.status} dot>
                             {t.account.status}
