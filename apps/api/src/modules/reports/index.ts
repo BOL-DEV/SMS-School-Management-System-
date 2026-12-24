@@ -5,9 +5,11 @@ import {
   generateCustomStudentReportPdfSchema,
   generateReportBatchSchema,
   PERMISSIONS,
+  previewOrganizationSampleTemplateSchema,
   previewSampleTemplateSchema,
   revokeReportCardSchema,
   upsertBranchReportTemplateSchema,
+  upsertOrganizationReportTemplateSchema,
   upsertReportCommentSchema,
 } from "@bolxolve/contracts";
 import {
@@ -22,18 +24,22 @@ import {
   activateTemplateVersion,
   createReportTemplate,
   generateCustomStudentReportPdf,
+  generateOrganizationSampleReportPdf,
   generateReportBatch,
   generateSampleReportPdf,
   getActiveBranchTemplate,
   getAdminReportCardDownloadUrl,
+  getOrganizationDefaultTemplate,
   listReportCards,
   listReportComments,
   listReportTemplates,
   publishReportCard,
+  resetBranchTemplateToOrganizationDefault,
   revokeReportCard,
   streamSignedReportPdf,
   triggerClassPartialReportRelease,
   upsertAndActivateBranchTemplate,
+  upsertOrganizationDefaultTemplate,
   upsertReportComment,
 } from "./reports.service.js";
 
@@ -106,6 +112,86 @@ router.put(
       const input = upsertBranchReportTemplateSchema.parse(req.body);
       const result = await upsertAndActivateBranchTemplate(authReq.auth!.account, input);
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/templates/branch",
+  requirePermission(
+    PERMISSIONS.REPORTS_MANAGE_TEMPLATES,
+    PERMISSIONS.REPORTS_ACTIVATE_TEMPLATES,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await resetBranchTemplateToOrganizationDefault(
+        authReq.auth!.account,
+        branchId,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/templates/organization",
+  requirePermission(
+    PERMISSIONS.ORGANIZATION_VIEW,
+    PERMISSIONS.ORGANIZATION_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const organizationId =
+        typeof req.query.organizationId === "string" ? req.query.organizationId : undefined;
+      const result = await getOrganizationDefaultTemplate(authReq.auth!.account, organizationId);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/templates/organization",
+  requirePermission(PERMISSIONS.ORGANIZATION_UPDATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = upsertOrganizationReportTemplateSchema.parse(req.body);
+      const result = await upsertOrganizationDefaultTemplate(authReq.auth!.account, input);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/templates/organization/sample-pdf",
+  requirePermission(
+    PERMISSIONS.ORGANIZATION_VIEW,
+    PERMISSIONS.ORGANIZATION_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = previewOrganizationSampleTemplateSchema.parse(req.body);
+      const result = await generateOrganizationSampleReportPdf(authReq.auth!.account, input);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
+      res.status(200).send(result.buffer);
     } catch (error) {
       next(error);
     }

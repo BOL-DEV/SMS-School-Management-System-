@@ -7,9 +7,11 @@ import {
   type CreateReportTemplateDto,
   type GenerateCustomStudentReportPdfDto,
   type GenerateReportBatchDto,
+  type PreviewOrganizationSampleTemplateDto,
   type PreviewSampleTemplateDto,
   type ReportTemplateDefinitionDto,
   type UpsertBranchReportTemplateDto,
+  type UpsertOrganizationReportTemplateDto,
   type UpsertReportCommentDto,
 } from "@bolxolve/contracts";
 import {
@@ -20,9 +22,13 @@ import {
   type RankedPosition,
 } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
-import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
+import {
+  resolveCreateOrganizationId,
+  resolveOperationalBranchId,
+} from "../../security/tenant-guard.js";
 import { resolveLocalMediaBuffer } from "../_shared/media-storage.js";
 import { createInAppNotification } from "../notifications/notifications.service.js";
+import { recordPlatformAudit } from "../platform/audit.service.js";
 import {
   computeCumulativeForEnrollment,
   finalizeAnnualResultForEnrollmentTx,
@@ -244,22 +250,365 @@ export async function createReportTemplate(actor: AuthAccountDto, input: CreateR
   });
 }
 
+const AUTO_PROVISIONED_BASELINE_NAME = "Standard Term & Annual Report";
+
+type ReportTemplateReaderClient = Pick<
+  Prisma.TransactionClient,
+  "reportCardTemplateVersion" | "branch"
+>;
+
+async function resolveEffectiveBranchTemplate(
+  db: ReportTemplateReaderClient,
+  branchId: string,
+) {
+  const [branchActiveVersion, branchOrg] = await Promise.all([
+    db.reportCardTemplateVersion.findFirst({
+      where: {
+        branchId,
+        status: "ACTIVE",
+        template: { name: { not: AUTO_PROVISIONED_BASELINE_NAME } },
+      },
+      include: {
+        template: { select: { id: true, name: true, description: true } },
+      },
+      orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+    }),
+    db.branch.findUnique({
+      where: { id: branchId },
+      select: {
+        organization: {
+          select: { defaultReportTemplateDefinition: true },
+        },
+      },
+    }),
+  ]);
+
+  const orgDefaultDefinition =
+    (branchOrg?.organization?.defaultReportTemplateDefinition as
+      | Partial<ReportTemplateDefinitionDto>
+      | null
+      | undefined) ?? null;
+
+  const effectiveDefinition =
+    (branchActiveVersion?.definition as Partial<ReportTemplateDefinitionDto> | undefined) ??
+    orgDefaultDefinition ??
+    undefined;
+
+  const effectiveSource: "BRANCH" | "ORGANIZATION" | "DEFAULT" = branchActiveVersion
+    ? "BRANCH"
+    : orgDefaultDefinition
+      ? "ORGANIZATION"
+      : "DEFAULT";
+
+  return {
+    activeVersion: branchActiveVersion,
+    organizationDefaultDefinition: orgDefaultDefinition,
+    effectiveDefinition,
+    effectiveSource,
+  };
+}
+
 export async function getActiveBranchTemplate(
   actor: AuthAccountDto,
   requestedBranchId?: string,
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+  return resolveEffectiveBranchTemplate(prisma, branchId);
+}
 
-  const activeVersion = await prisma.reportCardTemplateVersion.findFirst({
+export async function resetBranchTemplateToOrganizationDefault(
+  actor: AuthAccountDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  await prisma.reportCardTemplateVersion.updateMany({
     where: { branchId, status: "ACTIVE" },
-    include: {
-      template: { select: { id: true, name: true, description: true } },
-    },
-    orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
+    data: { status: "RETIRED" },
   });
 
-  return { activeVersion };
+  return resolveEffectiveBranchTemplate(prisma, branchId);
+}
+
+export async function getOrganizationDefaultTemplate(
+  actor: AuthAccountDto,
+  requestedOrgId?: string,
+) {
+  const orgId = resolveCreateOrganizationId(actor, requestedOrgId);
+  const prisma = getPrismaClient();
+
+  const org = await prisma.schoolOrganization.findUnique({
+    where: { id: orgId },
+    select: {
+      id: true,
+      name: true,
+      logoUrl: true,
+      defaultReportTemplateDefinition: true,
+    },
+  });
+  if (!org) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
+  }
+
+  return {
+    organization: { id: org.id, name: org.name, logoUrl: org.logoUrl },
+    definition:
+      (org.defaultReportTemplateDefinition as Partial<ReportTemplateDefinitionDto> | null) ?? null,
+  };
+}
+
+export async function upsertOrganizationDefaultTemplate(
+  actor: AuthAccountDto,
+  input: UpsertOrganizationReportTemplateDto,
+) {
+  const orgId = resolveCreateOrganizationId(actor, input.organizationId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.schoolOrganization.findUnique({
+    where: { id: orgId },
+    select: { id: true, name: true },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
+  }
+
+  if (input.definition.mode === "custom") {
+    if (!actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only Platform Super Administrators can configure custom PDFKit scripts.",
+      );
+    }
+    try {
+      sanitizeAndValidateCustomPdfScript(input.definition.customPdfScript ?? "");
+    } catch (err) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        err instanceof Error ? err.message : "Invalid custom PDFKit script",
+      );
+    }
+  }
+
+  const updated = await prisma.schoolOrganization.update({
+    where: { id: orgId },
+    data: {
+      defaultReportTemplateDefinition: input.definition as Prisma.InputJsonValue,
+    },
+    select: {
+      id: true,
+      name: true,
+      logoUrl: true,
+      defaultReportTemplateDefinition: true,
+    },
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: orgId,
+    actionType: "ORG_REPORT_TEMPLATE_UPDATED",
+    severity: "INFO",
+    targetType: "SCHOOL_ORGANIZATION",
+    targetId: orgId,
+    summary: `Updated organization default report card template (${input.definition.mode === "custom" ? "custom" : input.definition.preset})`,
+  });
+
+  return {
+    organization: { id: updated.id, name: updated.name, logoUrl: updated.logoUrl },
+    definition: updated.defaultReportTemplateDefinition as Partial<ReportTemplateDefinitionDto>,
+  };
+}
+
+export async function generateOrganizationSampleReportPdf(
+  actor: AuthAccountDto,
+  input: PreviewOrganizationSampleTemplateDto,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const orgId = resolveCreateOrganizationId(actor, input.organizationId);
+  const prisma = getPrismaClient();
+
+  if (input.definition?.mode === "custom") {
+    if (!actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Only Platform Super Administrators can preview custom PDFKit scripts.",
+      );
+    }
+  }
+
+  const org = await prisma.schoolOrganization.findUnique({
+    where: { id: orgId },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      logoUrl: true,
+      defaultReportTemplateDefinition: true,
+      billingProfile: {
+        select: {
+          billingPhone: true,
+          streetAddress: true,
+          city: true,
+          stateOrRegion: true,
+        },
+      },
+      branches: {
+        take: 1,
+        orderBy: { createdAt: "asc" },
+        select: { name: true, address: true, phoneNumber: true },
+      },
+    },
+  });
+  if (!org) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
+  }
+
+  const templateDefinition =
+    input.definition ??
+    ((org.defaultReportTemplateDefinition as Partial<ReportTemplateDefinitionDto> | null) ??
+      undefined);
+  const logoBuffer = await resolveLocalMediaBuffer(org.logoUrl);
+  const firstBranch = org.branches[0] ?? null;
+  const orgAddress =
+    [
+      org.billingProfile?.streetAddress,
+      org.billingProfile?.city,
+      org.billingProfile?.stateOrRegion,
+    ]
+      .filter(Boolean)
+      .join(", ") ||
+    firstBranch?.address ||
+    null;
+
+  const samplePayload: ReportPdfPayload = {
+    scope: "TERM",
+    school: {
+      organizationName: org.name,
+      branchName: firstBranch?.name ?? org.name,
+      address: orgAddress,
+      phone: org.billingProfile?.billingPhone ?? firstBranch?.phoneNumber ?? null,
+      logoUrl: org.logoUrl,
+      logoBuffer,
+    },
+    sessionName: "2026/2027",
+    periodLabel: "First Term (Sample Preview)",
+    termColumns: [{ id: "sample-term-1", name: "First Term" }],
+    student: {
+      admissionNumber: "ADM-SAMPLE-001",
+      fullName: "Bello Zainab Amina",
+      className: "JSS 1",
+    },
+    summary: {
+      overallAverage: 83.25,
+      gradeLabel: "A1",
+      gradeRemark: "Excellent",
+      classPosition: null,
+      showSubjectPosition: false,
+      showClassPosition: false,
+      subjectCount: 4,
+    },
+    assessmentColumns: [
+      { code: "CA1", title: "First CA", maxScore: 20 },
+      { code: "CA2", title: "Second CA", maxScore: 20 },
+      { code: "EXAM", title: "Examination", maxScore: 60 },
+    ],
+    subjects: [
+      {
+        code: "MTH",
+        name: "Mathematics",
+        status: "SCORED",
+        componentScores: { CA1: 18, CA2: 17, EXAM: 53 },
+        termScores: { "sample-term-1": 88 },
+        totalScore: 88,
+        maxTotalScore: 100,
+        percentageDisplay: 88,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: null,
+      },
+      {
+        code: "ENG",
+        name: "English Language",
+        status: "SCORED",
+        componentScores: { CA1: 16, CA2: 16, EXAM: 49 },
+        termScores: { "sample-term-1": 81 },
+        totalScore: 81,
+        maxTotalScore: 100,
+        percentageDisplay: 81,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: null,
+      },
+      {
+        code: "BSC",
+        name: "Basic Science",
+        status: "SCORED",
+        componentScores: { CA1: 17, CA2: 15, EXAM: 50 },
+        termScores: { "sample-term-1": 82 },
+        totalScore: 82,
+        maxTotalScore: 100,
+        percentageDisplay: 82,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: null,
+      },
+      {
+        code: "CIV",
+        name: "Civic Education",
+        status: "SCORED",
+        componentScores: { CA1: 16, CA2: 16, EXAM: 50 },
+        termScores: { "sample-term-1": 82 },
+        totalScore: 82,
+        maxTotalScore: 100,
+        percentageDisplay: 82,
+        gradeLabel: "A1",
+        gradeRemark: "Excellent",
+        subjectPosition: null,
+      },
+    ],
+    comments: [
+      {
+        type: "CLASS_TEACHER",
+        body: "Consistent academic focus throughout the term. Keep it up.",
+      },
+      {
+        type: "BRANCH_HEAD",
+        body: "Commendable overall performance.",
+      },
+    ],
+    gradingBands: [
+      { gradeLabel: "A1", minScore: 75, maxScore: 100, remark: "Excellent" },
+      { gradeLabel: "B2", minScore: 70, maxScore: 74.99, remark: "Very Good" },
+      { gradeLabel: "C4", minScore: 60, maxScore: 69.99, remark: "Credit" },
+      { gradeLabel: "P7", minScore: 45, maxScore: 59.99, remark: "Pass" },
+      { gradeLabel: "F9", minScore: 0, maxScore: 44.99, remark: "Fail" },
+    ],
+    signatories: {
+      classTeacherName: null,
+      classTeacherSignatureBuffer: null,
+      principalName: null,
+      principalSignatureBuffer: null,
+    },
+    templateDefinition,
+  };
+
+  try {
+    const buffer = await renderReportCardPdf(samplePayload, { throwOnCustomError: true });
+    return {
+      buffer,
+      fileName: `sample-report-card-${org.slug || "organization"}.pdf`,
+    };
+  } catch (err) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      err instanceof Error ? err.message : "Sample report PDF rendering failed",
+    );
+  }
 }
 
 export async function upsertAndActivateBranchTemplate(
@@ -358,7 +707,7 @@ export async function generateSampleReportPdf(
     }
   }
 
-  const [branch, branchSettings, activeTemplate, gradingResolved] = await Promise.all([
+  const [branch, branchSettings, effectiveTemplate, gradingResolved] = await Promise.all([
     prisma.branch.findUniqueOrThrow({
       where: { id: branchId },
       include: { organization: { select: { name: true, logoUrl: true } } },
@@ -371,18 +720,11 @@ export async function generateSampleReportPdf(
         principalSignatoryAccountId: true,
       },
     }),
-    prisma.reportCardTemplateVersion.findFirst({
-      where: { branchId, status: "ACTIVE" },
-      orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
-      select: { definition: true },
-    }),
+    resolveEffectiveBranchTemplate(prisma, branchId),
     resolveGradingBandsForSession(prisma, branchId).catch(() => ({ bands: [] })),
   ]);
 
-  const templateDefinition = (
-    input.definition ??
-    (activeTemplate?.definition as Partial<ReportTemplateDefinitionDto> | undefined)
-  );
+  const templateDefinition = input.definition ?? effectiveTemplate.effectiveDefinition;
 
   const [logoBuffer, actorSignatureBuffer, principalAccount] = await Promise.all([
     resolveLocalMediaBuffer(branch.organization.logoUrl),
@@ -733,13 +1075,9 @@ async function resolveOrProvisionActiveTemplateVersionTx(
     return explicitVer;
   }
 
-  const existingActive = await tx.reportCardTemplateVersion.findFirst({
-    where: { branchId, status: "ACTIVE" },
-    orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
-    select: { id: true, status: true, definition: true },
-  });
-  if (existingActive) {
-    return existingActive;
+  const effective = await resolveEffectiveBranchTemplate(tx, branchId);
+  if (effective.activeVersion) {
+    return effective.activeVersion;
   }
 
   const defaultDefinition = {
@@ -747,26 +1085,49 @@ async function resolveOrProvisionActiveTemplateVersionTx(
     showComments: true,
     showGradingScaleLegend: true,
   };
+  const effectiveDef = (effective.effectiveDefinition ?? defaultDefinition) as Prisma.InputJsonValue;
+
+  const existingBaseline = await tx.reportCardTemplateVersion.findFirst({
+    where: {
+      branchId,
+      template: { name: AUTO_PROVISIONED_BASELINE_NAME },
+    },
+    orderBy: { versionNumber: "desc" },
+    select: { id: true, status: true },
+  });
+  if (existingBaseline) {
+    return {
+      id: existingBaseline.id,
+      status: existingBaseline.status,
+      definition: effectiveDef,
+    };
+  }
+
   const template = await tx.reportCardTemplate.create({
     data: {
       branchId,
-      name: "Standard Term & Annual Report",
+      name: AUTO_PROVISIONED_BASELINE_NAME,
       description: "Auto-provisioned branch standard report card template",
       createdByAccountId: actorId,
     },
   });
-  return tx.reportCardTemplateVersion.create({
+  const createdBaseline = await tx.reportCardTemplateVersion.create({
     data: {
       branchId,
       templateId: template.id,
       versionNumber: 1,
-      definition: defaultDefinition as Prisma.InputJsonValue,
-      status: "ACTIVE",
-      activatedAt: new Date(),
+      definition: effectiveDef,
+      status: "RETIRED",
+      activatedAt: null,
       createdByAccountId: actorId,
     },
-    select: { id: true, status: true, definition: true },
+    select: { id: true, status: true },
   });
+  return {
+    id: createdBaseline.id,
+    status: createdBaseline.status,
+    definition: effectiveDef,
+  };
 }
 
 export async function generateReportBatch(
@@ -1641,7 +2002,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
   const prisma = getPrismaClient();
   const uniqueTermIds = [...new Set(academicTermIds)];
 
-  const [branch, enrollment, branchSettings, activeTemplateVersion] = await Promise.all([
+  const [branch, enrollment, branchSettings, effectiveTemplate] = await Promise.all([
     prisma.branch.findUnique({
       where: { id: branchId },
       select: {
@@ -1680,11 +2041,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
         principalSignatoryAccountId: true,
       },
     }),
-    prisma.reportCardTemplateVersion.findFirst({
-      where: { branchId, status: "ACTIVE" },
-      orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
-      select: { definition: true },
-    }),
+    resolveEffectiveBranchTemplate(prisma, branchId),
   ]);
 
   if (!branch || !enrollment) {
@@ -1943,9 +2300,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       remark: b.remark,
     })),
     signatories: assets.signatories,
-    templateDefinition: activeTemplateVersion?.definition as
-      | Partial<ReportTemplateDefinitionDto>
-      | undefined,
+    templateDefinition: effectiveTemplate.effectiveDefinition,
   };
 
   return {
@@ -2091,12 +2446,8 @@ export async function streamSignedReportPdf(
 
   const snap = card.contentSnapshot as Record<string, unknown> | null;
   if (snap && typeof snap === "object" && Array.isArray(snap.subjects)) {
-    const [activeTemplateVersion, branchSettings, resolvedGrading, placement] = await Promise.all([
-      prisma.reportCardTemplateVersion.findFirst({
-        where: { branchId: card.branchId, status: "ACTIVE" },
-        orderBy: [{ activatedAt: "desc" }, { versionNumber: "desc" }],
-        select: { definition: true },
-      }),
+    const [effectiveTemplate, branchSettings, resolvedGrading, placement] = await Promise.all([
+      resolveEffectiveBranchTemplate(prisma, card.branchId),
       prisma.branchSettings.findUnique({
         where: { branchId: card.branchId },
         select: {
@@ -2250,9 +2601,7 @@ export async function streamSignedReportPdf(
         remark: b.remark,
       })),
       signatories: assets.signatories,
-      templateDefinition: activeTemplateVersion?.definition as
-        | Partial<ReportTemplateDefinitionDto>
-        | undefined,
+      templateDefinition: effectiveTemplate.effectiveDefinition,
     };
 
     const buffer = await renderReportCardPdf(payload);

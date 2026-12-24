@@ -12,6 +12,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 import {
   PageHeader,
   PageLoadingState,
@@ -215,6 +216,12 @@ export default function OrganizationSettingsPage() {
             Branding &amp; School Logo
           </a>
           <a
+            href="#org-report-template"
+            className="px-3 py-2 rounded-[var(--radius-sm)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+          >
+            Report Card Template
+          </a>
+          <a
             href="#org-security"
             className="px-3 py-2 rounded-[var(--radius-sm)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
           >
@@ -404,6 +411,15 @@ export default function OrganizationSettingsPage() {
                 )}
               </div>
             </SectionCard>
+          </section>
+
+          <section id="org-report-template">
+            <BranchReportTemplateStudio
+              mode="organization"
+              organizationId={org?.id}
+              organizationName={org?.name}
+              canEdit={canUpdateOrg}
+            />
           </section>
 
           <section id="org-security">

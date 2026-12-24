@@ -36,6 +36,18 @@ interface ActiveTemplateResponse {
       description: string | null;
     };
   } | null;
+  organizationDefaultDefinition?: Partial<ReportTemplateDefinitionDto> | null;
+  effectiveDefinition?: Partial<ReportTemplateDefinitionDto> | null;
+  effectiveSource?: "BRANCH" | "ORGANIZATION" | "DEFAULT";
+}
+
+interface OrganizationTemplateResponse {
+  organization: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+  };
+  definition: Partial<ReportTemplateDefinitionDto> | null;
 }
 
 const DEFAULT_DEF: ReportTemplateDefinitionDto = {
@@ -111,33 +123,81 @@ export function BranchReportTemplateStudio({
   mode,
   branchId,
   branchName,
+  organizationId,
+  organizationName,
   canEdit = true,
 }: {
-  mode: "branch" | "platform";
+  mode: "branch" | "platform" | "organization";
   branchId?: string;
   branchName?: string;
+  organizationId?: string;
+  organizationName?: string;
   canEdit?: boolean;
 }) {
   const { setError, setNotice } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   const [templateName, setTemplateName] = useState("Branch Official Report Card");
   const [activeVersionNum, setActiveVersionNum] = useState<number | null>(null);
+  const [effectiveSource, setEffectiveSource] = useState<"BRANCH" | "ORGANIZATION" | "DEFAULT">(
+    "DEFAULT",
+  );
+  const [hasOrgFallback, setHasOrgFallback] = useState(false);
+  const [hasSavedOrgTemplate, setHasSavedOrgTemplate] = useState(false);
   const [def, setDef] = useState<ReportTemplateDefinitionDto>(DEFAULT_DEF);
   const [initialDefKey, setInitialDefKey] = useState<string>(JSON.stringify(DEFAULT_DEF));
 
   const loadActive = useCallback(async () => {
     setLoading(true);
     try {
+      if (mode === "organization") {
+        const query = organizationId
+          ? `?organizationId=${encodeURIComponent(organizationId)}`
+          : "";
+        const res = await apiFetch<OrganizationTemplateResponse>(
+          `/api/v1/reports/templates/organization${query}`,
+        );
+        if (res.definition) {
+          const normalized = normalizeDef(res.definition);
+          setDef(normalized);
+          setInitialDefKey(JSON.stringify(normalized));
+          setHasSavedOrgTemplate(true);
+          setEffectiveSource("ORGANIZATION");
+        } else {
+          setDef(DEFAULT_DEF);
+          setInitialDefKey("");
+          setHasSavedOrgTemplate(false);
+          setEffectiveSource("DEFAULT");
+        }
+        setActiveVersionNum(null);
+        return;
+      }
+
       const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
       const res = await apiFetch<ActiveTemplateResponse>(`/api/v1/reports/templates/active${query}`);
+      setHasOrgFallback(Boolean(res.organizationDefaultDefinition));
+      setEffectiveSource(
+        res.effectiveSource ??
+          (res.activeVersion
+            ? "BRANCH"
+            : res.organizationDefaultDefinition
+              ? "ORGANIZATION"
+              : "DEFAULT"),
+      );
+
       if (res.activeVersion) {
         const normalized = normalizeDef(res.activeVersion.definition);
         setTemplateName(res.activeVersion.template.name || "Branch Official Report Card");
         setActiveVersionNum(res.activeVersion.versionNumber);
+        setDef(normalized);
+        setInitialDefKey(JSON.stringify(normalized));
+      } else if (res.effectiveDefinition) {
+        const normalized = normalizeDef(res.effectiveDefinition);
+        setActiveVersionNum(null);
         setDef(normalized);
         setInitialDefKey(JSON.stringify(normalized));
       } else {
@@ -147,12 +207,16 @@ export function BranchReportTemplateStudio({
       }
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.message : "Unable to load branch report card template",
+        err instanceof ApiClientError
+          ? err.message
+          : mode === "organization"
+            ? "Unable to load organization report card template"
+            : "Unable to load branch report card template",
       );
     } finally {
       setLoading(false);
     }
-  }, [branchId, setError]);
+  }, [mode, branchId, organizationId, setError]);
 
   useEffect(() => {
     void loadActive();
@@ -218,17 +282,22 @@ export function BranchReportTemplateStudio({
     setNotice(null);
     try {
       const csrf = getCsrfTokenFromDocument();
-      const response = await fetch("/api/v1/reports/templates/sample-pdf", {
+      const endpoint =
+        mode === "organization"
+          ? "/api/v1/reports/templates/organization/sample-pdf"
+          : "/api/v1/reports/templates/sample-pdf";
+      const payload =
+        mode === "organization"
+          ? { ...(organizationId ? { organizationId } : {}), definition: buildCleanedDefinition() }
+          : { ...(branchId ? { branchId } : {}), definition: buildCleanedDefinition() };
+      const response = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
         headers: {
           "content-type": "application/json",
           ...(csrf ? { "x-csrf-token": csrf } : {}),
         },
-        body: JSON.stringify({
-          ...(branchId ? { branchId } : {}),
-          definition: buildCleanedDefinition(),
-        }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         const errPayload = await response.json().catch(() => null);
@@ -240,7 +309,10 @@ export function BranchReportTemplateStudio({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${(branchName ?? "branch").replace(/[^a-zA-Z0-9]+/g, "-")}-sample-report.pdf`;
+      const downloadPrefix = (
+        mode === "organization" ? organizationName ?? "organization" : branchName ?? "branch"
+      ).replace(/[^a-zA-Z0-9]+/g, "-");
+      anchor.download = `${downloadPrefix}-sample-report.pdf`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -253,6 +325,35 @@ export function BranchReportTemplateStudio({
     }
   };
 
+  const handleResetToOrgDefault = async () => {
+    setResetting(true);
+    setPreviewError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+      const res = await apiFetch<ActiveTemplateResponse>(
+        `/api/v1/reports/templates/branch${query}`,
+        { method: "DELETE" },
+      );
+      const normalized = normalizeDef(res.effectiveDefinition ?? res.organizationDefaultDefinition);
+      setActiveVersionNum(null);
+      setEffectiveSource(res.effectiveSource ?? "ORGANIZATION");
+      setHasOrgFallback(Boolean(res.organizationDefaultDefinition));
+      setDef(normalized);
+      setInitialDefKey(JSON.stringify(normalized));
+      setNotice("Reverted branch report template to inherit the Organization Settings default.");
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to revert branch template to organization default",
+      );
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleSaveTemplate = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -260,6 +361,28 @@ export function BranchReportTemplateStudio({
     setError(null);
     setNotice(null);
     try {
+      if (mode === "organization") {
+        const res = await apiFetch<OrganizationTemplateResponse>(
+          "/api/v1/reports/templates/organization",
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              ...(organizationId ? { organizationId } : {}),
+              definition: buildCleanedDefinition(),
+            }),
+          },
+        );
+        const savedNorm = normalizeDef(res.definition);
+        setDef(savedNorm);
+        setInitialDefKey(JSON.stringify(savedNorm));
+        setHasSavedOrgTemplate(true);
+        setEffectiveSource("ORGANIZATION");
+        setNotice(
+          `Saved organization default report card template (${savedNorm.preset}). Branches without custom overrides will use it automatically.`,
+        );
+        return;
+      }
+
       const res = await apiFetch<{
         version: { versionNumber: number; definition: Partial<ReportTemplateDefinitionDto> };
       }>("/api/v1/reports/templates/branch", {
@@ -277,6 +400,7 @@ export function BranchReportTemplateStudio({
       });
       const savedNorm = normalizeDef(res.version.definition);
       setActiveVersionNum(res.version.versionNumber);
+      setEffectiveSource("BRANCH");
       setDef(savedNorm);
       setInitialDefKey(JSON.stringify(savedNorm));
       setNotice(
@@ -293,27 +417,55 @@ export function BranchReportTemplateStudio({
 
   if (loading) {
     return (
-      <SectionCard title="Report Card Format & Template">
-        <InlineLoadingState label="Loading branch report template..." />
+      <SectionCard
+        title={
+          mode === "organization"
+            ? "Report Card Format & Organization Default"
+            : "Report Card Format & Branch Template"
+        }
+      >
+        <InlineLoadingState
+          label={
+            mode === "organization"
+              ? "Loading organization report template..."
+              : "Loading branch report template..."
+          }
+        />
       </SectionCard>
     );
   }
 
   return (
     <SectionCard
-      title="Report Card Format & Branch Template"
+      title={
+        mode === "organization"
+          ? "Report Card Format & Organization Default"
+          : "Report Card Format & Branch Template"
+      }
       description={
-        mode === "platform"
-          ? "Configure this branch's active report card layout or attach a custom design for every student PDF."
-          : "Customize the official A4 PDF layout applied to all Term, Annual, and Student Portal report card downloads in this branch."
+        mode === "organization"
+          ? "Configure a default A4 PDF report card layout across your organization. Branches inherit this automatically unless a branch saves its own customization."
+          : mode === "platform"
+            ? "Configure this branch's active report card layout or attach a custom design for every student PDF."
+            : "Customize the official A4 PDF layout applied to all Term, Annual, and Student Portal report card downloads in this branch."
       }
       actions={
         <div className="flex items-center gap-2">
-          {activeVersionNum !== null && (
+          {mode === "organization" ? (
+            hasSavedOrgTemplate && (
+              <StatusBadge status="ACTIVE" dot>
+                Default Active
+              </StatusBadge>
+            )
+          ) : activeVersionNum !== null || effectiveSource === "BRANCH" ? (
             <StatusBadge status="ACTIVE" dot>
-              Active
+              {hasOrgFallback ? "Branch Override" : "Active"}
             </StatusBadge>
-          )}
+          ) : effectiveSource === "ORGANIZATION" ? (
+            <StatusBadge tone="info" dot>
+              Inherited from Organization
+            </StatusBadge>
+          ) : null}
           <SecondaryButton
             type="button"
             disabled={previewing}
@@ -327,6 +479,31 @@ export function BranchReportTemplateStudio({
       }
     >
       <form onSubmit={handleSaveTemplate} className="space-y-5 text-xs">
+        {mode !== "organization" && effectiveSource === "ORGANIZATION" && (
+          <div className="p-3 rounded-[var(--radius-md)] bg-sky-500/10 border border-sky-500/30 text-[var(--text-primary)] flex items-center justify-between gap-3">
+            <span>
+              This branch is inheriting the default layout configured in{" "}
+              <strong>Organization Settings</strong>. Adjust any setting below and click{" "}
+              <strong>Save &amp; Activate Template</strong> to customize this branch independently.
+            </span>
+          </div>
+        )}
+
+        {mode !== "organization" && effectiveSource === "BRANCH" && hasOrgFallback && canEdit && (
+          <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-3">
+            <span>
+              This branch uses its own custom settings instead of the Organization Settings default.
+            </span>
+            <SecondaryButton
+              type="button"
+              disabled={resetting}
+              onClick={() => void handleResetToOrgDefault()}
+              className="py-1 px-2.5 text-[11px] shrink-0"
+            >
+              {resetting ? "Reverting..." : "Use Organization Default"}
+            </SecondaryButton>
+          </div>
+        )}
         {mode === "branch" && def.mode === "custom" && (
           <div className="p-3 rounded-[var(--radius-md)] bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-between gap-3">
             <span>
@@ -395,7 +572,7 @@ export function BranchReportTemplateStudio({
           </div>
         )}
 
-        {(def.mode === "preset" || mode === "branch") && (
+        {(def.mode === "preset" || mode === "branch" || mode === "organization") && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {(
@@ -621,7 +798,15 @@ export function BranchReportTemplateStudio({
           <div className="flex justify-end pt-2">
             <PrimaryButton type="submit" disabled={saving || !isDirty}>
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? "Activating..." : "Save & Activate Template"}</span>
+              <span>
+                {saving
+                  ? mode === "organization"
+                    ? "Saving..."
+                    : "Activating..."
+                  : mode === "organization"
+                    ? "Save Organization Template"
+                    : "Save & Activate Template"}
+              </span>
             </PrimaryButton>
           </div>
         )}

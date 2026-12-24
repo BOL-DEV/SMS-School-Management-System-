@@ -54,6 +54,22 @@ export const previewSampleTemplateSchema = z.object({
 });
 export type PreviewSampleTemplateDto = z.infer<typeof previewSampleTemplateSchema>;
 
+export const upsertOrganizationReportTemplateSchema = z.object({
+  organizationId: z.string().uuid().optional(),
+  definition: reportTemplateDefinitionSchema,
+});
+export type UpsertOrganizationReportTemplateDto = z.infer<
+  typeof upsertOrganizationReportTemplateSchema
+>;
+
+export const previewOrganizationSampleTemplateSchema = z.object({
+  organizationId: z.string().uuid().optional(),
+  definition: reportTemplateDefinitionSchema.optional(),
+});
+export type PreviewOrganizationSampleTemplateDto = z.infer<
+  typeof previewOrganizationSampleTemplateSchema
+>;
+
 export const upsertReportCommentSchema = z.object({
   branchId: z.string().uuid().optional(),
   studentEnrollmentId: z.string().uuid(),

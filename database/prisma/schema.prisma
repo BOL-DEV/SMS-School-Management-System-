@@ -462,10 +462,11 @@ model SchoolOrganization {
   name            String                      @db.VarChar(180)
   slug            String                      @db.VarChar(80)
   status          OrganizationStatus          @default(SETUP)
-  country         String                      @default("Nigeria") @db.VarChar(80)
-  timezone        String                      @default("Africa/Lagos") @db.VarChar(80)
-  logoUrl         String?                     @map("logo_url") @db.Text
-  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  country                        String                      @default("Nigeria") @db.VarChar(80)
+  timezone                       String                      @default("Africa/Lagos") @db.VarChar(80)
+  logoUrl                        String?                     @map("logo_url") @db.Text
+  defaultReportTemplateDefinition Json?                      @map("default_report_template_definition") @db.JsonB
+  createdAt                      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
   branches        Branch[]                    @relation("Branch_organizationId_SchoolOrganization")
   userAccounts    UserAccount[]               @relation("UserAccount_organizationId_SchoolOrganization")

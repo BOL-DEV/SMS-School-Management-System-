@@ -571,6 +571,57 @@ test(
       assert.match(disp, /^attachment;\s*filename="[^"]+-JSS_1-First_Term\.pdf"$/);
       assert.doesNotMatch(disp, /-v\d+\.pdf/);
       assert.ok((await signedStudentPdf.text()).startsWith("%PDF-1.4"));
+
+      // Organization default report template & branch inheritance / override / revert
+      const saveOrgTemplateRes = await ws.orgClient.request(
+        "PUT",
+        "/api/v1/reports/templates/organization",
+        {
+          definition: {
+            mode: "preset",
+            preset: "classic",
+            primaryColor: "#0f766e",
+            motto: "Integrity & Honor",
+            showComments: true,
+            showGradingScaleLegend: true,
+            showGradeRemark: true,
+          },
+        },
+      );
+      assert.equal(saveOrgTemplateRes.status, 200);
+      assert.equal(saveOrgTemplateRes.data.definition.preset, "classic");
+
+      const orgSamplePdfRes = await fetch(`${baseUrl}/api/v1/reports/templates/organization/sample-pdf`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: ws.orgClient._cookieHeader(),
+          "x-csrf-token": ws.orgClient.cookies.get("bolxolve_csrf") ?? "",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(orgSamplePdfRes.status, 200);
+      assert.ok((await orgSamplePdfRes.text()).startsWith("%PDF-1.4"));
+
+      // Branch B (never overridden) inherits Organization default cleanly
+      const branchBTemplateRes = await ws.orgClient.request(
+        "GET",
+        `/api/v1/reports/templates/active?branchId=${encodeURIComponent(ws.branchBId)}`,
+      );
+      assert.equal(branchBTemplateRes.status, 200);
+      assert.equal(branchBTemplateRes.data.effectiveSource, "ORGANIZATION");
+      assert.equal(branchBTemplateRes.data.effectiveDefinition.preset, "classic");
+      assert.equal(branchBTemplateRes.data.effectiveDefinition.motto, "Integrity & Honor");
+
+      // Branch A has an explicit override -> effectiveSource === "BRANCH"; reverting returns to ORGANIZATION
+      const branchABeforeRevert = await head.request("GET", "/api/v1/reports/templates/active");
+      assert.equal(branchABeforeRevert.status, 200);
+      assert.equal(branchABeforeRevert.data.effectiveSource, "BRANCH");
+
+      const branchARevert = await head.request("DELETE", "/api/v1/reports/templates/branch");
+      assert.equal(branchARevert.status, 200);
+      assert.equal(branchARevert.data.effectiveSource, "ORGANIZATION");
+      assert.equal(branchARevert.data.effectiveDefinition.preset, "classic");
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {
