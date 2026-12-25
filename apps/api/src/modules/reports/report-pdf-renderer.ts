@@ -725,7 +725,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       dynamicColsWidth =
         assessmentCols.length * compColWidth + 42 + otherTerms.length * termColWidth + 52;
     } else if (showComponents) {
-      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 68;
+      dynamicColsWidth = assessmentCols.length * compColWidth + 56;
     } else if (isMultiTerm) {
       dynamicColsWidth = termCols.length * termColWidth + 58;
     } else {
@@ -766,13 +766,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           align: "right",
         });
       }
-      columns.push({ key: "total", label: "TOTAL", width: 46, align: "right" });
-      columns.push({
-        key: "pct",
-        label: termCols[0]?.name ? `${termCols[0].name.toUpperCase()}\nSCORE` : "SCORE",
-        width: 68,
-        align: "right",
-      });
+      columns.push({ key: "total", label: "TOTAL", width: 56, align: "right" });
     } else if (isMultiTerm) {
       for (const tc of termCols) {
         columns.push({
@@ -958,7 +952,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
               sub.totalScore !== null && sub.totalScore !== undefined
                 ? Number(sub.totalScore).toFixed(1)
                 : "—";
-            if (isDetailedMultiTerm) bold = true;
+            if (isDetailedMultiTerm || showComponents) bold = true;
           } else if (col.key.startsWith("term:")) {
             const tid = col.key.slice(5);
             const tVal = sub.termScores?.[tid];
@@ -1025,6 +1019,8 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       let footText = "";
       if (col.key === "subject") {
         footText = "OVERALL AVERAGE";
+      } else if (col.key === "total" && showComponents) {
+        footText = avgDisplay;
       } else if (col.key === "total" && isDetailedMultiTerm) {
         const vals = payload.subjects
           .map((s) => s.totalScore)
