@@ -707,8 +707,8 @@ function TeacherClassesContent() {
                             <th className="px-5 py-3">Subjects Scored</th>
                             <th className="px-5 py-3 text-right">
                               {resultsTermFilter === "cumulative"
-                                ? "Cumulative Average (2dp)"
-                                : "Term Average (2dp)"}
+                                ? "Cumulative Average"
+                                : "Term Average"}
                             </th>
                             <th className="px-5 py-3">Class Pos</th>
                             <th className="px-5 py-3 text-right">Breakdown</th>
@@ -727,7 +727,7 @@ function TeacherClassesContent() {
                                   {distinctSubjects} / {activeMetric?.subjectCount ?? 0}
                                 </td>
                                 <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
-                                  {avg !== null ? `${avg.toFixed(2)}%` : "—"}
+                                  {avg !== null ? avg.toFixed(1) : "—"}
                                 </td>
                                 <td className="px-5 py-3.5 font-mono-tabular text-xs font-semibold">
                                   {posLabel}
@@ -1182,57 +1182,72 @@ function TeacherClassesContent() {
         maxWidth="max-w-3xl"
       >
         {selectedResultStudent && (() => {
+          const termColMap = new Map<string, { id: string; name: string; seq: number }>();
           const subjectMap = new Map<
             string,
             {
               subjectName: string;
-              subjectCode: string;
-              rows: Array<{
-                termName: string;
-                percentage: number | null;
-                gradeLabel: string | null;
-                sheetStatus: string;
-              }>;
+              byTerm: Map<
+                string,
+                {
+                  percentage: number | null;
+                  gradeLabel: string | null;
+                  sheetStatus: string;
+                }
+              >;
             }
           >();
           for (const res of selectedResultStudent.authorizedResults) {
+            const termKey = res.academicTermId ?? res.termName;
+            if (!termColMap.has(termKey)) {
+              termColMap.set(termKey, {
+                id: termKey,
+                name: res.termName,
+                seq: res.termSequence ?? 99,
+              });
+            }
             const entry = subjectMap.get(res.classSubjectId) ?? {
               subjectName: res.subjectName,
-              subjectCode: res.subjectCode,
-              rows: [],
+              byTerm: new Map(),
             };
-            entry.rows.push({
-              termName: res.termName,
+            entry.byTerm.set(termKey, {
               percentage: res.percentage,
               gradeLabel: res.gradeLabel,
               sheetStatus: res.sheetStatus,
             });
             subjectMap.set(res.classSubjectId, entry);
           }
-          const subjectSummaries = Array.from(subjectMap.entries()).map(([csId, info]) => {
-            const scored = info.rows.filter((r) => r.percentage !== null);
-            const avg =
-              scored.length > 0
-                ? scored.reduce((s, r) => s + (r.percentage ?? 0), 0) / scored.length
-                : null;
-            return { csId, ...info, cumulativeAvg: avg };
-          });
-          const overallScored = selectedResultStudent.authorizedResults.filter(
-            (r) => r.percentage !== null,
-          );
+
+          const termCols = Array.from(termColMap.values()).sort((a, b) => a.seq - b.seq);
+          const subjectSummaries = Array.from(subjectMap.entries())
+            .map(([csId, info]) => {
+              const scored = Array.from(info.byTerm.values()).filter(
+                (r) => r.percentage !== null,
+              );
+              const avg =
+                scored.length > 0
+                  ? scored.reduce((s, r) => s + (r.percentage ?? 0), 0) / scored.length
+                  : null;
+              return { csId, ...info, cumulativeAvg: avg };
+            })
+            .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+
+          const scoredSubjectAvgs = subjectSummaries
+            .map((s) => s.cumulativeAvg)
+            .filter((v): v is number => v !== null);
           const overallAvg =
-            overallScored.length > 0
-              ? overallScored.reduce((s, r) => s + (r.percentage ?? 0), 0) / overallScored.length
+            scoredSubjectAvgs.length > 0
+              ? scoredSubjectAvgs.reduce((s, v) => s + v, 0) / scoredSubjectAvgs.length
               : null;
 
           return (
-            <div className="space-y-4 text-xs">
-              <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                <span className="font-medium">
-                  Session Cumulative Average ({overallScored.length} scored term entries)
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                <span className="font-medium text-[var(--text-muted)]">
+                  Overall Average ({scoredSubjectAvgs.length} subject{scoredSubjectAvgs.length === 1 ? "" : "s"})
                 </span>
-                <span className="font-mono-tabular text-sm font-bold">
-                  {overallAvg !== null ? `${overallAvg.toFixed(2)}%` : "—"}
+                <span className="font-mono-tabular text-sm font-bold text-[var(--text-primary)]">
+                  {overallAvg !== null ? overallAvg.toFixed(1) : "—"}
                 </span>
               </div>
 
@@ -1244,51 +1259,90 @@ function TeacherClassesContent() {
               ) : (
                 <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
                   <table className="w-full text-left border-collapse">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
                         <th className="px-4 py-2.5">Subject</th>
-                        <th className="px-4 py-2.5">Term Scores</th>
-                        <th className="px-4 py-2.5 text-right">Cumulative Avg (2dp)</th>
+                        {termCols.map((tc) => (
+                          <th key={tc.id} className="px-3 py-2.5 text-right whitespace-nowrap">
+                            {tc.name}
+                          </th>
+                        ))}
+                        <th className="px-4 py-2.5 text-right whitespace-nowrap">Average</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {subjectSummaries.map((item) => (
-                        <tr key={item.csId}>
-                          <td className="px-4 py-2.5 font-semibold">
-                            {item.subjectName}{" "}
-                            <span className="font-mono-tabular font-normal text-[var(--text-muted)]">
-                              ({item.subjectCode})
-                            </span>
+                        <tr key={item.csId} className="hover:bg-[var(--bg-surface-container)]/30">
+                          <td className="px-4 py-2.5 font-semibold whitespace-nowrap">
+                            {item.subjectName}
                           </td>
-                          <td className="px-4 py-2.5 space-y-1">
-                            {item.rows.map((r, idx) => (
-                              <div key={idx} className="flex items-center gap-2">
-                                <span className="text-[var(--text-muted)]">{r.termName}:</span>
-                                <span className="font-mono-tabular font-semibold">
-                                  {r.percentage !== null ? `${r.percentage.toFixed(2)}%` : "—"}
-                                </span>
-                                {r.gradeLabel && (
-                                  <span className="font-mono-tabular font-bold">
-                                    ({r.gradeLabel})
+                          {termCols.map((tc) => {
+                            const r = item.byTerm.get(tc.id);
+                            return (
+                              <td
+                                key={tc.id}
+                                className="px-3 py-2.5 text-right font-mono-tabular whitespace-nowrap"
+                              >
+                                {r && r.percentage !== null ? (
+                                  <span className="inline-flex items-center justify-end gap-1.5">
+                                    <span className="font-semibold">
+                                      {r.percentage.toFixed(1)}
+                                    </span>
+                                    {r.gradeLabel && (
+                                      <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                                        {r.gradeLabel}
+                                      </span>
+                                    )}
+                                    {r.sheetStatus !== "PUBLISHED" && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-sans font-semibold uppercase">
+                                        {r.sheetStatus === "DRAFT" ? "Draft" : r.sheetStatus}
+                                      </span>
+                                    )}
                                   </span>
+                                ) : (
+                                  <span className="text-[var(--text-muted)]">—</span>
                                 )}
-                                <StatusBadge status={r.sheetStatus}>{r.sheetStatus}</StatusBadge>
-                              </div>
-                            ))}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono-tabular font-bold">
-                            {item.cumulativeAvg !== null
-                              ? `${item.cumulativeAvg.toFixed(2)}%`
-                              : "—"}
+                              </td>
+                            );
+                          })}
+                          <td className="px-4 py-2.5 text-right font-mono-tabular font-bold whitespace-nowrap">
+                            {item.cumulativeAvg !== null ? item.cumulativeAvg.toFixed(1) : "—"}
                           </td>
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot className="bg-[var(--bg-surface-container)]/60 border-t border-[var(--border-subtle)] font-bold">
+                      <tr>
+                        <td className="px-4 py-2.5 uppercase text-[10px] tracking-wider text-[var(--text-muted)]">
+                          Overall Average
+                        </td>
+                        {termCols.map((tc) => {
+                          const vals = subjectSummaries
+                            .map((s) => s.byTerm.get(tc.id)?.percentage)
+                            .filter((v): v is number => v !== null && v !== undefined);
+                          const tAvg =
+                            vals.length > 0
+                              ? vals.reduce((a, b) => a + b, 0) / vals.length
+                              : null;
+                          return (
+                            <td
+                              key={tc.id}
+                              className="px-3 py-2.5 text-right font-mono-tabular"
+                            >
+                              {tAvg !== null ? tAvg.toFixed(1) : "—"}
+                            </td>
+                          );
+                        })}
+                        <td className="px-4 py-2.5 text-right font-mono-tabular text-[var(--brand-primary)]">
+                          {overallAvg !== null ? overallAvg.toFixed(1) : "—"}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               )}
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-1">
                 <SecondaryButton type="button" onClick={() => setSelectedResultStudent(null)}>
                   Close
                 </SecondaryButton>
