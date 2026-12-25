@@ -677,14 +677,6 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           lineBreak: false,
         });
     }
-    doc
-      .font("Helvetica")
-      .fontSize(8)
-      .fillColor("#475569")
-      .text(sanitizePdfText(`Subjects Scored: ${payload.subjects.length}`), col3X, y + 49, {
-        width: col3W - 14,
-        lineBreak: false,
-      });
 
     y += bioHeight + 14;
 
