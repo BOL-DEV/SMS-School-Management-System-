@@ -72,7 +72,9 @@ function normalizeDef(
   return {
     mode: raw?.mode === "custom" ? "custom" : "preset",
     preset:
-      raw?.preset === "classic" || raw?.preset === "minimal" ? raw.preset : "modern",
+      raw?.preset === "classic" || raw?.preset === "minimal" || raw?.preset === "detailed"
+        ? raw.preset
+        : "modern",
     primaryColor: raw?.primaryColor || DEFAULT_DEF.primaryColor,
     motto: raw?.motto ?? "",
     headerSubtitle: raw?.headerSubtitle ?? "",
@@ -578,13 +580,18 @@ export function BranchReportTemplateStudio({
 
         {(def.mode === "preset" || !canUseCustomCode) && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {(
                 [
                   {
                     id: "modern",
                     title: "Modern Academic",
-                    desc: "Branded banner header, bio grid & clean zebra table.",
+                    desc: "Branded banner header, bio grid & clean term columns.",
+                  },
+                  {
+                    id: "detailed",
+                    title: "Active Term Breakdown",
+                    desc: "Shows active term CA/Exam & total alongside other term totals.",
                   },
                   {
                     id: "classic",

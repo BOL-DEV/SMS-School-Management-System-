@@ -484,8 +484,9 @@ export async function generateOrganizationSampleReportPdf(
     firstBranch?.address ||
     null;
 
+  const isDetailedPreset = templateDefinition?.preset === "detailed";
   const samplePayload: ReportPdfPayload = {
-    scope: "TERM",
+    scope: isDetailedPreset ? "CUSTOM" : "TERM",
     school: {
       organizationName: org.name,
       branchName: firstBranch?.name ?? org.name,
@@ -495,15 +496,22 @@ export async function generateOrganizationSampleReportPdf(
       logoBuffer,
     },
     sessionName: "2026/2027",
-    periodLabel: "First Term (Sample Preview)",
-    termColumns: [{ id: "sample-term-1", name: "First Term" }],
+    periodLabel: isDetailedPreset ? "First Term + Second Term" : "First Term (Sample Preview)",
+    activeTermId: isDetailedPreset ? "sample-term-2" : "sample-term-1",
+    activeTermName: isDetailedPreset ? "Second Term" : "First Term",
+    termColumns: isDetailedPreset
+      ? [
+          { id: "sample-term-1", name: "First Term" },
+          { id: "sample-term-2", name: "Second Term" },
+        ]
+      : [{ id: "sample-term-1", name: "First Term" }],
     student: {
       admissionNumber: "ADM-SAMPLE-001",
       fullName: "Bello Zainab Amina",
       className: "JSS 1",
     },
     summary: {
-      overallAverage: 83.25,
+      overallAverage: isDetailedPreset ? 81.1 : 83.25,
       gradeLabel: "A1",
       gradeRemark: "Excellent",
       classPosition: null,
@@ -522,10 +530,12 @@ export async function generateOrganizationSampleReportPdf(
         name: "Mathematics",
         status: "SCORED",
         componentScores: { CA1: 18, CA2: 17, EXAM: 53 },
-        termScores: { "sample-term-1": 88 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 80, "sample-term-2": 88 }
+          : { "sample-term-1": 88 },
         totalScore: 88,
         maxTotalScore: 100,
-        percentageDisplay: 88,
+        percentageDisplay: isDetailedPreset ? 84 : 88,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: null,
@@ -535,10 +545,12 @@ export async function generateOrganizationSampleReportPdf(
         name: "English Language",
         status: "SCORED",
         componentScores: { CA1: 16, CA2: 16, EXAM: 49 },
-        termScores: { "sample-term-1": 81 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 77, "sample-term-2": 81 }
+          : { "sample-term-1": 81 },
         totalScore: 81,
         maxTotalScore: 100,
-        percentageDisplay: 81,
+        percentageDisplay: isDetailedPreset ? 79 : 81,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: null,
@@ -548,10 +560,12 @@ export async function generateOrganizationSampleReportPdf(
         name: "Basic Science",
         status: "SCORED",
         componentScores: { CA1: 17, CA2: 15, EXAM: 50 },
-        termScores: { "sample-term-1": 82 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 79, "sample-term-2": 82 }
+          : { "sample-term-1": 82 },
         totalScore: 82,
         maxTotalScore: 100,
-        percentageDisplay: 82,
+        percentageDisplay: isDetailedPreset ? 80.5 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: null,
@@ -561,10 +575,12 @@ export async function generateOrganizationSampleReportPdf(
         name: "Civic Education",
         status: "SCORED",
         componentScores: { CA1: 16, CA2: 16, EXAM: 50 },
-        termScores: { "sample-term-1": 82 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 80, "sample-term-2": 82 }
+          : { "sample-term-1": 82 },
         totalScore: 82,
         maxTotalScore: 100,
-        percentageDisplay: 82,
+        percentageDisplay: isDetailedPreset ? 81 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: null,
@@ -738,8 +754,9 @@ export async function generateSampleReportPdf(
   ]);
   const principalSignatureBuffer = await resolveLocalMediaBuffer(principalAccount?.signatureUrl);
 
+  const isDetailedPreset = templateDefinition?.preset === "detailed";
   const samplePayload: ReportPdfPayload = {
-    scope: "TERM",
+    scope: isDetailedPreset ? "CUSTOM" : "TERM",
     school: {
       organizationName: branch.organization.name,
       branchName: branch.name,
@@ -749,15 +766,22 @@ export async function generateSampleReportPdf(
       logoBuffer,
     },
     sessionName: "2026/2027",
-    periodLabel: "First Term (Sample Preview)",
-    termColumns: [{ id: "sample-term-1", name: "First Term" }],
+    periodLabel: isDetailedPreset ? "First Term + Second Term" : "First Term (Sample Preview)",
+    activeTermId: isDetailedPreset ? "sample-term-2" : "sample-term-1",
+    activeTermName: isDetailedPreset ? "Second Term" : "First Term",
+    termColumns: isDetailedPreset
+      ? [
+          { id: "sample-term-1", name: "First Term" },
+          { id: "sample-term-2", name: "Second Term" },
+        ]
+      : [{ id: "sample-term-1", name: "First Term" }],
     student: {
       admissionNumber: "ADM-SAMPLE-001",
       fullName: "Bello Zainab Amina",
       className: "JSS 1",
     },
     summary: {
-      overallAverage: 83.25,
+      overallAverage: isDetailedPreset ? 81.1 : 83.25,
       gradeLabel: "A1",
       gradeRemark: "Excellent",
       classPosition: "2nd of 28",
@@ -776,10 +800,12 @@ export async function generateSampleReportPdf(
         name: "Mathematics",
         status: "SCORED",
         componentScores: { CA1: 18, CA2: 17, EXAM: 53 },
-        termScores: { "sample-term-1": 88 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 80, "sample-term-2": 88 }
+          : { "sample-term-1": 88 },
         totalScore: 88,
         maxTotalScore: 100,
-        percentageDisplay: 88,
+        percentageDisplay: isDetailedPreset ? 84 : 88,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: "1st of 28",
@@ -789,10 +815,12 @@ export async function generateSampleReportPdf(
         name: "English Language",
         status: "SCORED",
         componentScores: { CA1: 16, CA2: 16, EXAM: 49 },
-        termScores: { "sample-term-1": 81 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 77, "sample-term-2": 81 }
+          : { "sample-term-1": 81 },
         totalScore: 81,
         maxTotalScore: 100,
-        percentageDisplay: 81,
+        percentageDisplay: isDetailedPreset ? 79 : 81,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: "3rd of 28",
@@ -802,10 +830,12 @@ export async function generateSampleReportPdf(
         name: "Basic Science",
         status: "SCORED",
         componentScores: { CA1: 17, CA2: 15, EXAM: 50 },
-        termScores: { "sample-term-1": 82 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 79, "sample-term-2": 82 }
+          : { "sample-term-1": 82 },
         totalScore: 82,
         maxTotalScore: 100,
-        percentageDisplay: 82,
+        percentageDisplay: isDetailedPreset ? 80.5 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: "2nd of 28",
@@ -815,10 +845,12 @@ export async function generateSampleReportPdf(
         name: "Civic Education",
         status: "SCORED",
         componentScores: { CA1: 16, CA2: 16, EXAM: 50 },
-        termScores: { "sample-term-1": 82 },
+        termScores: isDetailedPreset
+          ? { "sample-term-1": 80, "sample-term-2": 82 }
+          : { "sample-term-1": 82 },
         totalScore: 82,
         maxTotalScore: 100,
-        percentageDisplay: 82,
+        percentageDisplay: isDetailedPreset ? 81 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
         subjectPosition: "4th of 28",
@@ -2179,6 +2211,9 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     }
   >();
 
+  const focusTerm =
+    selectedTerms.find((t) => t.status === "ACTIVE") ?? selectedTerms[selectedTerms.length - 1]!;
+
   for (const row of subjectResults) {
     if (row.subjectTermStatus !== "SCORED" || row.percentage === null) continue;
     const sub = row.resultSheet.classSubject.subject;
@@ -2193,7 +2228,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     const pctNum = Number(row.percentage);
     entry.percentages.push(pctNum);
     entry.termScores[row.resultSheet.academicTerm.id] = roundHalfUp2dp(pctNum);
-    if (selectedTerms.length === 1) {
+    if (row.resultSheet.academicTerm.id === focusTerm.id) {
       if (row.totalScore !== null) {
         entry.singleScore = Number(row.totalScore);
       }
@@ -2214,9 +2249,10 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       code: item.code,
       name: item.name,
       status: "SCORED",
-      componentScores: selectedTerms.length === 1 ? item.componentScores : undefined,
+      componentScores:
+        Object.keys(item.componentScores).length > 0 ? item.componentScores : undefined,
       termScores: item.termScores,
-      totalScore: selectedTerms.length === 1 ? item.singleScore : null,
+      totalScore: item.singleScore,
       termCount: item.percentages.length,
       totalSelectedTerms: selectedTerms.length,
       percentageDisplay: avgDisplay,
@@ -2238,18 +2274,18 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       ? evaluateGradingScale(overallDisplay, bands)
       : null;
 
-  const periodLabel =
-    selectedTerms.length === 1
-      ? selectedTerms[0]!.name
-      : `${selectedTerms.map((t) => t.name).join(" + ")} (Combined)`;
+  const periodLabel = selectedTerms.map((t) => t.name).join(" + ");
 
   const classLabel = `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`;
   const fullName = `${enrollment.student.lastName} ${enrollment.student.firstName}`;
-  const singleTermComponents =
-    selectedTerms.length === 1
-      ? subjectResults.find((r) => r.resultSheet.assessmentStructure.components.length > 0)
-          ?.resultSheet.assessmentStructure.components
-      : undefined;
+  const focusTermComponents =
+    subjectResults.find(
+      (r) =>
+        r.resultSheet.academicTerm.id === focusTerm.id &&
+        r.resultSheet.assessmentStructure.components.length > 0,
+    )?.resultSheet.assessmentStructure.components ??
+    subjectResults.find((r) => r.resultSheet.assessmentStructure.components.length > 0)?.resultSheet
+      .assessmentStructure.components;
 
   const assets = await resolveReportPdfAssets({
     branchId,
@@ -2271,6 +2307,8 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     },
     sessionName: enrollment.academicSession.name,
     periodLabel,
+    activeTermId: focusTerm.id,
+    activeTermName: focusTerm.name,
     termColumns: selectedTerms.map((t) => ({ id: t.id, name: t.name })),
     student: {
       admissionNumber: enrollment.student.admissionNumber,
@@ -2286,7 +2324,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       showClassPosition: showClsPos,
       subjectCount: subjectRowsPayload.length,
     },
-    assessmentColumns: singleTermComponents?.map((c) => ({
+    assessmentColumns: focusTermComponents?.map((c) => ({
       code: c.code,
       title: c.name,
       maxScore: Number(c.maxScore),

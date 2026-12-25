@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const reportTemplateDefinitionSchema = z.object({
   mode: z.enum(["preset", "custom"]).default("preset"),
-  preset: z.enum(["modern", "classic", "minimal"]).default("modern"),
+  preset: z.enum(["modern", "classic", "minimal", "detailed"]).default("modern"),
   primaryColor: z
     .string()
     .trim()

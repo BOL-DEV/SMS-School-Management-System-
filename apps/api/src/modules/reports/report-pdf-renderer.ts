@@ -37,6 +37,8 @@ export interface ReportPdfPayload {
   };
   sessionName: string;
   periodLabel: string;
+  activeTermId?: string | null;
+  activeTermName?: string | null;
   termColumns?: Array<{ id: string; name: string }>;
   student: {
     admissionNumber: string;
@@ -106,7 +108,9 @@ function normalizeDefinition(
     ...input,
     mode: input.mode === "custom" ? "custom" : "preset",
     preset:
-      input.preset === "classic" || input.preset === "minimal" ? input.preset : "modern",
+      input.preset === "classic" || input.preset === "minimal" || input.preset === "detailed"
+        ? input.preset
+        : "modern",
     primaryColor:
       typeof input.primaryColor === "string" && /^#[0-9a-fA-F]{6}$/.test(input.primaryColor)
         ? input.primaryColor
@@ -395,7 +399,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
     let y = margin;
 
     // 1. Executive School Header
-    if (preset === "modern") {
+    if (preset === "modern" || preset === "detailed") {
       const headerHeight = 76;
       doc
         .save()
@@ -440,7 +444,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       }
 
       const textX = margin + 74;
-      const titleBadgeWidth = 148;
+      const titleBadgeWidth = 158;
       const textWidth = usableWidth - 88 - titleBadgeWidth;
 
       doc
@@ -506,14 +510,18 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           pillY + 8,
           { width: titleBadgeWidth - 12, align: "center" },
         );
+      const periodText = sanitizePdfText(payload.periodLabel.toUpperCase());
+      const periodFontSize = periodText.length > 30 ? 6.4 : periodText.length > 18 ? 7.6 : 9.2;
+      const periodOffsetY = periodText.length > 30 ? 24 : periodText.length > 18 ? 22 : 21;
       doc
         .font("Helvetica-Bold")
-        .fontSize(9.5)
+        .fontSize(periodFontSize)
         .fillColor(accent)
-        .text(sanitizePdfText(payload.periodLabel.toUpperCase()), pillX + 6, pillY + 21, {
+        .text(periodText, pillX + 6, pillY + periodOffsetY, {
           width: titleBadgeWidth - 12,
           align: "center",
           ellipsis: true,
+          lineBreak: false,
         });
 
       y += headerHeight + 12;
@@ -621,7 +629,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     const avgDisplay =
       payload.summary.overallAverage !== null
-        ? `${payload.summary.overallAverage.toFixed(2)}%`
+        ? payload.summary.overallAverage.toFixed(1)
         : "—";
     const gradeBadge = payload.summary.gradeLabel ? `  ·  Grade ${payload.summary.gradeLabel}` : "";
     doc
@@ -633,8 +641,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         lineBreak: false,
       });
 
-    // Sub-details cleanly placed on line 3 with zero overlap
-    doc.font("Helvetica").fontSize(8).fillColor("#475569");
+    doc.font("Helvetica").fontSize(7.6).fillColor("#475569");
     doc.text(sanitizePdfText(`Admission No: ${payload.student.admissionNumber}`), col1X, y + 36, {
       width: col1W - 18,
       ellipsis: true,
@@ -681,11 +688,22 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
     y += bioHeight + 14;
 
-    // 3. Dynamic Academic Performance Table (No CODE column; term names at top + scores underneath)
+    // 3. Dynamic Academic Performance Table (No CODE column; 1dp scores without %)
     const assessmentCols = payload.assessmentColumns ?? [];
     const termCols = payload.termColumns ?? [];
     const isMultiTerm = termCols.length > 1;
-    const showComponents = !isMultiTerm && assessmentCols.length > 0 && assessmentCols.length <= 4;
+    const isDetailedMultiTerm =
+      preset === "detailed" && isMultiTerm && assessmentCols.length > 0 && assessmentCols.length <= 4;
+    const focusTermId = payload.activeTermId ?? termCols[termCols.length - 1]?.id ?? null;
+    const focusTermName =
+      payload.activeTermName ??
+      termCols.find((t) => t.id === focusTermId)?.name ??
+      "ACTIVE TERM";
+    const otherTerms = isDetailedMultiTerm
+      ? termCols.filter((t) => t.id !== focusTermId)
+      : termCols;
+    const showComponents =
+      !isMultiTerm && assessmentCols.length > 0 && assessmentCols.length <= 4;
     const showSingleTermScoreCol = !isMultiTerm && !showComponents;
     const showSubPos = payload.summary.showSubjectPosition;
     const showRemark = def.showGradeRemark;
@@ -695,27 +713,51 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       label: string;
       width: number;
       align: "left" | "right" | "center";
+      group?: "focus";
     }
 
     const columns: ColSpec[] = [];
-    const termColWidth = termCols.length >= 3 ? 52 : 66;
-    const compColWidth = 44;
+    const termColWidth = otherTerms.length >= 3 ? 52 : isDetailedMultiTerm ? 54 : 66;
+    const compColWidth = isDetailedMultiTerm ? 36 : 44;
 
     let dynamicColsWidth = 0;
-    if (showComponents) {
-      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 72; // comps + Total + Term %
+    if (isDetailedMultiTerm) {
+      dynamicColsWidth =
+        assessmentCols.length * compColWidth + 42 + otherTerms.length * termColWidth + 52;
+    } else if (showComponents) {
+      dynamicColsWidth = assessmentCols.length * compColWidth + 46 + 68;
     } else if (isMultiTerm) {
-      dynamicColsWidth = termCols.length * termColWidth + 58; // N terms + Avg%
+      dynamicColsWidth = termCols.length * termColWidth + 58;
     } else {
-      dynamicColsWidth = 82; // Single term score column
+      dynamicColsWidth = 82;
     }
 
-    const tailWidth = 44 + (showSubPos ? 46 : 0) + (showRemark ? 82 : 0);
-    const subjectWidth = Math.max(135, usableWidth - dynamicColsWidth - tailWidth);
+    const tailWidth = 40 + (showSubPos ? 48 : 0) + (showRemark ? 72 : 0);
+    const subjectWidth = Math.max(120, usableWidth - dynamicColsWidth - tailWidth);
 
     columns.push({ key: "subject", label: "SUBJECT", width: subjectWidth, align: "left" });
 
-    if (showComponents) {
+    if (isDetailedMultiTerm) {
+      for (const comp of assessmentCols) {
+        columns.push({
+          key: `comp:${comp.code}`,
+          label: `${comp.code}\n(${comp.maxScore})`,
+          width: compColWidth,
+          align: "right",
+          group: "focus",
+        });
+      }
+      columns.push({ key: "total", label: "TOTAL", width: 42, align: "right", group: "focus" });
+      for (const tc of otherTerms) {
+        columns.push({
+          key: `term:${tc.id}`,
+          label: tc.name.toUpperCase(),
+          width: termColWidth,
+          align: "right",
+        });
+      }
+      columns.push({ key: "pct", label: "AVERAGE", width: 52, align: "right" });
+    } else if (showComponents) {
       for (const comp of assessmentCols) {
         columns.push({
           key: `comp:${comp.code}`,
@@ -727,8 +769,8 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       columns.push({ key: "total", label: "TOTAL", width: 46, align: "right" });
       columns.push({
         key: "pct",
-        label: termCols[0]?.name ? `${termCols[0].name.toUpperCase()}\n(%)` : "SCORE\n(%)",
-        width: 72,
+        label: termCols[0]?.name ? `${termCols[0].name.toUpperCase()}\nSCORE` : "SCORE",
+        width: 68,
         align: "right",
       });
     } else if (isMultiTerm) {
@@ -740,20 +782,20 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           align: "right",
         });
       }
-      columns.push({ key: "pct", label: "AVERAGE\n(%)", width: 58, align: "right" });
+      columns.push({ key: "pct", label: "AVERAGE", width: 58, align: "right" });
     } else if (showSingleTermScoreCol) {
       const singleHeader = termCols[0]?.name
-        ? `${termCols[0].name.toUpperCase()}\nSCORE (%)`
-        : "SCORE (%)";
+        ? `${termCols[0].name.toUpperCase()}\nSCORE`
+        : "SCORE";
       columns.push({ key: "pct", label: singleHeader, width: 82, align: "right" });
     }
 
-    columns.push({ key: "grade", label: "GRADE", width: 44, align: "center" });
+    columns.push({ key: "grade", label: "GRADE", width: 40, align: "center" });
     if (showSubPos) {
-      columns.push({ key: "pos", label: "POS", width: 46, align: "center" });
+      columns.push({ key: "pos", label: "POS", width: 48, align: "center" });
     }
     if (showRemark) {
-      columns.push({ key: "remark", label: "REMARK", width: 82, align: "left" });
+      columns.push({ key: "remark", label: "REMARK", width: 72, align: "left" });
     }
 
     // Rebalance Subject column so total matches usableWidth exactly
@@ -801,6 +843,41 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
             { width: usableWidth - 16 },
           );
         y += bannerH;
+      } else if (isDetailedMultiTerm) {
+        const focusStartX =
+          margin +
+          columns
+            .filter((_, idx) => idx < columns.findIndex((c) => c.group === "focus"))
+            .reduce((sum, c) => sum + c.width, 0);
+        const focusWidth = columns
+          .filter((c) => c.group === "focus")
+          .reduce((sum, c) => sum + c.width, 0);
+        const groupH = 16;
+        doc
+          .save()
+          .fillColor(mediumTint)
+          .strokeColor(borderColor)
+          .lineWidth(0.6)
+          .rect(margin, y, usableWidth, groupH)
+          .fillAndStroke()
+          .restore();
+        doc
+          .save()
+          .fillColor(accent)
+          .rect(focusStartX, y, focusWidth, groupH)
+          .fill()
+          .restore();
+        doc
+          .font("Helvetica-Bold")
+          .fontSize(7.2)
+          .fillColor("#ffffff")
+          .text(sanitizePdfText(`${focusTermName.toUpperCase()} BREAKDOWN`), focusStartX + 4, y + 4.5, {
+            width: focusWidth - 8,
+            align: "center",
+            lineBreak: false,
+            ellipsis: true,
+          });
+        y += groupH;
       }
 
       const headerHeight = 30;
@@ -824,12 +901,12 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       let x = margin;
       doc
         .font("Helvetica-Bold")
-        .fontSize(7.5)
+        .fontSize(7.2)
         .fillColor(preset === "minimal" ? "#111827" : "#ffffff");
       for (const col of columns) {
         const hasNewline = col.label.includes("\n");
-        doc.text(sanitizePdfText(col.label), x + 5, y + (hasNewline ? 6 : 11), {
-          width: col.width - 10,
+        doc.text(sanitizePdfText(col.label), x + 4, y + (hasNewline ? 6 : 11), {
+          width: col.width - 8,
           align: col.align,
         });
         x += col.width;
@@ -875,22 +952,21 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           } else if (col.key.startsWith("comp:")) {
             const compCode = col.key.slice(5);
             const val = sub.componentScores?.[compCode];
-            cellText =
-              val !== null && val !== undefined ? Number(val).toFixed(1).replace(/\.0$/, "") : "—";
+            cellText = val !== null && val !== undefined ? Number(val).toFixed(1) : "—";
           } else if (col.key === "total") {
             cellText =
               sub.totalScore !== null && sub.totalScore !== undefined
-                ? Number(sub.totalScore).toFixed(1).replace(/\.0$/, "")
+                ? Number(sub.totalScore).toFixed(1)
                 : "—";
+            if (isDetailedMultiTerm) bold = true;
           } else if (col.key.startsWith("term:")) {
             const tid = col.key.slice(5);
             const tVal = sub.termScores?.[tid];
-            cellText =
-              tVal !== null && tVal !== undefined ? `${Number(tVal).toFixed(2)}%` : "—";
+            cellText = tVal !== null && tVal !== undefined ? Number(tVal).toFixed(1) : "—";
           } else if (col.key === "pct") {
             cellText =
               sub.percentageDisplay !== null && sub.percentageDisplay !== undefined
-                ? `${sub.percentageDisplay.toFixed(2)}%`
+                ? sub.percentageDisplay.toFixed(1)
                 : "—";
             bold = true;
           } else if (col.key === "grade") {
@@ -904,10 +980,10 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
           doc
             .font(bold ? "Helvetica-Bold" : "Helvetica")
-            .fontSize(8.2)
+            .fontSize(8)
             .fillColor("#0f172a")
-            .text(sanitizePdfText(cellText), x + 5, y + 6.5, {
-              width: col.width - 10,
+            .text(sanitizePdfText(cellText), x + 4, y + 6.5, {
+              width: col.width - 8,
               align: col.align,
               ellipsis: true,
               lineBreak: false,
@@ -948,7 +1024,15 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
     for (const col of columns) {
       let footText = "";
       if (col.key === "subject") {
-        footText = isMultiTerm ? "OVERALL COMBINED AVERAGE" : "OVERALL AVERAGE";
+        footText = "OVERALL AVERAGE";
+      } else if (col.key === "total" && isDetailedMultiTerm) {
+        const vals = payload.subjects
+          .map((s) => s.totalScore)
+          .filter((v): v is number => typeof v === "number");
+        if (vals.length > 0) {
+          const focusAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
+          footText = focusAvg.toFixed(1);
+        }
       } else if (col.key.startsWith("term:")) {
         const tid = col.key.slice(5);
         const vals = payload.subjects
@@ -956,7 +1040,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           .filter((v): v is number => typeof v === "number");
         if (vals.length > 0) {
           const termAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
-          footText = `${termAvg.toFixed(2)}%`;
+          footText = termAvg.toFixed(1);
         }
       } else if (col.key === "pct") {
         footText = avgDisplay;
@@ -971,10 +1055,10 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       if (footText) {
         doc
           .font("Helvetica-Bold")
-          .fontSize(8)
+          .fontSize(7.8)
           .fillColor(accent)
-          .text(sanitizePdfText(footText), sx + 5, y + 6.5, {
-            width: col.width - 10,
+          .text(sanitizePdfText(footText), sx + 4, y + 6.5, {
+            width: col.width - 8,
             align: col.align,
             ellipsis: true,
             lineBreak: false,
