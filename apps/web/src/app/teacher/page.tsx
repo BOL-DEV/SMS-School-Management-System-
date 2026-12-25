@@ -331,6 +331,14 @@ export default function UnifiedTeacherOverviewPage() {
                               Class Workspace
                             </PrimaryButton>
                           </Link>
+                          {!isSubjectTeacherMode && (
+                            <Link href={`/teacher/classes?classId=${cta.schoolClass.id}&tab=results`}>
+                              <SecondaryButton type="button" className="py-1.5 text-xs">
+                                <Edit3 className="w-3 h-3" />
+                                <span>Manage Results</span>
+                              </SecondaryButton>
+                            </Link>
+                          )}
                           {workspace.activeTerm?.isPromotionTerm && (
                             <Link href="/teacher/promotions">
                               <SecondaryButton type="button" className="py-1.5 text-xs">

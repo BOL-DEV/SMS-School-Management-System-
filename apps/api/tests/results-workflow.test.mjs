@@ -337,6 +337,26 @@ test(
       assert.equal(engSubmit.status, 200);
       assert.equal(engSubmit.data.sheet.status, "PUBLISHED");
 
+      // While upload window is OPEN and term is not COMPLETED, editing a PUBLISHED sheet directly saves cleanly and republishes v2
+      const directEditPublished = await ctClient.request(
+        "PUT",
+        `/api/v1/results/sheets/${engSheetId}/scores`,
+        {
+          entries: [
+            { studentSubjectResultId: engRows[0].id, assessmentComponentId: engComp.id, entryStatus: "SCORED", score: 88 },
+          ],
+        },
+      );
+      assert.equal(directEditPublished.status, 200);
+      const engRepublish = await ctClient.request(
+        "POST",
+        `/api/v1/results/sheets/${engSheetId}/submit`,
+        {},
+      );
+      assert.equal(engRepublish.status, 200);
+      assert.equal(engRepublish.data.sheet.status, "PUBLISHED");
+      assert.equal(engRepublish.data.version.versionNumber, 2);
+
       // Dynamic custom grading scale (2 bands A/B) + term-wide apply-branch-standard (CA1 + CA2 + EXAM)
       const abScaleRes = await head.request("POST", "/api/v1/assessments/grading-scales", {
         name: "Simple AB Standard",

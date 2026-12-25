@@ -155,39 +155,44 @@ export function InlineResultSheet({
     }));
   };
 
+  const buildDraftEntries = () => {
+    if (!sheet) return [];
+    const entries: Array<{
+      studentSubjectResultId: string;
+      assessmentComponentId: string;
+      entryStatus: CellEntryStatus;
+      score: number | null;
+    }> = [];
+
+    for (const row of sheet.studentSubjectResults) {
+      for (const comp of sheet.assessmentStructure.components) {
+        const draft = cellDrafts[`${row.id}:${comp.id}`];
+        if (!draft) continue;
+        const isScored = draft.entryStatus === "SCORED" && draft.score.trim() !== "";
+        const numericScore = isScored ? Number(draft.score) : null;
+        if (isScored && (numericScore === null || Number.isNaN(numericScore))) {
+          throw new Error(
+            `Invalid score for ${row.studentEnrollment.student.lastName} (${comp.code})`,
+          );
+        }
+        entries.push({
+          studentSubjectResultId: row.id,
+          assessmentComponentId: comp.id,
+          entryStatus: isScored ? "SCORED" : "MISSING",
+          score: numericScore,
+        });
+      }
+    }
+    return entries;
+  };
+
   const handleSaveScores = async () => {
     if (!sheet) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const entries: Array<{
-        studentSubjectResultId: string;
-        assessmentComponentId: string;
-        entryStatus: CellEntryStatus;
-        score: number | null;
-      }> = [];
-
-      for (const row of sheet.studentSubjectResults) {
-        for (const comp of sheet.assessmentStructure.components) {
-          const draft = cellDrafts[`${row.id}:${comp.id}`];
-          if (!draft) continue;
-          const isScored = draft.entryStatus === "SCORED" && draft.score.trim() !== "";
-          const numericScore = isScored ? Number(draft.score) : null;
-          if (isScored && (numericScore === null || Number.isNaN(numericScore))) {
-            throw new Error(
-              `Invalid score for ${row.studentEnrollment.student.lastName} (${comp.code})`,
-            );
-          }
-          entries.push({
-            studentSubjectResultId: row.id,
-            assessmentComponentId: comp.id,
-            entryStatus: isScored ? "SCORED" : "MISSING",
-            score: numericScore,
-          });
-        }
-      }
-
+      const entries = buildDraftEntries();
       await apiFetch(`/api/v1/results/sheets/${sheet.id}/scores`, {
         method: "PUT",
         body: JSON.stringify({ entries }),
@@ -212,18 +217,34 @@ export function InlineResultSheet({
     path: string,
     label: string,
     payload: Record<string, unknown> = {},
+    saveBeforeSubmit = false,
   ) => {
     if (!sheet) return;
     setSubmitting(true);
     setError(null);
     setNotice(null);
     try {
+      if (saveBeforeSubmit) {
+        const entries = buildDraftEntries();
+        if (entries.length > 0) {
+          await apiFetch(`/api/v1/results/sheets/${sheet.id}/scores`, {
+            method: "PUT",
+            body: JSON.stringify({ entries }),
+          });
+        }
+      }
       await apiFetch(path, { method: "POST", body: JSON.stringify(payload) });
       setNotice(`${label} succeeded.`);
       await fetchSheet(sheet.id);
       await onMutated?.();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : `${label} failed`);
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : `${label} failed`,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -377,6 +398,8 @@ export function InlineResultSheet({
                   void handleTransition(
                     `/api/v1/results/sheets/${sheet.id}/submit`,
                     "Submit Result Sheet",
+                    {},
+                    true,
                   )
                 }
                 className="py-1.5 px-3 text-xs"

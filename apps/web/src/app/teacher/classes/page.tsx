@@ -1,12 +1,14 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { computeCompetitionPositions } from "@bolxolve/utils";
 import {
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
+  Edit3,
   GraduationCap,
   Plus,
   Search,
@@ -38,6 +40,7 @@ import {
   formatShortDate,
   type TeacherWorkspaceDto,
 } from "@/components/teacher/teacher-types";
+import { InlineResultSheet } from "@/components/teacher/inline-result-sheet";
 
 type ScopedStudentItem = TeacherWorkspaceDto["scopedStudents"][number];
 
@@ -60,10 +63,19 @@ function describeSubjectResultProgress(sub: {
 
 function TeacherClassesContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const initialTabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<"students" | "subjects" | "results" | "activity">(
-    "students",
+    initialTabParam === "subjects" ||
+      initialTabParam === "results" ||
+      initialTabParam === "activity"
+      ? initialTabParam
+      : "students",
+  );
+  const [activeSheetSubjectId, setActiveSheetSubjectId] = useState<string | null>(
+    searchParams.get("classSubjectId"),
   );
   const [studentSearch, setStudentSearch] = useState("");
   const [selectedStudent, setSelectedStudent] = useState<ScopedStudentItem | null>(null);
@@ -383,6 +395,43 @@ function TeacherClassesContent() {
       ? Math.round((activeMetric.publishedSubjectCount / activeMetric.subjectCount) * 100)
       : 0;
 
+  const isClassTeacherMode = workspace
+    ? workspace.branchSettings.resultEntryMode === "CLASS_TEACHER"
+    : account?.branchResultEntryMode === "CLASS_TEACHER";
+  const uploadWindowOpen = workspace?.branchSettings.resultUploadOpen ?? true;
+  const activeTermStatus = workspace?.activeSession?.terms.find(
+    (t) => t.id === workspace?.activeTerm?.id,
+  )?.status;
+  const isActiveTermCompleted = activeTermStatus === "COMPLETED";
+  const teachingSubjectIds = useMemo(
+    () => new Set(workspace?.profile.teachingAssignments.map((t) => t.classSubjectId) ?? []),
+    [workspace],
+  );
+  const canEditSubjectSheet = (classSubjectId: string) =>
+    isClassTeacherMode || teachingSubjectIds.has(classSubjectId);
+
+  const selectedSheetSubject = useMemo(
+    () => activeMetric?.subjects.find((s) => s.classSubjectId === activeSheetSubjectId) ?? null,
+    [activeMetric, activeSheetSubjectId],
+  );
+
+  const describeSheetActionLabel = (sub: {
+    classSubjectId: string;
+    sheetStatus: string;
+  }): string => {
+    const editableRole = canEditSubjectSheet(sub.classSubjectId);
+    if (!editableRole || !uploadWindowOpen || isActiveTermCompleted) {
+      return "View Scores";
+    }
+    if (sub.sheetStatus === "NOT_STARTED") {
+      return "Upload Scores";
+    }
+    if (sub.sheetStatus === "UNDER_BRANCH_REVIEW") {
+      return "View / Withdraw";
+    }
+    return "Edit Scores";
+  };
+
   return (
     <AppShell activeNav="teacher-classes" account={account}>
       <PageHeader
@@ -395,7 +444,18 @@ function TeacherClassesContent() {
               }`
             : "Class-wide academic oversight, subject progress, and student records."
         }
-        meta={activeAssignment ? <StatusBadge tone="info">Class Teacher</StatusBadge> : undefined}
+        meta={
+          activeAssignment ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge tone="info">Class Teacher</StatusBadge>
+              {workspace && (
+                <StatusBadge tone={uploadWindowOpen ? "success" : "warning"} dot>
+                  Upload Window: {uploadWindowOpen ? "OPEN" : "CLOSED"}
+                </StatusBadge>
+              )}
+            </div>
+          ) : undefined
+        }
       />
 
       {loading ? (
@@ -451,7 +511,10 @@ function TeacherClassesContent() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setActiveSheetSubjectId(null);
+                }}
                 className={`px-3.5 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold transition-colors ${
                   activeTab === tab.id
                     ? "bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
@@ -562,6 +625,30 @@ function TeacherClassesContent() {
           )}
 
           {activeTab === "subjects" && (
+            selectedSheetSubject ? (
+              <div className="space-y-4">
+                <div>
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => setActiveSheetSubjectId(null)}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Subjects</span>
+                  </SecondaryButton>
+                </div>
+                <InlineResultSheet
+                  sheetId={selectedSheetSubject.sheetId}
+                  classSubjectId={selectedSheetSubject.classSubjectId}
+                  subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
+                  allowEdit={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                  canOpenIfMissing={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                  uploadWindowOpen={uploadWindowOpen}
+                  onSheetOpened={() => void loadData()}
+                  onMutated={() => void loadData()}
+                />
+              </div>
+            ) : (
             <SectionCard
               title={`${activeAssignment.schoolClass.name} Subjects (${activeMetric?.subjects.length ?? 0})`}
               description="Subjects currently offered under this class in the active session."
@@ -608,24 +695,34 @@ function TeacherClassesContent() {
                             <StatusBadge status="ACTIVE">OFFERED</StatusBadge>
                           </td>
                           <td className="px-5 py-3.5 text-right">
-                            {sub.sheetId === null ? (
-                              <SecondaryButton
-                                type="button"
-                                disabled={removingCsId === sub.classSubjectId}
-                                onClick={() =>
-                                  void handleRemoveClassSubject(sub.classSubjectId, sub.subjectName)
-                                }
-                                aria-label={`Remove ${sub.subjectName}`}
-                                className="py-1 px-2.5 text-[11px] text-rose-400 hover:text-rose-300"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>
-                                  {removingCsId === sub.classSubjectId ? "Removing..." : "Remove"}
-                                </span>
-                              </SecondaryButton>
-                            ) : (
-                              <span className="text-xs text-[var(--text-muted)]">—</span>
-                            )}
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {(canEditSubjectSheet(sub.classSubjectId) || sub.sheetId !== null) && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => setActiveSheetSubjectId(sub.classSubjectId)}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>{describeSheetActionLabel(sub)}</span>
+                                </SecondaryButton>
+                              )}
+                              {sub.sheetId === null && (
+                                <SecondaryButton
+                                  type="button"
+                                  disabled={removingCsId === sub.classSubjectId}
+                                  onClick={() =>
+                                    void handleRemoveClassSubject(sub.classSubjectId, sub.subjectName)
+                                  }
+                                  aria-label={`Remove ${sub.subjectName}`}
+                                  className="py-1 px-2.5 text-[11px] text-rose-400 hover:text-rose-300"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>
+                                    {removingCsId === sub.classSubjectId ? "Removing..." : "Remove"}
+                                  </span>
+                                </SecondaryButton>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -634,9 +731,36 @@ function TeacherClassesContent() {
                 </div>
               )}
             </SectionCard>
+            )
           )}
 
           {activeTab === "results" && (() => {
+            if (selectedSheetSubject) {
+              return (
+                <div className="space-y-4">
+                  <div>
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setActiveSheetSubjectId(null)}
+                      className="py-1.5 px-3 text-xs"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to Results</span>
+                    </SecondaryButton>
+                  </div>
+                  <InlineResultSheet
+                    sheetId={selectedSheetSubject.sheetId}
+                    classSubjectId={selectedSheetSubject.classSubjectId}
+                    subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
+                    allowEdit={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                    canOpenIfMissing={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                    uploadWindowOpen={uploadWindowOpen}
+                    onSheetOpened={() => void loadData()}
+                    onMutated={() => void loadData()}
+                  />
+                </div>
+              );
+            }
             const sessionTerms = workspace?.activeSession?.terms ?? [];
             const studentRowsWithAvg = classStudents.map((st) => {
               const matchingRows = st.authorizedResults.filter(
@@ -767,7 +891,8 @@ function TeacherClassesContent() {
                           <tr>
                             <th className="px-5 py-3">Subject</th>
                             <th className="px-5 py-3">Scores Entered</th>
-                            <th className="px-5 py-3 text-right">Result Progress</th>
+                            <th className="px-5 py-3">Result Progress</th>
+                            <th className="px-5 py-3 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -796,10 +921,24 @@ function TeacherClassesContent() {
                                     </span>
                                   </div>
                                 </td>
-                                <td className="px-5 py-3.5 text-right">
+                                <td className="px-5 py-3.5">
                                   <StatusBadge tone={progress.tone} dot>
                                     {progress.label}
                                   </StatusBadge>
+                                </td>
+                                <td className="px-5 py-3.5 text-right">
+                                  {canEditSubjectSheet(sub.classSubjectId) || sub.sheetId !== null ? (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() => setActiveSheetSubjectId(sub.classSubjectId)}
+                                      className="py-1 px-2.5 text-[11px]"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                      <span>{describeSheetActionLabel(sub)}</span>
+                                    </SecondaryButton>
+                                  ) : (
+                                    <span className="text-xs text-[var(--text-muted)]">—</span>
+                                  )}
                                 </td>
                               </tr>
                             );

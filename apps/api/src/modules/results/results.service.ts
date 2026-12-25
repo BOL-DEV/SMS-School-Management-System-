@@ -744,6 +744,14 @@ export async function syncResultSheetRoster(
       );
     }
 
+    if (sheet.status === "PUBLISHED") {
+      // Transition PUBLISHED -> REOPENED temporarily so score/result trigger permits roster sync
+      await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: { status: "REOPENED" },
+      });
+    }
+
     const addedCount = await syncRosterIntoSheetTx(tx, {
       branchId,
       sheetId: sheet.id,
@@ -753,6 +761,25 @@ export async function syncResultSheetRoster(
       termEndDate: sheet.academicTerm.endDate,
       classArmId: sheet.classArmId,
     });
+
+    if (sheet.status === "PUBLISHED" && addedCount === 0) {
+      await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: { status: "PUBLISHED" },
+      });
+    } else if (sheet.status === "PUBLISHED" && addedCount > 0) {
+      await tx.resultAuditLog.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          actorAccountId: actor.id,
+          action: "REOPENED",
+          beforeData: { status: sheet.status, currentVersion: sheet.currentVersion },
+          afterData: { status: "REOPENED", addedCount },
+          reason: "Synced newly enrolled students while upload window is open",
+        },
+      });
+    }
 
     await tx.resultAuditLog.create({
       data: {
@@ -808,6 +835,27 @@ export async function saveResultSheetScores(
 
     await assertResultUploadWindowOpen(tx, branchId, actor);
     await resolveSheetEditingAssignment(actor, tx, sheet);
+
+    let effectiveSheetStatus = sheet.status;
+    if (sheet.status === "PUBLISHED") {
+      // Move PUBLISHED -> REOPENED before mutating scores so enforce_result_sheet_editable trigger allows edits while preserving previous ResultSheetVersion snapshots until re-submission.
+      await tx.resultSheet.update({
+        where: { id: sheet.id },
+        data: { status: "REOPENED" },
+      });
+      effectiveSheetStatus = "REOPENED";
+      await tx.resultAuditLog.create({
+        data: {
+          branchId,
+          resultSheetId: sheet.id,
+          actorAccountId: actor.id,
+          action: "REOPENED",
+          beforeData: { status: sheet.status, currentVersion: sheet.currentVersion },
+          afterData: { status: "REOPENED" },
+          reason: input.reason ?? "Edited scores while result upload window is open",
+        },
+      });
+    }
 
     const componentMap = new Map(sheet.assessmentStructure.components.map((c) => [c.id, c]));
     const touchedSsrIds = new Set<string>();
@@ -986,7 +1034,7 @@ export async function saveResultSheetScores(
         branchId,
         resultSheetId: sheet.id,
         actorAccountId: actor.id,
-        action: sheet.status === "REOPENED" ? "REOPENED_SCORES_UPDATED" : "SCORES_SAVED",
+        action: effectiveSheetStatus === "REOPENED" ? "REOPENED_SCORES_UPDATED" : "SCORES_SAVED",
         afterData: { updatedRows: [...touchedSsrIds] },
         reason: input.reason ?? null,
       },
@@ -1314,7 +1362,7 @@ export async function reopenPublishedResultSheet(
       actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
     if (!hasBranchReopen) {
       await assertResultUploadWindowOpen(tx, branchId, actor);
-    await resolveSheetEditingAssignment(actor, tx, sheet);
+      await resolveSheetEditingAssignment(actor, tx, sheet);
     }
 
     const updated = await tx.resultSheet.update({
