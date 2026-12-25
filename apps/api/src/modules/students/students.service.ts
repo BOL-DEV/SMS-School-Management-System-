@@ -561,6 +561,10 @@ export async function withdrawStudentEnrollment(
     if (!enrollment) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
     }
+    await assertCanManageBranchStudent(actor, tx, branchId, enrollment.student.id, [
+      PERMISSIONS.STUDENTS_UPDATE,
+      PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    ]);
     if (enrollment.status === "WITHDRAWN") {
       return { enrollment, alreadyWithdrawn: true };
     }
@@ -624,6 +628,10 @@ export async function reinstateStudentEnrollment(
     if (!enrollment) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment not found in branch");
     }
+    await assertCanManageBranchStudent(actor, tx, branchId, enrollment.student.id, [
+      PERMISSIONS.STUDENTS_UPDATE,
+      PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    ]);
     if (enrollment.status === "ACTIVE") {
       return { enrollment, placement: null, alreadyActive: true };
     }

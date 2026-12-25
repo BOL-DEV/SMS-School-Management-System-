@@ -169,6 +169,7 @@ router.post(
   requirePermission(
     PERMISSIONS.STUDENTS_UPDATE,
     PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.STUDENTS_VIEW,
     PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
   ),
   async (req, res, next) => {
@@ -193,6 +194,7 @@ router.post(
   requirePermission(
     PERMISSIONS.STUDENTS_UPDATE,
     PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.STUDENTS_VIEW,
     PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
   ),
   async (req, res, next) => {

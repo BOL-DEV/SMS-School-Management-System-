@@ -10,7 +10,6 @@ import {
   Clock,
   FileCheck2,
   RefreshCw,
-  RotateCcw,
   Search,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -83,7 +82,7 @@ function statusLabel(status: string): string {
     case "PUBLISHED":
       return "Published";
     case "REOPENED":
-      return "Reopened";
+      return "Edited";
     default:
       return status;
   }
@@ -97,8 +96,6 @@ export default function ResultsConsolePage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [termFilter, setTermFilter] = useState("ALL");
   const [search, setSearch] = useState("");
-  const [reopenReason, setReopenReason] = useState("");
-  const [reopenModalOpen, setReopenModalOpen] = useState(false);
   const [returnNote, setReturnNote] = useState("");
   const [returnModalOpen, setReturnModalOpen] = useState(false);
 
@@ -170,7 +167,6 @@ export default function ResultsConsolePage() {
   ).length;
   const branchApprovalCount = sheets.filter((s) => s.status === "UNDER_BRANCH_REVIEW").length;
   const publishedCount = sheets.filter((s) => s.status === "PUBLISHED").length;
-  const reopenedCount = sheets.filter((s) => s.status === "REOPENED").length;
 
   const uniqueTerms = Array.from(
     new Map(sheets.map((s) => [s.academicTerm.id, s.academicTerm.name])).entries(),
@@ -195,14 +191,14 @@ export default function ResultsConsolePage() {
       <PageHeader
         breadcrumbs={[account?.branchName ?? "Branch", "Results Console"]}
         title="Results Monitoring & Publication"
-        subtitle="Monitor subject score submissions, verify scores, publish official results, and manage audited reopenings."
+        subtitle="Monitor subject score submissions, verify scores, and publish official results."
       />
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Total Sheets"
           value={sheets.length}
-          subtext="Across active terms"
+          subtext="Across terms"
           icon={<Calculator className="w-4 h-4" />}
         />
         <KpiCard
@@ -225,12 +221,6 @@ export default function ResultsConsolePage() {
           subtext="Official & published"
           icon={<CheckCircle2 className="w-4 h-4" />}
           tone="success"
-        />
-        <KpiCard
-          label="Reopened"
-          value={reopenedCount}
-          subtext="Audited corrections"
-          icon={<RotateCcw className="w-4 h-4" />}
         />
       </section>
 
@@ -273,7 +263,6 @@ export default function ResultsConsolePage() {
                   <option value="DRAFT">Draft</option>
                   <option value="RETURNED_FOR_CORRECTION">Returned</option>
                   <option value="PUBLISHED">Published</option>
-                  <option value="REOPENED">Reopened</option>
                 </select>
               </div>
             }
@@ -411,19 +400,6 @@ export default function ResultsConsolePage() {
                       Publish Results
                     </PrimaryButton>
                   )}
-                  {selected.status === "PUBLISHED" && selected.academicTerm?.status === "ACTIVE" && (
-                    <SecondaryButton
-                      type="button"
-                      onClick={() => {
-                        setReopenReason("");
-                        setReopenModalOpen(true);
-                      }}
-                      className="py-1.5 px-2.5 text-[11px]"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reopen for Correction</span>
-                    </SecondaryButton>
-                  )}
                 </div>
               ) : undefined
             }
@@ -556,50 +532,6 @@ export default function ResultsConsolePage() {
               Cancel
             </SecondaryButton>
             <PrimaryButton type="submit">Return Sheet</PrimaryButton>
-          </div>
-        </form>
-      </ModalDialog>
-
-      <ModalDialog
-        open={reopenModalOpen}
-        onClose={() => setReopenModalOpen(false)}
-        title="Reopen Published Result Sheet"
-        subtitle="Keeps a permanent audit history when results are updated and republished."
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setReopenModalOpen(false);
-            if (selected) {
-              void handleAction(
-                `/api/v1/results/sheets/${selected.id}/reopen`,
-                { reason: reopenReason || "Requested correction from console" },
-                "Reopen",
-              );
-              setReopenReason("");
-            }
-          }}
-          className="space-y-4"
-        >
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Mandatory Audit Reason</label>
-            <input
-              type="text"
-              required
-              minLength={5}
-              value={reopenReason}
-              onChange={(e) => setReopenReason(e.target.value)}
-              placeholder="Explain why this published sheet is being reopened"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setReopenModalOpen(false)}>
-              Cancel
-            </SecondaryButton>
-            <PrimaryButton type="submit" disabled={reopenReason.trim().length < 5}>
-              Confirm Reopen
-            </PrimaryButton>
           </div>
         </form>
       </ModalDialog>

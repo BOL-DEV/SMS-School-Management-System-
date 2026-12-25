@@ -89,19 +89,24 @@ function TeacherClassesContent() {
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [editGender, setEditGender] = useState("");
+  const [editEmail, setEditEmail] = useState("");
   const [editUsername, setEditUsername] = useState("");
   const [editUsernameValid, setEditUsernameValid] = useState(true);
   const [editPassword, setEditPassword] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [withdrawingStudent, setWithdrawingStudent] = useState(false);
 
   const openStudentProfileModal = (st: ScopedStudentItem) => {
     setSelectedStudent(st);
     setEditFirstName(st.firstName ?? "");
     setEditLastName(st.lastName ?? "");
     setEditGender(st.gender ?? "");
+    setEditEmail(st.email ?? "");
     setEditUsername(st.portalAccount?.username ?? "");
     setEditUsernameValid(true);
     setEditPassword("");
+    setConfirmWithdraw(false);
   };
 
   const hasStudentProfileChanges = useMemo(() => {
@@ -109,13 +114,22 @@ function TeacherClassesContent() {
     const bioChanged =
       editFirstName.trim() !== selectedStudent.firstName ||
       editLastName.trim() !== selectedStudent.lastName ||
-      (editGender || null) !== (selectedStudent.gender || null);
+      (editGender || null) !== (selectedStudent.gender || null) ||
+      (editEmail.trim() || null) !== (selectedStudent.email || null);
     const nextUsername = editUsername.trim().toLowerCase();
     const existingUsername = selectedStudent.portalAccount?.username ?? "";
     const usernameChanged = nextUsername !== existingUsername;
     const passwordEntered = editPassword.length > 0;
     return bioChanged || usernameChanged || passwordEntered;
-  }, [selectedStudent, editFirstName, editLastName, editGender, editUsername, editPassword]);
+  }, [
+    selectedStudent,
+    editFirstName,
+    editLastName,
+    editGender,
+    editEmail,
+    editUsername,
+    editPassword,
+  ]);
 
   const handleSaveStudentProfile = async (e: FormEvent) => {
     e.preventDefault();
@@ -133,6 +147,9 @@ function TeacherClassesContent() {
       }
       if ((editGender || null) !== (selectedStudent.gender || null)) {
         bioPayload.gender = editGender || null;
+      }
+      if ((editEmail.trim() || null) !== (selectedStudent.email || null)) {
+        bioPayload.email = editEmail.trim() || null;
       }
 
       if (Object.keys(bioPayload).length > 0) {
@@ -177,6 +194,29 @@ function TeacherClassesContent() {
       setError(err instanceof ApiClientError ? err.message : "Failed to save student changes");
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleWithdrawStudent = async () => {
+    if (!selectedStudent) return;
+    setWithdrawingStudent(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/students/enrollments/${selectedStudent.enrollmentId}/withdraw`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNotice(
+        `${selectedStudent.fullName} withdrawn from ${selectedStudent.className}. Historical records remain preserved.`,
+      );
+      setSelectedStudent(null);
+      setConfirmWithdraw(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to withdraw student");
+    } finally {
+      setWithdrawingStudent(false);
     }
   };
 
@@ -937,16 +977,8 @@ function TeacherClassesContent() {
         maxWidth="max-w-lg"
       >
         {selectedStudent && selectedStudent.scopeRole !== "SUBJECT_TEACHER" ? (
-          <form onSubmit={handleSaveStudentProfile} autoComplete="off" className="space-y-4 text-xs">
-            <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
-                <span>Edit Bio &amp; Portal Login</span>
-              </div>
-              <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <form onSubmit={handleSaveStudentProfile} autoComplete="off" className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <label className="font-semibold block">First Name</label>
                 <input
@@ -954,7 +986,7 @@ function TeacherClassesContent() {
                   required
                   value={editFirstName}
                   onChange={(e) => setEditFirstName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  className="w-full px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
               <div className="space-y-1">
@@ -964,30 +996,38 @@ function TeacherClassesContent() {
                   required
                   value={editLastName}
                   onChange={(e) => setEditLastName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  className="w-full px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
-              <div className="space-y-1 sm:col-span-2">
+              <div className="space-y-1">
                 <label className="font-semibold block">Gender</label>
                 <select
                   value={editGender}
                   onChange={(e) => setEditGender(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  className="w-full px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 >
                   <option value="">Select gender...</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                 </select>
               </div>
+              <div className="space-y-1">
+                <label className="font-semibold block">Email (Optional)</label>
+                <input
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="student@email.com"
+                  className="w-full px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              </div>
             </div>
 
-            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+            <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold">Student Portal Login</span>
+                <span className="font-semibold">Portal Login</span>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  {selectedStudent.portalAccount
-                    ? "Portal enabled"
-                    : "Not yet enabled (set a password to enable)"}
+                  {selectedStudent.portalAccount ? "Enabled" : "Not enabled"}
                 </span>
               </div>
               <UsernameInput
@@ -999,7 +1039,7 @@ function TeacherClassesContent() {
               />
               <div className="space-y-1">
                 <label className="font-semibold block">
-                  {selectedStudent.portalAccount ? "New Portal Password (Optional)" : "Portal Password"}
+                  {selectedStudent.portalAccount ? "New Password (Optional)" : "Portal Password"}
                 </label>
                 <PasswordInput
                   minLength={8}
@@ -1008,45 +1048,71 @@ function TeacherClassesContent() {
                   onChange={(e) => setEditPassword(e.target.value)}
                   placeholder={
                     selectedStudent.portalAccount
-                      ? "Leave blank to keep current password"
-                      : "Min 8 characters (required to enable login)"
+                      ? "Leave blank to keep current"
+                      : "Min 8 characters to enable"
                   }
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  className="w-full px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
-                Cancel
-              </SecondaryButton>
-              <PrimaryButton
-                type="submit"
-                disabled={
-                  savingProfile ||
-                  !hasStudentProfileChanges ||
-                  !editFirstName.trim() ||
-                  !editLastName.trim() ||
-                  !editUsernameValid ||
-                  (editPassword.length > 0 && editPassword.length < 8)
-                }
-              >
-                {savingProfile ? "Saving..." : "Save Changes"}
-              </PrimaryButton>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <div>
+                {!confirmWithdraw ? (
+                  <button
+                    type="button"
+                    disabled={savingProfile || withdrawingStudent}
+                    onClick={() => setConfirmWithdraw(true)}
+                    className="text-xs font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50"
+                  >
+                    Withdraw Student
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={withdrawingStudent}
+                      onClick={() => void handleWithdrawStudent()}
+                      className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold"
+                    >
+                      {withdrawingStudent ? "Withdrawing..." : "Confirm Withdraw"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={withdrawingStudent}
+                      onClick={() => setConfirmWithdraw(false)}
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    savingProfile ||
+                    withdrawingStudent ||
+                    !hasStudentProfileChanges ||
+                    !editFirstName.trim() ||
+                    !editLastName.trim() ||
+                    !editUsernameValid ||
+                    (editPassword.length > 0 && editPassword.length < 8)
+                  }
+                >
+                  {savingProfile ? "Saving..." : "Save Changes"}
+                </PrimaryButton>
+              </div>
             </div>
           </form>
         ) : (
           selectedStudent && (
-            <div className="space-y-4 text-xs">
-              <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
-                  <span>Student Bio &amp; Portal Record</span>
-                </div>
-                <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/30">
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/30">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                     First Name
@@ -1058,6 +1124,18 @@ function TeacherClassesContent() {
                     Last Name
                   </p>
                   <p className="font-semibold text-sm mt-0.5">{selectedStudent.lastName}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Gender
+                  </p>
+                  <p className="font-medium mt-0.5">{selectedStudent.gender || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Email
+                  </p>
+                  <p className="mt-0.5 break-all">{selectedStudent.email || "—"}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -1075,23 +1153,9 @@ function TeacherClassesContent() {
                     {selectedStudent.portalAccount?.username || "Not enabled"}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Gender
-                  </p>
-                  <p className="font-medium mt-0.5">{selectedStudent.gender || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Class &amp; Session
-                  </p>
-                  <p className="font-medium mt-0.5">
-                    {selectedStudent.className} · {selectedStudent.sessionName}
-                  </p>
-                </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end">
                 <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
                   Close
                 </SecondaryButton>

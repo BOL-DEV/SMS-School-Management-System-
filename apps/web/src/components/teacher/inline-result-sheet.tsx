@@ -25,7 +25,7 @@ export interface ResultSheetDetail {
     schoolClass: { name: string };
     subject: { name: string; code: string };
   };
-  academicTerm?: { name: string };
+  academicTerm?: { name: string; status?: string };
   assessmentStructure: {
     components: Array<{ id: string; code: string; name: string; maxScore: string }>;
   };
@@ -264,7 +264,8 @@ export function InlineResultSheet({
   const isStatusEditable =
     sheet.status === "DRAFT" ||
     sheet.status === "RETURNED_FOR_CORRECTION" ||
-    sheet.status === "REOPENED";
+    sheet.status === "REOPENED" ||
+    (sheet.status === "PUBLISHED" && sheet.academicTerm?.status !== "COMPLETED");
   const isSubmittedPendingReview = sheet.status === "UNDER_BRANCH_REVIEW";
   const canActuallyEdit = allowEdit && uploadWindowOpen && isStatusEditable;
   const totalMax = sheet.assessmentStructure.components.reduce(
@@ -329,23 +330,6 @@ export function InlineResultSheet({
           <StatusBadge status={sheet.status} dot>
             {sheet.status}
           </StatusBadge>
-          {allowEdit && uploadWindowOpen && sheet.status === "PUBLISHED" && (
-            <PrimaryButton
-              type="button"
-              disabled={submitting}
-              onClick={() =>
-                void handleTransition(
-                  `/api/v1/results/sheets/${sheet.id}/reopen`,
-                  "Reopen & Sync Score Sheet",
-                  { reason: "Teacher reopened score sheet to enter or update student scores" },
-                )
-              }
-              className="py-1.5 px-3 text-xs"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>{submitting ? "Reopening..." : "Reopen & Edit Scores"}</span>
-            </PrimaryButton>
-          )}
           {allowEdit && uploadWindowOpen && isSubmittedPendingReview && (
             <PrimaryButton
               type="button"
@@ -421,9 +405,8 @@ export function InlineResultSheet({
           <span>
             {sheet.status === "PUBLISHED" ? (
               <>
-                This sheet is currently <strong className="font-mono-tabular">PUBLISHED</strong>.
-                Click <strong>Reopen &amp; Edit Scores</strong> to enter scores for newly enrolled
-                students or update marks while keeping previous versions intact.
+                This sheet belongs to a <strong className="font-mono-tabular">COMPLETED</strong>{" "}
+                term and is locked against edits.
               </>
             ) : (
               <>

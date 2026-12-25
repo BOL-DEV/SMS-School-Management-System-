@@ -224,9 +224,9 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await expect(page.getByText("Select Term(s) for Report Card")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download PDF" }).first()).toBeVisible();
 
-  // Verify Subject Teacher sees Reopen & Edit Scores and Upload Window badge inside My Subjects
+  // Verify Subject Teacher can edit directly while Upload Window is OPEN inside My Subjects
   await page.goto("/teacher/subjects");
-  await expect(page.getByRole("button", { name: "Reopen & Edit Scores" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Draft Scores" })).toBeVisible();
   await expect(page.getByText("Upload Window: OPEN")).toBeVisible();
 
   await signOutViaUi(page);

@@ -728,17 +728,19 @@ export async function syncResultSheetRoster(
       where: { id: sheetId, branchId },
       include: {
         classSubject: { select: { schoolClassId: true, academicSessionId: true } },
-        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true, status: true } },
       },
     });
     if (!sheet) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
     }
-    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
+    const canModifyPublished =
+      sheet.status === "PUBLISHED" && sheet.academicTerm.status !== "COMPLETED";
+    if (!EDITABLE_SHEET_STATUSES.has(sheet.status) && !canModifyPublished) {
       throw new ApiHttpError(
         409,
         ERROR_CODES.CONFLICT,
-        "Cannot synchronize roster when result sheet is locked or published",
+        "Cannot synchronize roster when result sheet is locked or in a completed term",
       );
     }
 
@@ -781,7 +783,7 @@ export async function saveResultSheetScores(
       where: { id: sheetId, branchId },
       include: {
         classSubject: { select: { schoolClassId: true, academicSessionId: true } },
-        academicTerm: { select: { startDate: true, endDate: true } },
+        academicTerm: { select: { startDate: true, endDate: true, status: true } },
         assessmentStructure: {
           include: {
             components: true,
@@ -793,7 +795,10 @@ export async function saveResultSheetScores(
     if (!sheet) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
     }
-    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
+    const canEditSheet =
+      EDITABLE_SHEET_STATUSES.has(sheet.status) ||
+      (sheet.status === "PUBLISHED" && sheet.academicTerm.status !== "COMPLETED");
+    if (!canEditSheet) {
       throw new ApiHttpError(
         409,
         ERROR_CODES.IMMUTABLE_RECORD,
@@ -1008,7 +1013,7 @@ export async function submitResultSheet(
       where: { id: sheetId, branchId },
       include: {
         classSubject: { select: { schoolClassId: true, academicSessionId: true } },
-        academicTerm: { select: { startDate: true, endDate: true } },
+        academicTerm: { select: { startDate: true, endDate: true, status: true } },
         studentSubjectResults: { select: { id: true, subjectTermStatus: true } },
         _count: { select: { submissions: true } },
       },
@@ -1016,8 +1021,15 @@ export async function submitResultSheet(
     if (!sheet) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found");
     }
-    if (!EDITABLE_SHEET_STATUSES.has(sheet.status)) {
-      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Result sheet is already submitted or published");
+    const canSubmitSheet =
+      EDITABLE_SHEET_STATUSES.has(sheet.status) ||
+      (sheet.status === "PUBLISHED" && sheet.academicTerm.status !== "COMPLETED");
+    if (!canSubmitSheet) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Result sheet is awaiting approval or in a completed term",
+      );
     }
 
     const authority = await resolveSheetEditingAssignment(actor, tx, sheet);
