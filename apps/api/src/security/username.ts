@@ -86,9 +86,9 @@ export function sanitizeUsernameBase(fullName: string): string {
     .filter(Boolean);
 
   const joined =
-    tokens.length >= 2 ? `${tokens[0]}.${tokens[tokens.length - 1]}` : (tokens[0] ?? "user");
+    tokens.length >= 2 ? `${tokens[0]}${tokens[tokens.length - 1]}` : (tokens[0] ?? "user");
   const trimmed = joined.slice(0, 64).replace(/^[._-]+|[._-]+$/g, "");
-  return trimmed.length >= 3 ? trimmed : `user.${trimmed || "account"}`;
+  return trimmed.length >= 3 ? trimmed : `user${trimmed || "account"}`;
 }
 
 export async function allocateUniqueUsername(
@@ -125,7 +125,7 @@ export async function allocateUniqueUsername(
   }
 
   for (let suffix = 2; suffix <= 9999; suffix += 1) {
-    const candidate = `${base.slice(0, 72)}.${suffix}`;
+    const candidate = `${base.slice(0, 72)}${suffix}`;
     const collision = await tx.userAccount.findFirst({
       where: { username: candidate },
       select: { id: true },

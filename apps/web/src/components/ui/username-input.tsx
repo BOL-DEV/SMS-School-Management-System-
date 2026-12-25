@@ -31,7 +31,7 @@ export function UsernameInput({
   value,
   onChange,
   label = "Username (Optional)",
-  placeholder = "e.g. adaeze.okafor (leave blank to auto-generate)",
+  placeholder = "e.g. adaezeokafor (leave blank to auto-generate)",
   hint,
   disabled = false,
   required = false,

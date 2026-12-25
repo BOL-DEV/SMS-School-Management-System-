@@ -158,7 +158,7 @@ test(
       const orgAId = orgACreate.data.organization.id;
       const orgAOwnerRoleId = orgACreate.data.ownerRoleId;
       const ownerAUsername = orgACreate.data.ownerAccount.username;
-      assert.ok(ownerAUsername.startsWith("adaeze."));
+      assert.ok(ownerAUsername.startsWith("adaeze"));
 
       const orgBCreate = await platClient.request("POST", "/api/v1/organizations", {
         name: `Crestview Academy ${suffix}`,
