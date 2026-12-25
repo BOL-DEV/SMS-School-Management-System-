@@ -152,6 +152,41 @@ function lightenHex(hex: string, factor = 0.9): string {
   return `#${[blend(r), blend(g), blend(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/**
+ * Draw a logo image covering and clipped inside a rounded rectangle so landscape
+ * or portrait logos fill the box evenly without leaving blank bands.
+ */
+function drawClippedCoverLogo(
+  doc: PDFKit.PDFDocument,
+  logoBuffer: Buffer,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius = 6,
+): boolean {
+  try {
+    doc.save();
+    try {
+      if (radius > 0) {
+        doc.roundedRect(x, y, width, height, radius).clip();
+      } else {
+        doc.rect(x, y, width, height).clip();
+      }
+      doc.image(logoBuffer, x, y, {
+        cover: [width, height],
+        align: "center",
+        valign: "center",
+      });
+    } finally {
+      doc.restore();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeAndValidateCustomPdfScript(rawCode: string): string {
   let code = (rawCode ?? "").trim();
   if (!code) {
@@ -206,16 +241,30 @@ async function renderCustomScriptPdf(
           targetDoc: PDFKit.PDFDocument,
           x: number,
           y: number,
-          opts?: { width?: number; height?: number; fit?: [number, number] },
+          opts?: { width?: number; height?: number; fit?: [number, number]; cover?: [number, number]; radius?: number },
         ) => {
           if (!logoBuffer) return false;
           try {
-            if (opts?.fit) {
-              targetDoc.image(logoBuffer, x, y, { fit: opts.fit });
+            if (opts?.cover) {
+              return drawClippedCoverLogo(
+                targetDoc,
+                logoBuffer,
+                x,
+                y,
+                opts.cover[0],
+                opts.cover[1],
+                opts.radius ?? 0,
+              );
+            } else if (opts?.fit) {
+              targetDoc.image(logoBuffer, x, y, {
+                fit: opts.fit,
+                align: "center",
+                valign: "center",
+              });
             } else if (opts?.width || opts?.height) {
               targetDoc.image(logoBuffer, x, y, { width: opts.width, height: opts.height });
             } else {
-              targetDoc.image(logoBuffer, x, y, { fit: [48, 48] });
+              return drawClippedCoverLogo(targetDoc, logoBuffer, x, y, 48, 48, 6);
             }
             return true;
           } catch {
@@ -359,17 +408,13 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       const logoX = margin + 14;
       const logoY = y + 14;
       if (logoBuffer) {
-        try {
-          doc
-            .save()
-            .fillColor("#ffffff")
-            .roundedRect(logoX, logoY, logoSize, logoSize, 6)
-            .fill()
-            .restore();
-          doc.image(logoBuffer, logoX + 3, logoY + 3, { fit: [logoSize - 6, logoSize - 6] });
-        } catch {
-          // ignore invalid image
-        }
+        doc
+          .save()
+          .fillColor("#ffffff")
+          .roundedRect(logoX, logoY, logoSize, logoSize, 6)
+          .fill()
+          .restore();
+        drawClippedCoverLogo(doc, logoBuffer, logoX, logoY, logoSize, logoSize, 6);
       } else {
         const initials = payload.school.organizationName
           .split(/\s+/)
@@ -474,11 +519,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       y += headerHeight + 12;
     } else {
       if (logoBuffer) {
-        try {
-          doc.image(logoBuffer, margin, y, { fit: [46, 46] });
-        } catch {
-          // ignore
-        }
+        drawClippedCoverLogo(doc, logoBuffer, margin, y, 46, 46, 6);
       }
       doc
         .font("Helvetica-Bold")
