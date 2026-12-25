@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
+import { evaluateGradingScale, type GradingBandInput } from "@bolxolve/utils";
 import {
   Award,
   BookOpen,
@@ -84,6 +85,7 @@ interface StudentOverviewDto {
     showSubjectPosition: boolean;
     showClassPosition: boolean;
   };
+  gradingBands?: GradingBandInput[];
   student: {
     id: string;
     admissionNumber: string;
@@ -363,9 +365,14 @@ function StudentPortalContent() {
       bySubject.set(row.subjectCode, existing);
     }
 
+    const gradingBands = overview?.gradingBands ?? [];
+
     const subjects = [...bySubject.values()]
       .map((item) => {
         const avg = item.scores.reduce((sum, val) => sum + val, 0) / item.scores.length;
+        const avgRounded = Math.round(avg * 100) / 100;
+        const evaluated =
+          gradingBands.length > 0 ? evaluateGradingScale(avgRounded, gradingBands) : null;
         return {
           subjectCode: item.subjectCode,
           subjectName: item.subjectName,
@@ -374,9 +381,11 @@ function StudentPortalContent() {
           termDetails: [...item.termDetails].sort(
             (a, b) => (a.termSequence ?? 0) - (b.termSequence ?? 0),
           ),
-          averageDisplay: Math.round(avg * 100) / 100,
-          gradeLabel: item.scores.length === 1 ? item.gradeLabel : null,
-          gradeRemark: item.scores.length === 1 ? item.gradeRemark : null,
+          averageDisplay: avgRounded,
+          gradeLabel:
+            item.scores.length === 1 ? item.gradeLabel : (evaluated?.gradeLabel ?? null),
+          gradeRemark:
+            item.scores.length === 1 ? item.gradeRemark : (evaluated?.remark ?? null),
         };
       })
       .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
@@ -386,6 +395,10 @@ function StudentPortalContent() {
         ? Math.round(
             (subjects.reduce((sum, s) => sum + s.averageDisplay, 0) / subjects.length) * 100,
           ) / 100
+        : null;
+    const overallGrade =
+      overallAverage !== null && gradingBands.length > 0
+        ? evaluateGradingScale(overallAverage, gradingBands)
         : null;
 
     const highestSubject =
@@ -438,8 +451,8 @@ function StudentPortalContent() {
       a.subjectName.localeCompare(b.subjectName),
     );
 
-    return { subjects, offeredRows, overallAverage, highestSubject };
-  }, [activeEnrollment, filteredTermResults]);
+    return { subjects, offeredRows, overallAverage, overallGrade, highestSubject };
+  }, [activeEnrollment, filteredTermResults, overview?.gradingBands]);
 
   const allReportCards = useMemo(() => {
     if (!overview) return [];
@@ -789,8 +802,11 @@ function StudentPortalContent() {
                     </span>
                     <p className="text-sm font-mono-tabular font-bold mt-0.5 text-emerald-500">
                       {combinedBreakdown.overallAverage !== null
-                        ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                        ? combinedBreakdown.overallAverage.toFixed(1)
                         : "—"}
+                      {combinedBreakdown.overallGrade?.gradeLabel
+                        ? ` · ${combinedBreakdown.overallGrade.gradeLabel}`
+                        : ""}
                       {showClassPosition && positions.classPosition
                         ? ` · ${positions.classPosition}`
                         : ""}
@@ -803,10 +819,14 @@ function StudentPortalContent() {
                     label="Overall Average"
                     value={
                       combinedBreakdown.overallAverage !== null
-                        ? `${combinedBreakdown.overallAverage.toFixed(2)}%`
+                        ? combinedBreakdown.overallAverage.toFixed(1)
                         : "—"
                     }
-                    subtext="Equal-weight across scored subjects"
+                    subtext={
+                      combinedBreakdown.overallGrade
+                        ? `${combinedBreakdown.overallGrade.gradeLabel}${combinedBreakdown.overallGrade.remark ? ` · ${combinedBreakdown.overallGrade.remark}` : ""}`
+                        : "Equal-weight across scored subjects"
+                    }
                     tone="success"
                   />
                   <KpiCard
@@ -821,13 +841,13 @@ function StudentPortalContent() {
                       showClassPosition
                         ? (positions.classPosition ?? "—")
                         : combinedBreakdown.highestSubject
-                          ? `${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%`
+                          ? combinedBreakdown.highestSubject.averageDisplay.toFixed(1)
                           : "—"
                     }
                     subtext={
                       showClassPosition
                         ? (combinedBreakdown.highestSubject
-                            ? `Top subject: ${combinedBreakdown.highestSubject.subjectName} (${combinedBreakdown.highestSubject.averageDisplay.toFixed(2)}%)`
+                            ? `Top subject: ${combinedBreakdown.highestSubject.subjectName} (${combinedBreakdown.highestSubject.averageDisplay.toFixed(1)})`
                             : "Across selected term(s)")
                         : (combinedBreakdown.highestSubject?.subjectName ?? "No scores yet")
                     }
@@ -844,7 +864,7 @@ function StudentPortalContent() {
                       <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         <tr>
                           <th className="px-3 sm:px-4 py-2.5 sm:py-3">Subject</th>
-                          <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Avg %</th>
+                          <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Avg</th>
                           {showSubjectPosition && (
                             <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Pos</th>
                           )}
@@ -890,7 +910,7 @@ function StudentPortalContent() {
                                 </td>
                                 <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right font-mono-tabular font-semibold">
                                   {sub.averageDisplay !== null
-                                    ? `${sub.averageDisplay.toFixed(2)}%`
+                                    ? sub.averageDisplay.toFixed(1)
                                     : "—"}
                                 </td>
                                 {showSubjectPosition && (
@@ -932,9 +952,9 @@ function StudentPortalContent() {
                                               </span>
                                               <span className="font-mono-tabular font-semibold">
                                                 {td.percentageDisplay !== null
-                                                  ? `${td.percentageDisplay.toFixed(2)}%`
-                                                  : "—"}{" "}
-                                                {td.gradeLabel ? `(${td.gradeLabel})` : ""}
+                                                  ? td.percentageDisplay.toFixed(1)
+                                                  : "—"}
+                                                {td.gradeLabel ? ` (${td.gradeLabel})` : ""}
                                               </span>
                                             </div>
                                           )}

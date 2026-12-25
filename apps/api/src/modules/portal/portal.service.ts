@@ -19,7 +19,10 @@ import {
   computeClassPositionsForTerms,
   resolveCardDownloadFileName,
 } from "../reports/reports.service.js";
-import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
+import {
+  computeCumulativeForEnrollment,
+  resolveGradingBandsForSession,
+} from "../results/cumulative.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import { assertCanManageBranchStudent } from "../students/students.service.js";
 
@@ -505,6 +508,10 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       sessionStatusPriority(b.academicSession.status),
   );
 
+  const resolvedGrading = await resolveGradingBandsForSession(prisma, branchId).catch(() => ({
+    bands: [],
+  }));
+
   return {
     student: {
       id: portalAccount.student.id,
@@ -522,6 +529,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       showSubjectPosition: Boolean(branchSettings?.showSubjectPosition),
       showClassPosition: Boolean(branchSettings?.showClassPosition),
     },
+    gradingBands: resolvedGrading.bands,
     enrollments: enrollmentOverviews,
   };
 }
