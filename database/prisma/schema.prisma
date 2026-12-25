@@ -1092,6 +1092,7 @@ model BranchSettings {
   resultUploadOpen         Boolean                  @default(true) @map("result_upload_open")
   showSubjectPosition      Boolean                  @default(false) @map("show_subject_position")
   showClassPosition        Boolean                  @default(false) @map("show_class_position")
+  admissionNumberPrefix    String?                  @map("admission_number_prefix") @db.VarChar(20)
   principalSignatoryAccountId String?               @map("principal_signatory_account_id") @db.Uuid
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)

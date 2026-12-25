@@ -10,7 +10,7 @@ export const accountStatusSchema = z.enum([
 export type AccountStatusDto = z.infer<typeof accountStatusSchema>;
 
 export const loginRequestSchema = z.object({
-  username: z.string().trim().min(2).max(80),
+  username: z.string().trim().min(2).max(254),
   password: z.string().min(1).max(200),
   deviceLabel: z.string().trim().max(160).optional(),
 });
@@ -68,6 +68,7 @@ export const authAccountDtoSchema = z.object({
   branchName: z.string().nullable(),
   branchActiveTermIsPromotion: z.boolean().nullable().optional(),
   branchResultEntryMode: z.enum(["CLASS_TEACHER", "SUBJECT_TEACHER"]).nullable().optional(),
+  branchAdmissionPrefix: z.string().nullable().optional(),
   status: accountStatusSchema,
   lastLoginAt: z.string().nullable(),
   roles: z.array(z.string()),

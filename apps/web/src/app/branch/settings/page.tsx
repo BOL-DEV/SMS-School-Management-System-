@@ -27,6 +27,7 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
+import { UsernameInput } from "@/components/ui/username-input";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 
@@ -39,6 +40,7 @@ interface BranchSettingsDto {
   resultUploadOpen: boolean;
   showSubjectPosition: boolean;
   showClassPosition: boolean;
+  admissionNumberPrefix?: string | null;
   principalSignatoryAccountId?: string | null;
   eligibleSignatories?: Array<{
     id: string;
@@ -83,6 +85,8 @@ export default function BranchSettingsPage() {
 
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [adminFullName, setAdminFullName] = useState("");
+  const [adminUsername, setAdminUsername] = useState("");
+  const [adminUsernameValid, setAdminUsernameValid] = useState(true);
   const [adminRoleName, setAdminRoleName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -172,6 +176,7 @@ export default function BranchSettingsPage() {
             allowSingleTermCumulative: settings.allowSingleTermCumulative,
             showSubjectPosition: settings.showSubjectPosition,
             showClassPosition: settings.showClassPosition,
+            admissionNumberPrefix: settings.admissionNumberPrefix?.trim() || null,
             principalSignatoryAccountId: settings.principalSignatoryAccountId ?? null,
           }),
         },
@@ -250,6 +255,7 @@ export default function BranchSettingsPage() {
         method: "POST",
         body: JSON.stringify({
           fullName: adminFullName.trim(),
+          ...(adminUsername.trim() ? { username: adminUsername.trim() } : {}),
           roleName: adminRoleName.trim(),
           ...(adminEmail.trim() ? { email: adminEmail.trim() } : {}),
           password: adminPassword,
@@ -261,6 +267,7 @@ export default function BranchSettingsPage() {
       feedback.success(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setAdminFullName("");
+      setAdminUsername("");
       setAdminRoleName("");
       setAdminEmail("");
       setAdminPassword("");
@@ -378,6 +385,8 @@ export default function BranchSettingsPage() {
         settings.approvalMode !== initialSettings.approvalMode ||
         settings.showSubjectPosition !== initialSettings.showSubjectPosition ||
         settings.showClassPosition !== initialSettings.showClassPosition ||
+        (settings.admissionNumberPrefix ?? "") !==
+          (initialSettings.admissionNumberPrefix ?? "") ||
         (settings.principalSignatoryAccountId ?? null) !==
           (initialSettings.principalSignatoryAccountId ?? null)),
   );
@@ -562,6 +571,35 @@ export default function BranchSettingsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-subtle)]">
               <div className="space-y-1">
                 <label className="text-xs font-semibold block">
+                  Student Admission Number Prefix
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditPolicy}
+                  maxLength={16}
+                  value={settings.admissionNumberPrefix ?? ""}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      admissionNumberPrefix: e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9-]/g, ""),
+                    })
+                  }
+                  placeholder="e.g. BOLP or GFA (optional)"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular uppercase disabled:opacity-60"
+                />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Pre-fills student IDs (e.g.{" "}
+                  <strong className="font-mono-tabular">
+                    {(settings.admissionNumberPrefix?.trim() || "BOLP") + "-001"}
+                  </strong>
+                  ) so admission numbers stay unique across schools on login.
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold block">
                   Designated Principal / Branch Manager Report Signatory
                 </label>
                 <select
@@ -593,7 +631,7 @@ export default function BranchSettingsPage() {
                 </p>
               </div>
 
-              <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col justify-between gap-2 text-xs">
+              <div className="sm:col-span-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <strong className="block text-[var(--text-primary)]">
                     Grading Scale &amp; Grade Remarks
@@ -810,8 +848,13 @@ export default function BranchSettingsPage() {
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UsernameInput
+              value={adminUsername}
+              onChange={setAdminUsername}
+              onAvailabilityChange={setAdminUsernameValid}
+            />
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Email (Optional)</label>
+              <label className="text-xs font-semibold">Email (Optional — for sign-in)</label>
               <input
                 type="email"
                 autoComplete="off"
@@ -821,18 +864,18 @@ export default function BranchSettingsPage() {
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Password (min 8 chars)</label>
-              <PasswordInput
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Min 8 characters"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
+            <PasswordInput
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
           <PermissionSelector
             definitions={assignableBranchPerms}
@@ -851,6 +894,7 @@ export default function BranchSettingsPage() {
               type="submit"
               disabled={
                 submittingAdmin ||
+                !adminUsernameValid ||
                 !adminFullName.trim() ||
                 !adminRoleName.trim() ||
                 adminPassword.length < 8 ||

@@ -26,6 +26,7 @@ import {
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { readImageFileForUpload } from "@/lib/image-upload";
 import { useFeedback } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 
 function toSlugSuggestion(name: string): string {
   return name
@@ -62,6 +63,8 @@ export default function CreatePlatformOrganizationPage() {
 
   // Stage 2: Organization Owner
   const [ownerFullName, setOwnerFullName] = useState("");
+  const [ownerUsername, setOwnerUsername] = useState("");
+  const [ownerUsernameValid, setOwnerUsernameValid] = useState(true);
   const [ownerEmail, setOwnerEmail] = useState("");
   const [ownerPhone, setOwnerPhone] = useState("");
   const [ownerTempPassword, setOwnerTempPassword] = useState("");
@@ -145,6 +148,7 @@ export default function CreatePlatformOrganizationPage() {
           ...(orgAddress ? { billingAddress: orgAddress } : {}),
           ownerAccount: {
             fullName: ownerFullName,
+            ...(ownerUsername.trim() ? { username: ownerUsername.trim() } : {}),
             ...(ownerEmail ? { email: ownerEmail } : {}),
             ...(ownerPhone ? { phoneNumber: ownerPhone } : {}),
             password: ownerTempPassword,
@@ -373,9 +377,17 @@ export default function CreatePlatformOrganizationPage() {
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     />
                   </div>
+                  <UsernameInput
+                    label="Owner Username (Optional)"
+                    value={ownerUsername}
+                    onChange={setOwnerUsername}
+                    onAvailabilityChange={setOwnerUsernameValid}
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold">Owner Email (Optional)</label>
+                      <label className="block text-xs font-semibold">
+                        Owner Email (Optional — for sign-in)
+                      </label>
                       <input
                         type="email"
                         autoComplete="off"

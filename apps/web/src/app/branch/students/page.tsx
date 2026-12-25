@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 
 interface StudentRow {
   id: string;
@@ -112,6 +113,8 @@ export default function BranchStudentsPage() {
     existingAccountId?: string;
     existingUsername?: string;
   } | null>(null);
+  const [portalUsername, setPortalUsername] = useState("");
+  const [portalUsernameValid, setPortalUsernameValid] = useState(true);
   const [portalPassword, setPortalPassword] = useState("");
   const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<string[]>([]);
   const [bulkReassignOpen, setBulkReassignOpen] = useState(false);
@@ -302,6 +305,7 @@ export default function BranchStudentsPage() {
             method: "POST",
             body: JSON.stringify({
               studentId: portalTarget.studentId,
+              ...(portalUsername.trim() ? { username: portalUsername.trim() } : {}),
               password: portalPassword,
             }),
           },
@@ -309,6 +313,7 @@ export default function BranchStudentsPage() {
         setNotice(`Enabled Student Portal login for ${portalTarget.studentName} (${portalTarget.admissionNumber}).`);
       }
       setPortalTarget(null);
+      setPortalUsername("");
       setPortalPassword("");
       await refreshData();
     } catch (err) {
@@ -366,7 +371,15 @@ export default function BranchStudentsPage() {
         title="Students"
         subtitle={`Manage student records and session-aware enrollments within ${account?.branchName ?? "this branch"}.`}
         actions={
-          <PrimaryButton type="button" onClick={() => setAdmitModalOpen(true)}>
+          <PrimaryButton
+            type="button"
+            onClick={() => {
+              if (!admNo && account?.branchAdmissionPrefix) {
+                setAdmNo(`${account.branchAdmissionPrefix}-`);
+              }
+              setAdmitModalOpen(true);
+            }}
+          >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Student</span>
           </PrimaryButton>
@@ -568,6 +581,7 @@ export default function BranchStudentsPage() {
                                     studentName: `${st.lastName} ${st.firstName}`,
                                     admissionNumber: st.admissionNumber,
                                   });
+                                  setPortalUsername("");
                                   setPortalPassword("");
                                 }}
                                 className="py-1 px-2 text-[11px]"
@@ -689,9 +703,18 @@ export default function BranchStudentsPage() {
                 required
                 value={admNo}
                 onChange={(e) => setAdmNo(e.target.value)}
-                placeholder="e.g. ADM-2026-001"
+                placeholder={
+                  account?.branchAdmissionPrefix
+                    ? `e.g. ${account.branchAdmissionPrefix}-001`
+                    : "e.g. ADM-2026-001"
+                }
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
               />
+              {account?.branchAdmissionPrefix && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Branch prefix <strong className="font-mono-tabular">{account.branchAdmissionPrefix}-</strong> pre-filled.
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <label htmlFor="branch-student-gender" className="text-xs font-semibold block">
@@ -905,11 +928,18 @@ export default function BranchStudentsPage() {
               </div>
             </div>
           ) : (
-            <p className="text-[var(--text-muted)] leading-relaxed">
-              Enable portal sign-in for <strong>{portalTarget?.studentName}</strong> so they can log
-              in with their Admission Number (<strong>{portalTarget?.admissionNumber}</strong>) to
-              view published results and download report cards.
-            </p>
+            <div className="space-y-3">
+              <p className="text-[var(--text-muted)] leading-relaxed">
+                Enable portal sign-in for <strong>{portalTarget?.studentName}</strong> so they can log
+                in with their Admission Number (<strong>{portalTarget?.admissionNumber}</strong>) or
+                username to view published results and download report cards.
+              </p>
+              <UsernameInput
+                value={portalUsername}
+                onChange={setPortalUsername}
+                onAvailabilityChange={setPortalUsernameValid}
+              />
+            </div>
           )}
           <div className="space-y-1">
             <label className="font-semibold block">
@@ -931,7 +961,11 @@ export default function BranchStudentsPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={submittingAction || portalPassword.length < 8}
+              disabled={
+                submittingAction ||
+                (!portalTarget?.existingAccountId && !portalUsernameValid) ||
+                portalPassword.length < 8
+              }
             >
               {submittingAction
                 ? "Saving..."

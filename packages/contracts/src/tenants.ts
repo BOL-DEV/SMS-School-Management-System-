@@ -98,9 +98,19 @@ export const createBranchSchema = z.object({
   approvalMode: approvalModeSchema.default("DIRECT_PUBLISH"),
   cumulativeVisibilityMode: cumulativeVisibilityModeSchema.default("AFTER_EACH_TERM_PUBLICATION"),
   annualResultMode: annualResultModeSchema.default("REQUIRED"),
+  admissionNumberPrefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .max(20)
+    .regex(/^[A-Z0-9-]*$/, "Admission prefix may only include letters, numbers, or hyphens")
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional(),
   initialHead: z
     .object({
       fullName: z.string().trim().min(2).max(180),
+      username: z.string().trim().toLowerCase().min(3).max(80).optional(),
       email: z.string().trim().email().max(254).optional(),
       password: z.string().min(8).max(200),
     })
@@ -140,6 +150,15 @@ export const updateBranchSettingsSchema = z.object({
   resultUploadOpen: z.boolean().optional(),
   showSubjectPosition: z.boolean().optional(),
   showClassPosition: z.boolean().optional(),
+  admissionNumberPrefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .max(20)
+    .regex(/^[A-Z0-9-]*$/, "Admission prefix may only include letters, numbers, or hyphens")
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional(),
   principalSignatoryAccountId: z.string().uuid().nullable().optional(),
 });
 export type UpdateBranchSettingsDto = z.infer<typeof updateBranchSettingsSchema>;

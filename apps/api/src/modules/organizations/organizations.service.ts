@@ -10,7 +10,10 @@ import {
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { hashPassword } from "../../security/password.js";
 import { assertOrganizationAccess } from "../../security/tenant-guard.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import {
+  allocateUniqueUsername,
+  assertUniqueAccountEmail,
+} from "../../security/username.js";
 import { storeMediaImage } from "../_shared/media-storage.js";
 import {
   assignPermissionsToRole,
@@ -308,11 +311,12 @@ export async function createOrganization(input: CreateOrganizationDto, actor?: A
           input.ownerAccount.fullName,
           input.ownerAccount.username,
         );
+        const ownerEmail = await assertUniqueAccountEmail(tx, input.ownerAccount.email);
         const created = await tx.userAccount.create({
           data: {
             username,
             fullName: input.ownerAccount.fullName,
-            email: input.ownerAccount.email ?? null,
+            email: ownerEmail,
             phoneNumber: input.ownerAccount.phoneNumber ?? null,
             passwordHash: ownerPasswordHash,
             scopeType: "ORGANIZATION",

@@ -17,7 +17,10 @@ import {
   assertBranchAccess,
   assertOrganizationAccess,
 } from "../../security/tenant-guard.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import {
+  allocateUniqueUsername,
+  assertUniqueAccountEmail,
+} from "../../security/username.js";
 import { recordPlatformAudit } from "../platform/audit.service.js";
 
 const SAFE_ACCOUNT_SELECT = {
@@ -319,11 +322,12 @@ export async function createScopedAccount(actor: AuthAccountDto, input: CreateAc
 
   const createdAccount = await prisma.$transaction(async (tx) => {
     const username = await allocateUniqueUsername(tx, input.fullName, input.username);
+    const email = await assertUniqueAccountEmail(tx, input.email);
     const created = await tx.userAccount.create({
       data: {
         username,
         fullName: input.fullName,
-        email: input.email ?? null,
+        email,
         passwordHash,
         scopeType: input.scopeType,
         organizationId: targetOrgId,
@@ -449,11 +453,15 @@ export async function updateScopedAccount(
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    const nextEmail =
+      input.email !== undefined
+        ? await assertUniqueAccountEmail(tx, input.email, targetFull.id)
+        : undefined;
     await tx.userAccount.update({
       where: { id: targetFull.id },
       data: {
         ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(nextEmail !== undefined ? { email: nextEmail } : {}),
       },
     });
 

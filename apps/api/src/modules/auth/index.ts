@@ -12,6 +12,7 @@ import {
 } from "../../middleware/auth.js";
 import { clearSessionCookies, setSessionCookies } from "../../security/cookies.js";
 import { passwordChangeRateLimiter } from "../../security/rate-limit.js";
+import { checkUsernameAvailability } from "../../security/username.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
   changeOwnPassword,
@@ -30,7 +31,8 @@ router.post("/login", async (req, res, next) => {
   try {
     const input = loginRequestSchema.parse(req.body);
     const clientIp = req.ip || "unknown";
-    const result = await loginWithPassword(input, clientIp);
+    const hostHeader = String(req.get("x-forwarded-host") || req.get("host") || "");
+    const result = await loginWithPassword(input, clientIp, hostHeader);
     setSessionCookies(res, result.sessionToken, result.csrfToken, result.expiresAt);
     res.status(200).json(result.response);
   } catch (error) {
@@ -41,6 +43,16 @@ router.post("/login", async (req, res, next) => {
 router.get("/me", authenticateSession, (req, res) => {
   const authReq = req as AuthenticatedRequest;
   res.status(200).json({ account: authReq.auth!.account });
+});
+
+router.get("/username-available", authenticateSession, async (req, res, next) => {
+  try {
+    const raw = String(req.query.username ?? "");
+    const result = await checkUsernameAvailability(raw);
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.patch("/profile", authenticateSession, requireCsrf, async (req, res, next) => {

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { ClassesSubjectsSection } from "@/components/academics/classes-subjects-section";
+import { UsernameInput } from "@/components/ui/username-input";
 import {
   BRANCH_PERMISSION_PRESETS,
   PermissionSelector,
@@ -88,6 +89,8 @@ export default function PlatformBranchDetailPage() {
   // Create Branch Administrator modal
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminUsername, setNewAdminUsername] = useState("");
+  const [newAdminUsernameValid, setNewAdminUsernameValid] = useState(true);
   const [newAdminRoleName, setNewAdminRoleName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
@@ -106,6 +109,8 @@ export default function PlatformBranchDetailPage() {
   // Create Teacher modal
   const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
   const [newTeacherName, setNewTeacherName] = useState("");
+  const [newTeacherUsername, setNewTeacherUsername] = useState("");
+  const [newTeacherUsernameValid, setNewTeacherUsernameValid] = useState(true);
   const [newTeacherEmail, setNewTeacherEmail] = useState("");
   const [newTeacherPassword, setNewTeacherPassword] = useState("");
 
@@ -148,6 +153,8 @@ export default function PlatformBranchDetailPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [newStudentPortalNow, setNewStudentPortalNow] = useState(false);
+  const [newStudentPortalUsername, setNewStudentPortalUsername] = useState("");
+  const [newStudentPortalUsernameValid, setNewStudentPortalUsernameValid] = useState(true);
   const [newStudentPortalPwd, setNewStudentPortalPwd] = useState("");
 
   // Existing student portal provisioning modal
@@ -156,6 +163,8 @@ export default function PlatformBranchDetailPage() {
     fullName: string;
     admissionNumber: string;
   } | null>(null);
+  const [provisionPortalUsername, setProvisionPortalUsername] = useState("");
+  const [provisionPortalUsernameValid, setProvisionPortalUsernameValid] = useState(true);
   const [provisionPortalPwd, setProvisionPortalPwd] = useState("");
   const [reassignStudentTarget, setReassignStudentTarget] = useState<{
     enrollmentId: string;
@@ -450,6 +459,7 @@ export default function PlatformBranchDetailPage() {
           method: "POST",
           body: JSON.stringify({
             fullName: newAdminName.trim(),
+            ...(newAdminUsername.trim() ? { username: newAdminUsername.trim() } : {}),
             roleName: newAdminRoleName.trim() || "Branch Administrator",
             ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
             password: newAdminPassword,
@@ -462,6 +472,7 @@ export default function PlatformBranchDetailPage() {
       setNotice(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setNewAdminName("");
+      setNewAdminUsername("");
       setNewAdminRoleName("");
       setNewAdminEmail("");
       setNewAdminPassword("");
@@ -545,6 +556,7 @@ export default function PlatformBranchDetailPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             fullName: newTeacherName,
+            ...(newTeacherUsername.trim() ? { username: newTeacherUsername.trim() } : {}),
             ...(newTeacherEmail.trim() ? { email: newTeacherEmail.trim() } : {}),
             password: newTeacherPassword,
             roleNames: ["Class Teacher", "Subject Teacher"],
@@ -554,6 +566,7 @@ export default function PlatformBranchDetailPage() {
       setNotice(`Created teacher ${res.account.fullName} (${res.account.username}).`);
       setCreateTeacherOpen(false);
       setNewTeacherName("");
+      setNewTeacherUsername("");
       setNewTeacherEmail("");
       setNewTeacherPassword("");
       await loadDetail();
@@ -847,6 +860,9 @@ export default function PlatformBranchDetailPage() {
             body: JSON.stringify({
               branchId: detail.branch.id,
               studentId: res.student.id,
+              ...(newStudentPortalUsername.trim()
+                ? { username: newStudentPortalUsername.trim() }
+                : {}),
               password: newStudentPortalPwd,
             }),
           },
@@ -865,6 +881,7 @@ export default function PlatformBranchDetailPage() {
       setNewStudentEmail("");
       setNewStudentEnrollNow(false);
       setNewStudentPortalNow(false);
+      setNewStudentPortalUsername("");
       setNewStudentPortalPwd("");
       await loadDetail();
     } catch (err) {
@@ -888,6 +905,9 @@ export default function PlatformBranchDetailPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             studentId: provisionPortalStudent.id,
+            ...(provisionPortalUsername.trim()
+              ? { username: provisionPortalUsername.trim() }
+              : {}),
             password: provisionPortalPwd,
           }),
         },
@@ -896,6 +916,7 @@ export default function PlatformBranchDetailPage() {
         `Provisioned portal login (${res.account.username}) for ${provisionPortalStudent.fullName}.`,
       );
       setProvisionPortalStudent(null);
+      setProvisionPortalUsername("");
       setProvisionPortalPwd("");
       await loadDetail();
     } catch (err) {
@@ -2398,9 +2419,14 @@ export default function PlatformBranchDetailPage() {
               />
             </div>
           </div>
+          <UsernameInput
+            value={newAdminUsername}
+            onChange={setNewAdminUsername}
+            onAvailabilityChange={setNewAdminUsernameValid}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-semibold block">Email</label>
+              <label className="font-semibold block">Email (Optional — for sign-in)</label>
               <input
                 type="email"
                 name="branch_admin_email"
@@ -2439,6 +2465,7 @@ export default function PlatformBranchDetailPage() {
               type="submit"
               disabled={
                 actionBusy ||
+                !newAdminUsernameValid ||
                 !newAdminName.trim() ||
                 !newAdminRoleName.trim() ||
                 newAdminPassword.length < 8 ||
@@ -2540,8 +2567,13 @@ export default function PlatformBranchDetailPage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
+          <UsernameInput
+            value={newTeacherUsername}
+            onChange={setNewTeacherUsername}
+            onAvailabilityChange={setNewTeacherUsernameValid}
+          />
           <div className="space-y-1">
-            <label className="font-semibold block">Email (Optional)</label>
+            <label className="font-semibold block">Email (Optional — for sign-in)</label>
             <input
               type="email"
               name="branch_teacher_email"
@@ -2571,7 +2603,12 @@ export default function PlatformBranchDetailPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={actionBusy || !newTeacherName.trim() || newTeacherPassword.length < 8}
+              disabled={
+                actionBusy ||
+                !newTeacherUsernameValid ||
+                !newTeacherName.trim() ||
+                newTeacherPassword.length < 8
+              }
             >
               {actionBusy ? "Creating..." : "Create Teacher"}
             </PrimaryButton>
@@ -2709,15 +2746,22 @@ export default function PlatformBranchDetailPage() {
               <span>Create Student Portal Login now</span>
             </label>
             {newStudentPortalNow && (
-              <PasswordInput
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={newStudentPortalPwd}
-                onChange={(e) => setNewStudentPortalPwd(e.target.value)}
-                placeholder="Student Portal Password (min 8 chars)"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
+              <div className="space-y-2.5 pt-1">
+                <UsernameInput
+                  value={newStudentPortalUsername}
+                  onChange={setNewStudentPortalUsername}
+                  onAvailabilityChange={setNewStudentPortalUsernameValid}
+                />
+                <PasswordInput
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={newStudentPortalPwd}
+                  onChange={(e) => setNewStudentPortalPwd(e.target.value)}
+                  placeholder="Student Portal Password (min 8 chars)"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              </div>
             )}
           </div>
 
@@ -2735,7 +2779,8 @@ export default function PlatformBranchDetailPage() {
                 !newStudentGender ||
                 (newStudentEnrollNow &&
                   (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
-                (newStudentPortalNow && newStudentPortalPwd.length < 8)
+                (newStudentPortalNow &&
+                  (!newStudentPortalUsernameValid || newStudentPortalPwd.length < 8))
               }
             >
               {actionBusy ? "Registering..." : "Register Student"}
@@ -2794,6 +2839,7 @@ export default function PlatformBranchDetailPage() {
         open={Boolean(provisionPortalStudent)}
         onClose={() => {
           setProvisionPortalStudent(null);
+          setProvisionPortalUsername("");
           setProvisionPortalPwd("");
         }}
         title="Provision Student Portal Account"
@@ -2804,6 +2850,11 @@ export default function PlatformBranchDetailPage() {
         }
       >
         <form onSubmit={handleProvisionPortal} autoComplete="off" className="space-y-4">
+          <UsernameInput
+            value={provisionPortalUsername}
+            onChange={setProvisionPortalUsername}
+            onAvailabilityChange={setProvisionPortalUsernameValid}
+          />
           <div className="space-y-1">
             <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <PasswordInput
@@ -2820,7 +2871,12 @@ export default function PlatformBranchDetailPage() {
             <SecondaryButton type="button" onClick={() => setProvisionPortalStudent(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={actionBusy || provisionPortalPwd.length < 8}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                actionBusy || !provisionPortalUsernameValid || provisionPortalPwd.length < 8
+              }
+            >
               {actionBusy ? "Provisioning..." : "Create Portal Account"}
             </PrimaryButton>
           </div>

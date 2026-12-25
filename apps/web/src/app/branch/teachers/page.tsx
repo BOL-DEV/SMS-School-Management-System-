@@ -28,6 +28,7 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
+import { UsernameInput } from "@/components/ui/username-input";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 
@@ -95,6 +96,8 @@ export default function BranchTeachersPage() {
   // Create Teacher modal (unified teacher account — responsibilities assigned independently)
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [fullName, setFullName] = useState("");
+  const [teacherUsername, setTeacherUsername] = useState("");
+  const [teacherUsernameValid, setTeacherUsernameValid] = useState(true);
   const [teacherEmail, setTeacherEmail] = useState("");
   const [tempPass, setTempPass] = useState("");
 
@@ -168,12 +171,14 @@ export default function BranchTeachersPage() {
         method: "POST",
         body: JSON.stringify({
           fullName: fullName.trim(),
+          ...(teacherUsername.trim() ? { username: teacherUsername.trim() } : {}),
           ...(teacherEmail.trim() ? { email: teacherEmail.trim() } : {}),
           password: tempPass,
           roleNames: ["Class Teacher", "Subject Teacher"],
         }),
       });
       setFullName("");
+      setTeacherUsername("");
       setTeacherEmail("");
       setTempPass("");
       setAddModalOpen(false);
@@ -413,6 +418,7 @@ export default function BranchTeachersPage() {
               type="button"
               onClick={() => {
                 setFullName("");
+                setTeacherUsername("");
                 setTeacherEmail("");
                 setTempPass("");
                 setAddModalOpen(true);
@@ -935,8 +941,13 @@ export default function BranchTeachersPage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
+          <UsernameInput
+            value={teacherUsername}
+            onChange={setTeacherUsername}
+            onAvailabilityChange={setTeacherUsernameValid}
+          />
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Email (Optional)</label>
+            <label className="text-xs font-semibold">Email (Optional — for sign-in)</label>
             <input
               type="email"
               autoComplete="off"
@@ -964,7 +975,7 @@ export default function BranchTeachersPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={submitting || !fullName.trim() || tempPass.length < 8}
+              disabled={submitting || !teacherUsernameValid || !fullName.trim() || tempPass.length < 8}
             >
               {submitting ? "Creating..." : "Create Teacher"}
             </PrimaryButton>

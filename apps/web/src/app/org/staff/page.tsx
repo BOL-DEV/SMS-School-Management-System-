@@ -38,6 +38,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { useToast } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import type { OrgAccountItemDto } from "@/lib/org-types";
 
@@ -64,6 +65,8 @@ export default function OrganizationStaffPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [staffName, setStaffName] = useState("");
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffUsernameValid, setStaffUsernameValid] = useState(true);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffScopeType, setStaffScopeType] = useState<"ORGANIZATION" | "BRANCH">("BRANCH");
   const [staffBranchId, setStaffBranchId] = useState("");
@@ -135,6 +138,7 @@ export default function OrganizationStaffPage() {
         method: "POST",
         body: JSON.stringify({
           fullName: staffName.trim(),
+          ...(staffUsername.trim() ? { username: staffUsername.trim() } : {}),
           roleName:
             staffRoleName.trim() ||
             (staffScopeType === "ORGANIZATION" ? "Organization Administrator" : "Branch Administrator"),
@@ -147,6 +151,7 @@ export default function OrganizationStaffPage() {
       });
       feedback.success(`Created ${res.account.fullName} (${res.account.username}).`);
       setStaffName("");
+      setStaffUsername("");
       setStaffRoleName("");
       setStaffEmail("");
       setStaffPassword("");
@@ -618,10 +623,15 @@ export default function OrganizationStaffPage() {
               </div>
             )}
           </div>
+          <UsernameInput
+            value={staffUsername}
+            onChange={setStaffUsername}
+            onAvailabilityChange={setStaffUsernameValid}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {staffScopeType === "BRANCH" && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Email (Optional)</label>
+                <label className="text-xs font-semibold">Email (Optional — for sign-in)</label>
                 <input
                   type="email"
                   name="staff_create_branch_email"
@@ -673,6 +683,7 @@ export default function OrganizationStaffPage() {
               type="submit"
               disabled={
                 submitting ||
+                !staffUsernameValid ||
                 !staffName.trim() ||
                 !staffRoleName.trim() ||
                 staffPassword.length < 8 ||

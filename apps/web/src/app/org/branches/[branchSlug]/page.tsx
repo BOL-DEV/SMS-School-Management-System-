@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { ClassesSubjectsSection } from "@/components/academics/classes-subjects-section";
+import { UsernameInput } from "@/components/ui/username-input";
 import {
   BRANCH_PERMISSION_PRESETS,
   PermissionSelector,
@@ -90,6 +91,8 @@ export default function OrganizationBranchDetailsPage() {
   // Create / Edit Branch Admin modals
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminUsername, setNewAdminUsername] = useState("");
+  const [newAdminUsernameValid, setNewAdminUsernameValid] = useState(true);
   const [newAdminRoleName, setNewAdminRoleName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
@@ -121,6 +124,8 @@ export default function OrganizationBranchDetailsPage() {
   // Teacher modals (Create, Edit, Assign Class, Assign Subject)
   const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
   const [newTeacherName, setNewTeacherName] = useState("");
+  const [newTeacherUsername, setNewTeacherUsername] = useState("");
+  const [newTeacherUsernameValid, setNewTeacherUsernameValid] = useState(true);
   const [newTeacherEmail, setNewTeacherEmail] = useState("");
   const [newTeacherPassword, setNewTeacherPassword] = useState("");
 
@@ -164,6 +169,8 @@ export default function OrganizationBranchDetailsPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [newStudentPortalNow, setNewStudentPortalNow] = useState(false);
+  const [newStudentPortalUsername, setNewStudentPortalUsername] = useState("");
+  const [newStudentPortalUsernameValid, setNewStudentPortalUsernameValid] = useState(true);
   const [newStudentPortalPwd, setNewStudentPortalPwd] = useState("");
 
   const [editStudentTarget, setEditStudentTarget] = useState<{
@@ -204,6 +211,8 @@ export default function OrganizationBranchDetailsPage() {
     fullName: string;
     admissionNumber: string;
   } | null>(null);
+  const [provisionPortalUsername, setProvisionPortalUsername] = useState("");
+  const [provisionPortalUsernameValid, setProvisionPortalUsernameValid] = useState(true);
   const [provisionPortalPwd, setProvisionPortalPwd] = useState("");
 
   // Classes & Subjects modals
@@ -443,6 +452,7 @@ export default function OrganizationBranchDetailsPage() {
           method: "POST",
           body: JSON.stringify({
             fullName: newAdminName.trim(),
+            ...(newAdminUsername.trim() ? { username: newAdminUsername.trim() } : {}),
             roleName: newAdminRoleName.trim() || "Branch Administrator",
             ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
             password: newAdminPassword,
@@ -455,6 +465,7 @@ export default function OrganizationBranchDetailsPage() {
       feedback.success(`Created branch administrator ${res.account.fullName} (${res.account.username}).`);
       setCreateAdminOpen(false);
       setNewAdminName("");
+      setNewAdminUsername("");
       setNewAdminRoleName("");
       setNewAdminEmail("");
       setNewAdminPassword("");
@@ -530,6 +541,7 @@ export default function OrganizationBranchDetailsPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             fullName: newTeacherName.trim(),
+            ...(newTeacherUsername.trim() ? { username: newTeacherUsername.trim() } : {}),
             ...(newTeacherEmail.trim() ? { email: newTeacherEmail.trim() } : {}),
             password: newTeacherPassword,
             roleNames: ["Class Teacher", "Subject Teacher"],
@@ -539,6 +551,7 @@ export default function OrganizationBranchDetailsPage() {
       feedback.success(`Created teacher ${res.account.fullName} (${res.account.username}).`);
       setCreateTeacherOpen(false);
       setNewTeacherName("");
+      setNewTeacherUsername("");
       setNewTeacherEmail("");
       setNewTeacherPassword("");
       await reload();
@@ -715,6 +728,9 @@ export default function OrganizationBranchDetailsPage() {
             body: JSON.stringify({
               branchId: detail.branch.id,
               studentId: res.student.id,
+              ...(newStudentPortalUsername.trim()
+                ? { username: newStudentPortalUsername.trim() }
+                : {}),
               password: newStudentPortalPwd,
             }),
           },
@@ -733,6 +749,7 @@ export default function OrganizationBranchDetailsPage() {
       setNewStudentEmail("");
       setNewStudentEnrollNow(false);
       setNewStudentPortalNow(false);
+      setNewStudentPortalUsername("");
       setNewStudentPortalPwd("");
       await reload();
     } catch (err) {
@@ -839,6 +856,9 @@ export default function OrganizationBranchDetailsPage() {
           body: JSON.stringify({
             branchId: detail.branch.id,
             studentId: provisionPortalStudent.id,
+            ...(provisionPortalUsername.trim()
+              ? { username: provisionPortalUsername.trim() }
+              : {}),
             password: provisionPortalPwd,
           }),
         },
@@ -847,6 +867,7 @@ export default function OrganizationBranchDetailsPage() {
         `Provisioned portal login (${res.account.username}) for ${provisionPortalStudent.fullName}.`,
       );
       setProvisionPortalStudent(null);
+      setProvisionPortalUsername("");
       setProvisionPortalPwd("");
       await reload();
     } catch (err) {
@@ -2666,9 +2687,14 @@ export default function OrganizationBranchDetailsPage() {
               />
             </div>
           </div>
+          <UsernameInput
+            value={newAdminUsername}
+            onChange={setNewAdminUsername}
+            onAvailabilityChange={setNewAdminUsernameValid}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-semibold block">Email (Optional)</label>
+              <label className="font-semibold block">Email (Optional — for sign-in)</label>
               <input
                 type="email"
                 autoComplete="off"
@@ -2705,6 +2731,7 @@ export default function OrganizationBranchDetailsPage() {
               type="submit"
               disabled={
                 submitting ||
+                !newAdminUsernameValid ||
                 !newAdminName.trim() ||
                 !newAdminRoleName.trim() ||
                 newAdminPassword.length < 8 ||
@@ -2797,8 +2824,13 @@ export default function OrganizationBranchDetailsPage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
+          <UsernameInput
+            value={newTeacherUsername}
+            onChange={setNewTeacherUsername}
+            onAvailabilityChange={setNewTeacherUsernameValid}
+          />
           <div className="space-y-1">
-            <label className="font-semibold block">Email (Optional)</label>
+            <label className="font-semibold block">Email (Optional — for sign-in)</label>
             <input
               type="email"
               autoComplete="off"
@@ -2826,7 +2858,12 @@ export default function OrganizationBranchDetailsPage() {
             </SecondaryButton>
             <PrimaryButton
               type="submit"
-              disabled={submitting || !newTeacherName.trim() || newTeacherPassword.length < 8}
+              disabled={
+                submitting ||
+                !newTeacherUsernameValid ||
+                !newTeacherName.trim() ||
+                newTeacherPassword.length < 8
+              }
             >
               {submitting ? "Creating..." : "Create Teacher"}
             </PrimaryButton>
@@ -3150,15 +3187,22 @@ export default function OrganizationBranchDetailsPage() {
                 <span>Create Student Portal Login now</span>
               </label>
               {newStudentPortalNow && (
-                <PasswordInput
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={newStudentPortalPwd}
-                  onChange={(e) => setNewStudentPortalPwd(e.target.value)}
-                  placeholder="Student Portal Password (min 8 chars)"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
+                <div className="space-y-2.5 pt-1">
+                  <UsernameInput
+                    value={newStudentPortalUsername}
+                    onChange={setNewStudentPortalUsername}
+                    onAvailabilityChange={setNewStudentPortalUsernameValid}
+                  />
+                  <PasswordInput
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={newStudentPortalPwd}
+                    onChange={(e) => setNewStudentPortalPwd(e.target.value)}
+                    placeholder="Student Portal Password (min 8 chars)"
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                  />
+                </div>
               )}
             </div>
           )}
@@ -3177,7 +3221,8 @@ export default function OrganizationBranchDetailsPage() {
                 !newStudentGender ||
                 (newStudentEnrollNow &&
                   (!newStudentSessionId || !newStudentClassId || !newStudentEnrollDate)) ||
-                (newStudentPortalNow && newStudentPortalPwd.length < 8)
+                (newStudentPortalNow &&
+                  (!newStudentPortalUsernameValid || newStudentPortalPwd.length < 8))
               }
             >
               {submitting ? "Registering..." : "Register Student"}
@@ -3395,6 +3440,7 @@ export default function OrganizationBranchDetailsPage() {
         open={Boolean(provisionPortalStudent)}
         onClose={() => {
           setProvisionPortalStudent(null);
+          setProvisionPortalUsername("");
           setProvisionPortalPwd("");
         }}
         title="Provision Student Portal Account"
@@ -3405,6 +3451,11 @@ export default function OrganizationBranchDetailsPage() {
         }
       >
         <form onSubmit={handleProvisionPortal} autoComplete="off" className="space-y-4">
+          <UsernameInput
+            value={provisionPortalUsername}
+            onChange={setProvisionPortalUsername}
+            onAvailabilityChange={setProvisionPortalUsernameValid}
+          />
           <div className="space-y-1">
             <label className="text-xs font-semibold">Password (min 8 chars)</label>
             <PasswordInput
@@ -3421,7 +3472,12 @@ export default function OrganizationBranchDetailsPage() {
             <SecondaryButton type="button" onClick={() => setProvisionPortalStudent(null)}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={submitting || provisionPortalPwd.length < 8}>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                submitting || !provisionPortalUsernameValid || provisionPortalPwd.length < 8
+              }
+            >
               {submitting ? "Provisioning..." : "Create Portal Account"}
             </PrimaryButton>
           </div>

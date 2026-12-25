@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 import { formatMinorCurrency, parseDecimalToMinor } from "@/lib/currency";
 import type {
   DetailedOrgBillingDto,
@@ -244,6 +245,8 @@ export default function PlatformOrganizationWorkspacePage() {
   const [dirBranchFilter, setDirBranchFilter] = useState("ALL");
   const [addOrgAdminOpen, setAddOrgAdminOpen] = useState(false);
   const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminUsername, setNewAdminUsername] = useState("");
+  const [newAdminUsernameValid, setNewAdminUsernameValid] = useState(true);
   const [newAdminRoleName, setNewAdminRoleName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminTempPassword, setNewAdminTempPassword] = useState("");
@@ -615,6 +618,7 @@ export default function PlatformOrganizationWorkspacePage() {
           method: "POST",
           body: JSON.stringify({
             fullName: newAdminName.trim(),
+            ...(newAdminUsername.trim() ? { username: newAdminUsername.trim() } : {}),
             roleName: newAdminRoleName.trim() || "Organization Administrator",
             ...(newAdminEmail.trim() ? { email: newAdminEmail.trim() } : {}),
             password: newAdminTempPassword,
@@ -627,6 +631,7 @@ export default function PlatformOrganizationWorkspacePage() {
       setNotice(`Provisioned Organization Admin ${res.account.fullName} (${res.account.username}).`);
       setAddOrgAdminOpen(false);
       setNewAdminName("");
+      setNewAdminUsername("");
       setNewAdminRoleName("");
       setNewAdminEmail("");
       setNewAdminTempPassword("");
@@ -2560,9 +2565,14 @@ export default function PlatformOrganizationWorkspacePage() {
               />
             </div>
           </div>
+          <UsernameInput
+            value={newAdminUsername}
+            onChange={setNewAdminUsername}
+            onAvailabilityChange={setNewAdminUsernameValid}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Email</label>
+              <label className="text-xs font-semibold">Email (Optional — for sign-in)</label>
               <input
                 type="email"
                 autoComplete="off"
@@ -2598,6 +2608,7 @@ export default function PlatformOrganizationWorkspacePage() {
             <PrimaryButton
               type="submit"
               disabled={
+                !newAdminUsernameValid ||
                 !newAdminName.trim() ||
                 !newAdminRoleName.trim() ||
                 newAdminTempPassword.length < 8 ||

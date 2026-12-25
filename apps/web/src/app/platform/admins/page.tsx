@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 import type { PlatformAdminDto } from "@/lib/platform-types";
 
 export default function PlatformAdministratorsPage() {
@@ -40,6 +41,8 @@ export default function PlatformAdministratorsPage() {
   // Create Platform Admin Modal
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
   const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [usernameValid, setUsernameValid] = useState(true);
   const [roleName, setRoleName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -133,6 +136,7 @@ export default function PlatformAdministratorsPage() {
           method: "POST",
           body: JSON.stringify({
             fullName: fullName.trim(),
+            ...(username.trim() ? { username: username.trim() } : {}),
             roleName: roleName.trim() || "Platform Administrator",
             ...(email.trim() ? { email: email.trim() } : {}),
             password,
@@ -145,6 +149,7 @@ export default function PlatformAdministratorsPage() {
       );
       setCreateAdminOpen(false);
       setFullName("");
+      setUsername("");
       setRoleName("");
       setEmail("");
       setPassword("");
@@ -398,8 +403,13 @@ export default function PlatformAdministratorsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UsernameInput
+              value={username}
+              onChange={setUsername}
+              onAvailabilityChange={setUsernameValid}
+            />
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Email</label>
+              <label className="text-xs font-semibold">Email (Optional — for sign-in)</label>
               <input
                 type="email"
                 autoComplete="off"
@@ -409,18 +419,19 @@ export default function PlatformAdministratorsPage() {
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Password (min 8 chars)</label>
-              <PasswordInput
-                autoComplete="new-password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min 8 characters"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Password (min 8 chars)</label>
+            <PasswordInput
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
           </div>
 
           <PermissionSelector
@@ -437,6 +448,7 @@ export default function PlatformAdministratorsPage() {
             <PrimaryButton
               type="submit"
               disabled={
+                !usernameValid ||
                 !fullName.trim() ||
                 !roleName.trim() ||
                 password.length < 8 ||

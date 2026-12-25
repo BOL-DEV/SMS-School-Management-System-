@@ -19,7 +19,10 @@ import {
   verifyPassword,
 } from "../../security/password.js";
 import { loginRateLimiter } from "../../security/rate-limit.js";
-import { normalizeUsername } from "../../security/username.js";
+import {
+  assertUniqueAccountEmail,
+  normalizeUsername,
+} from "../../security/username.js";
 import { recordPlatformAudit } from "../platform/audit.service.js";
 
 const LOGIN_RATE_LIMIT = 15;
@@ -59,8 +62,10 @@ const AUTH_ACCOUNT_INCLUDE = {
 export async function loginWithPassword(
   input: LoginRequestDto,
   clientIp: string,
+  hostHeader?: string,
 ): Promise<IssuedSessionResult> {
-  const username = normalizeUsername(input.username);
+  const rawIdentifier = input.username.trim();
+  const username = normalizeUsername(rawIdentifier);
   const rateKey = `${clientIp}:${username}`;
   loginRateLimiter.assertAllowed(rateKey, LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_MS);
 
@@ -70,11 +75,47 @@ export async function loginWithPassword(
     include: AUTH_ACCOUNT_INCLUDE,
   });
 
+  if (!account && rawIdentifier.includes("@")) {
+    const emailMatches = await prisma.userAccount.findMany({
+      where: { email: { equals: rawIdentifier.toLowerCase(), mode: "insensitive" } },
+      include: AUTH_ACCOUNT_INCLUDE,
+      take: 2,
+    });
+    if (emailMatches.length === 1) {
+      account = emailMatches[0] ?? null;
+    } else if (emailMatches.length > 1) {
+      throw new ApiHttpError(
+        401,
+        ERROR_CODES.UNAUTHORIZED,
+        "Multiple accounts share this email address. Please sign in using your username.",
+      );
+    }
+  }
+
   if (!account) {
+    const normalizedHost = hostHeader
+      ?.split(":")[0]
+      ?.trim()
+      .toLowerCase();
+    const matchedDomain = normalizedHost
+      ? await prisma.organizationDomain.findFirst({
+          where: {
+            hostname: normalizedHost,
+            status: "ACTIVE",
+          },
+          select: { organizationId: true, branchId: true },
+        })
+      : null;
+
     const admissionMatches = await prisma.student.findMany({
       where: {
-        admissionNumber: { equals: input.username.trim(), mode: "insensitive" },
+        admissionNumber: { equals: rawIdentifier, mode: "insensitive" },
         portalAccount: { is: { deactivatedAt: null } },
+        ...(matchedDomain?.branchId
+          ? { branchId: matchedDomain.branchId }
+          : matchedDomain?.organizationId
+            ? { branch: { organizationId: matchedDomain.organizationId } }
+            : {}),
       },
       select: {
         portalAccount: {
@@ -88,6 +129,12 @@ export async function loginWithPassword(
         where: { id: admissionMatches[0].portalAccount.accountId },
         include: AUTH_ACCOUNT_INCLUDE,
       });
+    } else if (admissionMatches.length > 1) {
+      throw new ApiHttpError(
+        401,
+        ERROR_CODES.UNAUTHORIZED,
+        "Multiple students share this admission number. Please sign in using your prefixed admission ID or username.",
+      );
     }
   }
 
@@ -276,15 +323,21 @@ export async function updateOwnProfile(
   ipAddress?: string,
 ): Promise<AuthAccountDto> {
   const prisma = getPrismaClient();
-  const updated = await prisma.userAccount.update({
-    where: { id: actor.id },
-    data: {
-      ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-      ...(input.email !== undefined ? { email: input.email } : {}),
-      ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
-      ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
-    },
-    include: AUTH_ACCOUNT_INCLUDE,
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextEmail =
+      input.email !== undefined
+        ? await assertUniqueAccountEmail(tx, input.email, actor.id)
+        : undefined;
+    return tx.userAccount.update({
+      where: { id: actor.id },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(nextEmail !== undefined ? { email: nextEmail } : {}),
+        ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
+        ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+      },
+      include: AUTH_ACCOUNT_INCLUDE,
+    });
   });
 
   await recordPlatformAudit({

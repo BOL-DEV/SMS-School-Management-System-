@@ -11,7 +11,10 @@ import {
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { hashPassword } from "../../security/password.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import {
+  allocateUniqueUsername,
+  assertUniqueAccountEmail,
+} from "../../security/username.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 
@@ -96,11 +99,12 @@ export async function createTeacherWithAccount(
     }
 
     const username = await allocateUniqueUsername(tx, input.fullName, input.username);
+    const email = await assertUniqueAccountEmail(tx, input.email);
     const account = await tx.userAccount.create({
       data: {
         username,
         fullName: input.fullName,
-        email: input.email ?? null,
+        email,
         phoneNumber: input.phoneNumber ?? null,
         passwordHash,
         scopeType: "BRANCH",

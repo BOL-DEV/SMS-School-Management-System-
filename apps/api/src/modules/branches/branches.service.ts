@@ -13,7 +13,10 @@ import {
   assertBranchAccess,
   resolveCreateOrganizationId,
 } from "../../security/tenant-guard.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import {
+  allocateUniqueUsername,
+  assertUniqueAccountEmail,
+} from "../../security/username.js";
 import {
   assignPermissionsToRole,
   BRANCH_HEAD_DEFAULT_PERMISSIONS,
@@ -123,6 +126,7 @@ export async function createBranchAtomic(actor: AuthAccountDto, input: CreateBra
         cumulativeVisibilityMode: input.cumulativeVisibilityMode,
         annualResultMode: input.annualResultMode,
         allowSingleTermCumulative: false,
+        admissionNumberPrefix: input.admissionNumberPrefix ?? null,
       },
     });
 
@@ -162,13 +166,18 @@ export async function createBranchAtomic(actor: AuthAccountDto, input: CreateBra
     let createdHead: { id: string; username: string; fullName: string } | null = null;
     const branchHeadRole = createdRoles.find((r) => r.name === "Branch Head");
     if (input.initialHead && branchHeadRole) {
-      const username = await allocateUniqueUsername(tx, input.initialHead.fullName);
+      const username = await allocateUniqueUsername(
+        tx,
+        input.initialHead.fullName,
+        input.initialHead.username,
+      );
+      const email = await assertUniqueAccountEmail(tx, input.initialHead.email);
       const passwordHash = await hashPassword(input.initialHead.password);
       createdHead = await tx.userAccount.create({
         data: {
           username,
           fullName: input.initialHead.fullName,
-          email: input.initialHead.email ?? null,
+          email,
           passwordHash,
           scopeType: "BRANCH",
           branchId: branch.id,
@@ -347,6 +356,9 @@ export async function updateScopedBranchSettings(
         : {}),
       ...(input.showClassPosition !== undefined
         ? { showClassPosition: input.showClassPosition }
+        : {}),
+      ...(input.admissionNumberPrefix !== undefined
+        ? { admissionNumberPrefix: input.admissionNumberPrefix }
         : {}),
       ...(input.principalSignatoryAccountId !== undefined
         ? { principalSignatoryAccountId: input.principalSignatoryAccountId }

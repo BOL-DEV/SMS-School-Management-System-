@@ -15,7 +15,10 @@ import {
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { applyInlineAccountRole } from "../access-control/role-defaults.js";
 import { generateOpaqueToken, hashPassword, sha256Hex } from "../../security/password.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import {
+  allocateUniqueUsername,
+  assertUniqueAccountEmail,
+} from "../../security/username.js";
 import { recordPlatformAudit } from "./audit.service.js";
 import { listPlatformOrganizationsBilling } from "../saas/billing.service.js";
 import { resolveOrganizationId } from "../organizations/organizations.service.js";
@@ -509,11 +512,12 @@ export async function createPlatformAdmin(
 
   const created = await prisma.$transaction(async (tx) => {
     const username = await allocateUniqueUsername(tx, input.fullName, input.username);
+    const email = await assertUniqueAccountEmail(tx, input.email);
     const acc = await tx.userAccount.create({
       data: {
         username,
         fullName: input.fullName,
-        email: input.email ?? null,
+        email,
         passwordHash,
         scopeType: "PLATFORM",
         status: "ACTIVE",
@@ -617,11 +621,15 @@ export async function updatePlatformAdmin(
     input.roleName?.trim() || currentPrimaryRole?.name || "Platform Administrator";
 
   const updated = await prisma.$transaction(async (tx) => {
+    const nextEmail =
+      input.email !== undefined
+        ? await assertUniqueAccountEmail(tx, input.email, target.id)
+        : undefined;
     await tx.userAccount.update({
       where: { id: target.id },
       data: {
         ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(nextEmail !== undefined ? { email: nextEmail } : {}),
       },
     });
 
