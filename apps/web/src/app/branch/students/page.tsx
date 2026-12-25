@@ -995,13 +995,20 @@ export default function BranchStudentsPage() {
                   portalTarget?.existingAccountId &&
                     portalPassword.length > 0 &&
                     portalPassword.length < 8,
+                ) ||
+                Boolean(
+                  portalTarget?.existingAccountId &&
+                    portalPassword.length === 0 &&
+                    (portalUsername.trim().toLowerCase() ===
+                      (portalTarget.existingUsername ?? "") ||
+                      !portalUsername.trim()),
                 )
               }
             >
               {submittingAction
                 ? "Saving..."
                 : portalTarget?.existingAccountId
-                  ? "Reset Password"
+                  ? "Save Login"
                   : "Create Login"}
             </PrimaryButton>
           </div>

@@ -88,12 +88,7 @@ function TeacherClassesContent() {
   // Class Teacher edit student profile + portal login state
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
-  const [editMiddleName, setEditMiddleName] = useState("");
-  const [editPreferredName, setEditPreferredName] = useState("");
   const [editGender, setEditGender] = useState("");
-  const [editDob, setEditDob] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editEmail, setEditEmail] = useState("");
   const [editUsername, setEditUsername] = useState("");
   const [editUsernameValid, setEditUsernameValid] = useState(true);
   const [editPassword, setEditPassword] = useState("");
@@ -103,20 +98,28 @@ function TeacherClassesContent() {
     setSelectedStudent(st);
     setEditFirstName(st.firstName ?? "");
     setEditLastName(st.lastName ?? "");
-    setEditMiddleName(st.middleName ?? "");
-    setEditPreferredName(st.preferredName ?? "");
     setEditGender(st.gender ?? "");
-    setEditDob(st.dateOfBirth ?? "");
-    setEditPhone(st.phoneNumber ?? "");
-    setEditEmail(st.email ?? "");
     setEditUsername(st.portalAccount?.username ?? "");
     setEditUsernameValid(true);
     setEditPassword("");
   };
 
+  const hasStudentProfileChanges = useMemo(() => {
+    if (!selectedStudent) return false;
+    const bioChanged =
+      editFirstName.trim() !== selectedStudent.firstName ||
+      editLastName.trim() !== selectedStudent.lastName ||
+      (editGender || null) !== (selectedStudent.gender || null);
+    const nextUsername = editUsername.trim().toLowerCase();
+    const existingUsername = selectedStudent.portalAccount?.username ?? "";
+    const usernameChanged = nextUsername !== existingUsername;
+    const passwordEntered = editPassword.length > 0;
+    return bioChanged || usernameChanged || passwordEntered;
+  }, [selectedStudent, editFirstName, editLastName, editGender, editUsername, editPassword]);
+
   const handleSaveStudentProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedStudent) return;
+    if (!selectedStudent || !hasStudentProfileChanges) return;
     setSavingProfile(true);
     setError(null);
     setNotice(null);
@@ -128,23 +131,8 @@ function TeacherClassesContent() {
       if (editLastName.trim() !== selectedStudent.lastName) {
         bioPayload.lastName = editLastName.trim();
       }
-      if ((editMiddleName.trim() || null) !== (selectedStudent.middleName || null)) {
-        bioPayload.middleName = editMiddleName.trim() || null;
-      }
-      if ((editPreferredName.trim() || null) !== (selectedStudent.preferredName || null)) {
-        bioPayload.preferredName = editPreferredName.trim() || null;
-      }
       if ((editGender || null) !== (selectedStudent.gender || null)) {
         bioPayload.gender = editGender || null;
-      }
-      if ((editDob.trim() || null) !== (selectedStudent.dateOfBirth || null)) {
-        bioPayload.dateOfBirth = editDob.trim() || null;
-      }
-      if ((editPhone.trim() || null) !== (selectedStudent.phoneNumber || null)) {
-        bioPayload.phoneNumber = editPhone.trim() || null;
-      }
-      if ((editEmail.trim() || null) !== (selectedStudent.email || null)) {
-        bioPayload.email = editEmail.trim() || null;
       }
 
       if (Object.keys(bioPayload).length > 0) {
@@ -953,7 +941,7 @@ function TeacherClassesContent() {
             <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
-                <span>Edit Bio, Contact &amp; Portal Login</span>
+                <span>Edit Bio &amp; Portal Login</span>
               </div>
               <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
             </div>
@@ -979,27 +967,7 @@ function TeacherClassesContent() {
                   className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="font-semibold block">Middle Name</label>
-                <input
-                  type="text"
-                  value={editMiddleName}
-                  onChange={(e) => setEditMiddleName(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold block">Preferred Name</label>
-                <input
-                  type="text"
-                  value={editPreferredName}
-                  onChange={(e) => setEditPreferredName(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-              </div>
-              <div className="space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <label className="font-semibold block">Gender</label>
                 <select
                   value={editGender}
@@ -1010,35 +978,6 @@ function TeacherClassesContent() {
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                 </select>
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold block">Date of Birth</label>
-                <input
-                  type="date"
-                  value={editDob}
-                  onChange={(e) => setEditDob(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold block">Phone Number</label>
-                <input
-                  type="text"
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold block">Email</label>
-                <input
-                  type="email"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
               </div>
             </div>
 
@@ -1085,6 +1024,7 @@ function TeacherClassesContent() {
                 type="submit"
                 disabled={
                   savingProfile ||
+                  !hasStudentProfileChanges ||
                   !editFirstName.trim() ||
                   !editLastName.trim() ||
                   !editUsernameValid ||
@@ -1101,7 +1041,7 @@ function TeacherClassesContent() {
               <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
-                  <span>Student Bio & Enrollment Record</span>
+                  <span>Student Bio &amp; Portal Record</span>
                 </div>
                 <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
               </div>
@@ -1118,18 +1058,6 @@ function TeacherClassesContent() {
                     Last Name
                   </p>
                   <p className="font-semibold text-sm mt-0.5">{selectedStudent.lastName}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Middle Name
-                  </p>
-                  <p className="font-medium mt-0.5">{selectedStudent.middleName || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Preferred Name
-                  </p>
-                  <p className="font-medium mt-0.5">{selectedStudent.preferredName || "—"}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -1155,21 +1083,11 @@ function TeacherClassesContent() {
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Date of Birth
+                    Class &amp; Session
                   </p>
-                  <p className="font-mono-tabular mt-0.5">{selectedStudent.dateOfBirth || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Phone Number
+                  <p className="font-medium mt-0.5">
+                    {selectedStudent.className} · {selectedStudent.sessionName}
                   </p>
-                  <p className="font-mono-tabular mt-0.5">{selectedStudent.phoneNumber || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Email
-                  </p>
-                  <p className="mt-0.5 break-all">{selectedStudent.email || "—"}</p>
                 </div>
               </div>
 

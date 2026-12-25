@@ -259,6 +259,8 @@ export function useAutoFocusFirstField(
   }, [containerRef, when, triggerKey]);
 }
 
+let openModalCount = 0;
+
 export function ModalDialog({
   open,
   onClose,
@@ -279,19 +281,32 @@ export function ModalDialog({
 
   useEffect(() => {
     if (!open) return;
+    openModalCount += 1;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = prevBodyOverflow;
+        document.documentElement.style.overflow = prevHtmlOverflow;
+      }
+    };
   }, [open, onClose]);
 
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4 overscroll-contain"
       role="dialog"
       aria-modal="true"
       onMouseDown={(e) => {
@@ -317,7 +332,7 @@ export function ModalDialog({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div ref={bodyRef} className="p-5 overflow-y-auto">
+        <div ref={bodyRef} className="p-5 overflow-y-auto overscroll-contain">
           {children}
         </div>
       </div>
