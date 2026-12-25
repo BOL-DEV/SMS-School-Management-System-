@@ -1,6 +1,7 @@
 import { getPrismaClient, type Prisma } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AuthAccountDto,
   type BulkTransferPlacementsDto,
   type EnrollStudentDto,
@@ -677,6 +678,67 @@ export async function reinstateStudentEnrollment(
   return { enrollment: result.enrollment, placement: result.placement };
 }
 
+/**
+ * Authorize student profile or credential edits for branch administrators with explicit
+ * admin permissions OR for an active Class Teacher assigned to the student's current class.
+ */
+export async function assertCanManageBranchStudent(
+  actor: AuthAccountDto,
+  tx: Prisma.TransactionClient,
+  branchId: string,
+  studentId: string,
+  adminPermissions: readonly string[],
+): Promise<{ isAdmin: boolean }> {
+  if (adminPermissions.some((perm) => actor.permissions.includes(perm))) {
+    return { isAdmin: true };
+  }
+
+  const profile = await tx.teacherProfile.findFirst({
+    where: { branchId, accountId: actor.id },
+    select: {
+      classTeacherAssignments: {
+        where: { branchId, status: "ACTIVE" },
+        select: { schoolClassId: true, academicSessionId: true },
+      },
+    },
+  });
+
+  const assignments = profile?.classTeacherAssignments ?? [];
+  if (assignments.length === 0) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only branch administrators or an assigned Class Teacher can edit this student.",
+    );
+  }
+
+  const matchingPlacement = await tx.studentClassPlacement.findFirst({
+    where: {
+      branchId,
+      effectiveTo: null,
+      studentEnrollment: {
+        studentId,
+        status: "ACTIVE",
+      },
+      OR: assignments.map((a) => ({
+        schoolClassId: a.schoolClassId,
+        studentEnrollment: { academicSessionId: a.academicSessionId },
+      })),
+    },
+    select: { id: true },
+  });
+
+  if (!matchingPlacement) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "You can only edit students currently placed in your assigned class.",
+    );
+  }
+
+  return { isAdmin: false };
+}
+
 export async function updateStudentProfile(
   actor: AuthAccountDto,
   studentId: string,
@@ -686,27 +748,70 @@ export async function updateStudentProfile(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  const existing = await prisma.student.findFirst({
-    where: { id: studentId, branchId },
-  });
-  if (!existing) {
-    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+  const { isAdmin } = await assertCanManageBranchStudent(actor, prisma, branchId, studentId, [
+    PERMISSIONS.STUDENTS_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ]);
+
+  if (!isAdmin && (input.status !== undefined || input.previousAdmissionReference !== undefined)) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only branch administrators can change student status or admission references.",
+    );
   }
 
-  return prisma.student.update({
-    where: { id: existing.id },
-    data: {
-      ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
-      ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
-      ...(input.middleName !== undefined ? { middleName: input.middleName } : {}),
-      ...(input.preferredName !== undefined ? { preferredName: input.preferredName } : {}),
-      ...(input.gender !== undefined ? { gender: input.gender } : {}),
-      ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
-      ...(input.email !== undefined ? { email: input.email } : {}),
-      ...(input.previousAdmissionReference !== undefined
-        ? { previousAdmissionReference: input.previousAdmissionReference }
-        : {}),
-      ...(input.status !== undefined ? { status: input.status } : {}),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.student.findFirst({
+      where: { id: studentId, branchId },
+      include: { portalAccount: { select: { accountId: true } } },
+    });
+    if (!existing) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+    }
+
+    const stu = await tx.student.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
+        ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
+        ...(input.middleName !== undefined ? { middleName: input.middleName } : {}),
+        ...(input.preferredName !== undefined ? { preferredName: input.preferredName } : {}),
+        ...(input.dateOfBirth !== undefined
+          ? { dateOfBirth: input.dateOfBirth ? parseIsoDateUtc(input.dateOfBirth) : null }
+          : {}),
+        ...(input.gender !== undefined ? { gender: input.gender } : {}),
+        ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.previousAdmissionReference !== undefined
+          ? { previousAdmissionReference: input.previousAdmissionReference }
+          : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+      },
+    });
+
+    if (
+      existing.portalAccount &&
+      (input.firstName !== undefined || input.lastName !== undefined || input.email !== undefined)
+    ) {
+      await tx.userAccount.update({
+        where: { id: existing.portalAccount.accountId },
+        data: {
+          fullName: `${stu.firstName} ${stu.lastName}`,
+          ...(input.email !== undefined ? { email: stu.email } : {}),
+        },
+      });
+    }
+
+    return stu;
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_PROFILE_UPDATED",
+    targetType: "STUDENT",
+    targetId: updated.id,
+    summary: `Updated student profile for ${updated.firstName} ${updated.lastName} (${updated.admissionNumber})`,
+  });
+
+  return updated;
 }

@@ -327,6 +327,19 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
                     phoneNumber: true,
                     email: true,
                     status: true,
+                    portalAccount: {
+                      select: {
+                        accountId: true,
+                        deactivatedAt: true,
+                        account: {
+                          select: {
+                            id: true,
+                            username: true,
+                            status: true,
+                          },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -457,6 +470,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       phoneNumber: string | null;
       email: string | null;
       status: string;
+      portalAccount: { accountId: string; username: string; status: string } | null;
       schoolClassId: string;
       className: string;
       armName: string | null;
@@ -513,6 +527,14 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         phoneNumber: stu.phoneNumber,
         email: stu.email,
         status: stu.status,
+        portalAccount:
+          stu.portalAccount && !stu.portalAccount.deactivatedAt
+            ? {
+                accountId: stu.portalAccount.accountId,
+                username: stu.portalAccount.account.username,
+                status: stu.portalAccount.account.status,
+              }
+            : null,
         schoolClassId: pl.schoolClass.id,
         className: pl.schoolClass.name,
         armName: pl.classArm?.name ?? null,

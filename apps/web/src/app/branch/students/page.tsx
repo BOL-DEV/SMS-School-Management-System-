@@ -293,11 +293,22 @@ export default function BranchStudentsPage() {
     setNotice(null);
     try {
       if (portalTarget.existingAccountId) {
-        await apiFetch(`/api/v1/accounts/${portalTarget.existingAccountId}/reset-password`, {
-          method: "POST",
-          body: JSON.stringify({ password: portalPassword }),
+        const nextUsername = portalUsername.trim().toLowerCase();
+        const usernameChanged = Boolean(nextUsername && nextUsername !== portalTarget.existingUsername);
+        const passwordSet = portalPassword.length >= 8;
+        if (!usernameChanged && !passwordSet) {
+          setError("Enter a new password or change the username before saving.");
+          setSubmittingAction(false);
+          return;
+        }
+        await apiFetch(`/api/v1/portal/students/${portalTarget.studentId}/credentials`, {
+          method: "PUT",
+          body: JSON.stringify({
+            ...(usernameChanged ? { username: nextUsername } : {}),
+            ...(passwordSet ? { password: portalPassword } : {}),
+          }),
         });
-        setNotice(`Reset Student Portal password for ${portalTarget.studentName}.`);
+        setNotice(`Updated Student Portal credentials for ${portalTarget.studentName}.`);
       } else {
         await apiFetch<{ account: { username: string } }>(
           "/api/v1/portal/accounts/provision",
@@ -612,12 +623,14 @@ export default function BranchStudentsPage() {
                                     existingAccountId: st.portalAccount!.account.id,
                                     existingUsername: st.portalAccount!.account.username,
                                   });
+                                  setPortalUsername(st.portalAccount!.account.username);
+                                  setPortalUsernameValid(true);
                                   setPortalPassword("");
                                 }}
                                 className="py-1 px-2 text-[11px]"
                               >
                                 <KeyRound className="w-3 h-3" />
-                                <span>Reset Password</span>
+                                <span>Manage Login</span>
                               </SecondaryButton>
                             )}
                           {latestEnrollment &&
@@ -910,7 +923,7 @@ export default function BranchStudentsPage() {
         onClose={() => setPortalTarget(null)}
         title={
           portalTarget?.existingAccountId
-            ? "Reset Student Portal Password"
+            ? "Manage Student Portal Login"
             : "Create Student Portal Login"
         }
         subtitle={
@@ -921,19 +934,20 @@ export default function BranchStudentsPage() {
       >
         <form onSubmit={handleSavePortalLogin} autoComplete="off" className="space-y-4 text-xs">
           {portalTarget?.existingUsername ? (
-            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 space-y-1.5">
-              <div className="flex justify-between items-center">
+            <div className="space-y-3">
+              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 flex justify-between items-center">
                 <span className="text-[var(--text-muted)]">Admission Number</span>
                 <span className="font-mono-tabular font-semibold text-sm">
                   {portalTarget.admissionNumber}
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-[var(--text-muted)]">Portal Username</span>
-                <span className="font-mono-tabular font-semibold text-sm">
-                  {portalTarget.existingUsername}
-                </span>
-              </div>
+              <UsernameInput
+                label="Portal Username"
+                value={portalUsername}
+                onChange={setPortalUsername}
+                excludeAccountId={portalTarget.existingAccountId}
+                onAvailabilityChange={setPortalUsernameValid}
+              />
             </div>
           ) : (
             <div className="space-y-3">
@@ -951,15 +965,19 @@ export default function BranchStudentsPage() {
           )}
           <div className="space-y-1">
             <label className="font-semibold block">
-              {portalTarget?.existingAccountId ? "New Password" : "Password"}
+              {portalTarget?.existingAccountId ? "New Password (Optional)" : "Password"}
             </label>
             <PasswordInput
-              required
+              required={!portalTarget?.existingAccountId}
               minLength={8}
               autoComplete="new-password"
               value={portalPassword}
               onChange={(e) => setPortalPassword(e.target.value)}
-              placeholder="Password (min 8 chars)"
+              placeholder={
+                portalTarget?.existingAccountId
+                  ? "Leave blank to keep existing password"
+                  : "Password (min 8 chars)"
+              }
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>
@@ -971,8 +989,13 @@ export default function BranchStudentsPage() {
               type="submit"
               disabled={
                 submittingAction ||
-                (!portalTarget?.existingAccountId && !portalUsernameValid) ||
-                portalPassword.length < 8
+                !portalUsernameValid ||
+                (!portalTarget?.existingAccountId && portalPassword.length < 8) ||
+                Boolean(
+                  portalTarget?.existingAccountId &&
+                    portalPassword.length > 0 &&
+                    portalPassword.length < 8,
+                )
               }
             >
               {submittingAction

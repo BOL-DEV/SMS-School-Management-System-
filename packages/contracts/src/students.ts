@@ -32,6 +32,7 @@ export const updateStudentSchema = z
     lastName: z.string().trim().min(1).max(100).optional(),
     middleName: z.string().trim().max(100).nullable().optional(),
     preferredName: z.string().trim().max(100).nullable().optional(),
+    dateOfBirth: z.string().regex(isoDateRegex).nullable().optional(),
     gender: z.string().trim().max(30).nullable().optional(),
     phoneNumber: z.string().trim().max(40).nullable().optional(),
     email: z.string().trim().email().max(254).nullable().optional(),

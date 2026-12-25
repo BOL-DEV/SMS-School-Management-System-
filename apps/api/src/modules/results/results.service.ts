@@ -319,7 +319,7 @@ export async function listResultSheets(
           subject: { select: { id: true, name: true, code: true } },
         },
       },
-      academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+      academicTerm: { select: { id: true, name: true, sequenceNumber: true, status: true } },
       classArm: { select: { id: true, name: true } },
       _count: { select: { studentSubjectResults: true, versions: true } },
     },
@@ -1283,11 +1283,18 @@ export async function reopenPublishedResultSheet(
       where: { id: sheetId, branchId },
       include: {
         classSubject: { select: { schoolClassId: true, academicSessionId: true } },
-        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true } },
+        academicTerm: { select: { startDate: true, endDate: true, academicSessionId: true, status: true } },
       },
     });
     if (!sheet || sheet.status !== "PUBLISHED") {
       throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Only PUBLISHED result sheets can be reopened");
+    }
+    if (sheet.academicTerm.status === "COMPLETED") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "Completed academic terms are closed and cannot be reopened for correction.",
+      );
     }
 
     const hasBranchReopen =

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { computeCompetitionPositions } from "@bolxolve/utils";
@@ -37,7 +37,7 @@ interface SheetSummary {
   approvalModeSnapshot: string;
   currentVersion: number;
   classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm: { id: string; name: string };
+  academicTerm: { id: string; name: string; status?: string };
 }
 
 interface SheetDetail {
@@ -47,7 +47,7 @@ interface SheetDetail {
   resultEntryModeSnapshot?: string;
   approvalModeSnapshot?: string;
   classSubject?: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm?: { id: string; name: string };
+  academicTerm?: { id: string; name: string; status?: string };
   assessmentStructure: {
     components: Array<{ id: string; code: string; name: string; maxScore: string }>;
   };
@@ -103,14 +103,23 @@ export default function ResultsConsolePage() {
   const [returnModalOpen, setReturnModalOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const initializedTermRef = useRef(false);
   const { setError, setNotice } = useFeedback();
 
   const loadSheets = useCallback(async () => {
     const res = await apiFetch<{ sheets: SheetSummary[] }>("/api/v1/results/sheets");
     setSheets(res.sheets);
-    if (res.sheets[0] && !selected) {
+    const activeTermSheet = res.sheets.find((s) => s.academicTerm.status === "ACTIVE");
+    if (!initializedTermRef.current) {
+      initializedTermRef.current = true;
+      if (activeTermSheet) {
+        setTermFilter(activeTermSheet.academicTerm.id);
+      }
+    }
+    const defaultSheet = activeTermSheet ?? res.sheets[0];
+    if (defaultSheet && !selected) {
       const detail = await apiFetch<{ sheet: SheetDetail }>(
-        `/api/v1/results/sheets/${res.sheets[0].id}`,
+        `/api/v1/results/sheets/${defaultSheet.id}`,
       );
       setSelected(detail.sheet);
     }
@@ -402,7 +411,7 @@ export default function ResultsConsolePage() {
                       Publish Results
                     </PrimaryButton>
                   )}
-                  {selected.status === "PUBLISHED" && (
+                  {selected.status === "PUBLISHED" && selected.academicTerm?.status === "ACTIVE" && (
                     <SecondaryButton
                       type="button"
                       onClick={() => {

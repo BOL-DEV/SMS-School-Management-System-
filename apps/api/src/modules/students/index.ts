@@ -84,7 +84,11 @@ router.get("/:studentId", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (r
 
 router.patch(
   "/:studentId",
-  requirePermission(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(
+    PERMISSIONS.STUDENTS_UPDATE,
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

@@ -114,6 +114,11 @@ export interface TeacherWorkspaceDto {
     phoneNumber?: string | null;
     email?: string | null;
     status: string;
+    portalAccount?: {
+      accountId: string;
+      username: string;
+      status: string;
+    } | null;
     schoolClassId: string;
     className: string;
     armName: string | null;

@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   provisionStudentPortalSchema,
   updatePortalSettingsSchema,
+  upsertStudentPortalCredentialsSchema,
 } from "@bolxolve/contracts";
 import {
   authenticateSession,
@@ -20,6 +21,7 @@ import {
   getPortalSettings,
   provisionStudentPortalAccount,
   updatePortalSettings,
+  upsertStudentPortalCredentials,
 } from "./portal.service.js";
 
 const router = Router();
@@ -62,6 +64,30 @@ router.post(
       const input = provisionStudentPortalSchema.parse(req.body);
       const created = await provisionStudentPortalAccount(authReq.auth!.account, input);
       res.status(201).json(created);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/students/:studentId/credentials",
+  requirePermission(
+    PERMISSIONS.PORTAL_MANAGE,
+    PERMISSIONS.ACCOUNTS_UPDATE,
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = upsertStudentPortalCredentialsSchema.parse(req.body);
+      const result = await upsertStudentPortalCredentials(
+        authReq.auth!.account,
+        String(req.params.studentId),
+        input,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

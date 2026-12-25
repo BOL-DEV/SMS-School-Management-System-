@@ -12,6 +12,7 @@ export interface UsernameInputProps {
   hint?: string;
   disabled?: boolean;
   required?: boolean;
+  excludeAccountId?: string;
   onAvailabilityChange?: (isAvailableOrEmpty: boolean) => void;
   className?: string;
 }
@@ -35,6 +36,7 @@ export function UsernameInput({
   hint,
   disabled = false,
   required = false,
+  excludeAccountId,
   onAvailabilityChange,
   className = "",
 }: UsernameInputProps) {
@@ -53,9 +55,11 @@ export function UsernameInput({
     let cancelled = false;
     setChecking(true);
     const timer = setTimeout(() => {
-      apiFetch<AvailabilityResponse>(
-        `/api/v1/auth/username-available?username=${encodeURIComponent(trimmed)}`,
-      )
+      const qs = new URLSearchParams({ username: trimmed });
+      if (excludeAccountId) {
+        qs.set("excludeAccountId", excludeAccountId);
+      }
+      apiFetch<AvailabilityResponse>(`/api/v1/auth/username-available?${qs.toString()}`)
         .then((res) => {
           if (cancelled) return;
           setStatus(res);
@@ -75,7 +79,7 @@ export function UsernameInput({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmed, required, onAvailabilityChange]);
+  }, [trimmed, required, excludeAccountId, onAvailabilityChange]);
 
   return (
     <div className="space-y-1">

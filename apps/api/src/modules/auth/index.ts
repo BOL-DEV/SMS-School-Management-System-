@@ -48,7 +48,11 @@ router.get("/me", authenticateSession, (req, res) => {
 router.get("/username-available", authenticateSession, async (req, res, next) => {
   try {
     const raw = String(req.query.username ?? "");
-    const result = await checkUsernameAvailability(raw);
+    const excludeAccountId =
+      typeof req.query.excludeAccountId === "string" && req.query.excludeAccountId.trim()
+        ? req.query.excludeAccountId.trim()
+        : undefined;
+    const result = await checkUsernameAvailability(raw, excludeAccountId);
     res.status(200).json(result);
   } catch (error) {
     next(error);

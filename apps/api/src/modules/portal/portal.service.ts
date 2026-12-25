@@ -1,16 +1,18 @@
-import { getPrismaClient } from "@bolxolve/database";
+import { getPrismaClient, type Prisma } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AuthAccountDto,
   type GenerateCustomStudentReportPdfDto,
   type ProvisionStudentPortalDto,
   type UpdatePortalSettingsDto,
+  type UpsertStudentPortalCredentialsDto,
 } from "@bolxolve/contracts";
 import { roundHalfUp2dp } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { hashPassword } from "../../security/password.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
-import { allocateUniqueUsername } from "../../security/username.js";
+import { allocateUniqueUsername, normalizeUsername } from "../../security/username.js";
 import { createSignedReportDownloadPath } from "../reports/pdf-storage.js";
 import {
   buildCustomStudentReportPdfForEnrollment,
@@ -18,6 +20,8 @@ import {
   resolveCardDownloadFileName,
 } from "../reports/reports.service.js";
 import { computeCumulativeForEnrollment } from "../results/cumulative.service.js";
+import { recordBranchAudit } from "../platform/audit.service.js";
+import { assertCanManageBranchStudent } from "../students/students.service.js";
 
 export async function getPortalSettings(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -52,6 +56,70 @@ export async function updatePortalSettings(actor: AuthAccountDto, input: UpdateP
   });
 }
 
+async function createStudentPortalAccountTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    actorId: string;
+    branchId: string;
+    student: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string | null;
+    };
+    explicitUsername?: string;
+    passwordHash: string;
+  },
+) {
+  const portalRole = await tx.role.findFirst({
+    where: {
+      branchId: params.branchId,
+      scopeType: "BRANCH",
+      name: { in: ["Student Portal", "Student Portal User", "Student"] },
+    },
+    select: { id: true },
+  });
+  if (!portalRole) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student Portal system role missing");
+  }
+
+  const fullName = `${params.student.firstName} ${params.student.lastName}`;
+  const username = await allocateUniqueUsername(tx, fullName, params.explicitUsername);
+
+  const account = await tx.userAccount.create({
+    data: {
+      username,
+      fullName,
+      email: params.student.email,
+      passwordHash: params.passwordHash,
+      scopeType: "BRANCH",
+      branchId: params.branchId,
+      status: "ACTIVE",
+    },
+    select: { id: true, username: true, fullName: true, status: true },
+  });
+
+  await tx.accountRole.create({
+    data: {
+      accountId: account.id,
+      roleId: portalRole.id,
+      assignedByAccountId: params.actorId,
+    },
+  });
+
+  const portalAccount = await tx.studentPortalAccount.create({
+    data: {
+      branchId: params.branchId,
+      studentId: params.student.id,
+      accountId: account.id,
+      createdByAccountId: params.actorId,
+      activatedAt: new Date(),
+    },
+  });
+
+  return { account, portalAccount };
+}
+
 export async function provisionStudentPortalAccount(
   actor: AuthAccountDto,
   input: ProvisionStudentPortalDto,
@@ -81,50 +149,126 @@ export async function provisionStudentPortalAccount(
       );
     }
 
-    const portalRole = await tx.role.findFirst({
-      where: {
-        branchId,
-        scopeType: "BRANCH",
-        name: { in: ["Student Portal", "Student Portal User", "Student"] },
-      },
-      select: { id: true },
+    return createStudentPortalAccountTx(tx, {
+      actorId: actor.id,
+      branchId,
+      student,
+      explicitUsername: input.username,
+      passwordHash,
     });
-    if (!portalRole) {
-      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student Portal system role missing");
+  });
+}
+
+export async function upsertStudentPortalCredentials(
+  actor: AuthAccountDto,
+  studentId: string,
+  input: UpsertStudentPortalCredentialsDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  await assertCanManageBranchStudent(actor, prisma, branchId, studentId, [
+    PERMISSIONS.PORTAL_MANAGE,
+    PERMISSIONS.ACCOUNTS_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ]);
+
+  const student = await prisma.student.findFirst({
+    where: { id: studentId, branchId },
+    include: {
+      portalAccount: {
+        include: {
+          account: { select: { id: true, username: true, fullName: true, status: true } },
+        },
+      },
+    },
+  });
+  if (!student) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+  }
+
+  if (!student.portalAccount) {
+    if (!input.password) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        "Password is required when creating a student portal login.",
+      );
+    }
+    const passwordHash = await hashPassword(input.password);
+    const created = await prisma.$transaction((tx) =>
+      createStudentPortalAccountTx(tx, {
+        actorId: actor.id,
+        branchId,
+        student,
+        explicitUsername: input.username,
+        passwordHash,
+      }),
+    );
+
+    await recordBranchAudit(actor, branchId, {
+      actionType: "STUDENT_PORTAL_PROVISIONED",
+      targetType: "STUDENT",
+      targetId: student.id,
+      summary: `Created portal login ${created.account.username} for ${student.firstName} ${student.lastName}`,
+    });
+
+    return { account: created.account, created: true };
+  }
+
+  const existingAccount = student.portalAccount.account;
+  const nextUsername =
+    input.username !== undefined ? normalizeUsername(input.username) : existingAccount.username;
+  const newPasswordHash = input.password ? await hashPassword(input.password) : undefined;
+
+  const updatedAccount = await prisma.$transaction(async (tx) => {
+    if (nextUsername !== existingAccount.username) {
+      const collision = await tx.userAccount.findFirst({
+        where: {
+          username: nextUsername,
+          NOT: { id: existingAccount.id },
+        },
+        select: { id: true },
+      });
+      if (collision) {
+        throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Username is already in use");
+      }
     }
 
-    const fullName = `${student.firstName} ${student.lastName}`;
-    const username = await allocateUniqueUsername(tx, fullName, input.username);
+    if (newPasswordHash) {
+      await tx.authSession.updateMany({
+        where: { accountId: existingAccount.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
 
-    const account = await tx.userAccount.create({
+    if (student.portalAccount!.deactivatedAt !== null) {
+      await tx.studentPortalAccount.update({
+        where: { id: student.portalAccount!.id },
+        data: { deactivatedAt: null },
+      });
+    }
+
+    return tx.userAccount.update({
+      where: { id: existingAccount.id },
       data: {
-        username,
-        fullName,
-        email: student.email,
-        passwordHash,
-        scopeType: "BRANCH",
-        branchId,
+        ...(nextUsername !== existingAccount.username ? { username: nextUsername } : {}),
+        ...(newPasswordHash ? { passwordHash: newPasswordHash } : {}),
         status: "ACTIVE",
       },
       select: { id: true, username: true, fullName: true, status: true },
     });
-
-    await tx.accountRole.create({
-      data: { accountId: account.id, roleId: portalRole.id, assignedByAccountId: actor.id },
-    });
-
-    const portalAccount = await tx.studentPortalAccount.create({
-      data: {
-        branchId,
-        studentId: student.id,
-        accountId: account.id,
-        createdByAccountId: actor.id,
-        activatedAt: new Date(),
-      },
-    });
-
-    return { account, portalAccount };
   });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_PORTAL_UPDATED",
+    severity: newPasswordHash ? "WARNING" : "INFO",
+    targetType: "USER_ACCOUNT",
+    targetId: updatedAccount.id,
+    summary: `Updated student portal credentials for ${student.firstName} ${student.lastName} (${updatedAccount.username})`,
+  });
+
+  return { account: updatedAccount, created: false };
 }
 
 async function resolveOwnStudentPortalContext(actor: AuthAccountDto) {

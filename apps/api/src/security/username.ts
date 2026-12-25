@@ -9,7 +9,10 @@ export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-export async function checkUsernameAvailability(rawUsername: string): Promise<{
+export async function checkUsernameAvailability(
+  rawUsername: string,
+  excludeAccountId?: string,
+): Promise<{
   username: string;
   valid: boolean;
   available: boolean;
@@ -34,7 +37,10 @@ export async function checkUsernameAvailability(rawUsername: string): Promise<{
   }
   const prisma = getPrismaClient();
   const existing = await prisma.userAccount.findFirst({
-    where: { username: normalized },
+    where: {
+      username: normalized,
+      ...(excludeAccountId ? { NOT: { id: excludeAccountId } } : {}),
+    },
     select: { id: true },
   });
   return existing

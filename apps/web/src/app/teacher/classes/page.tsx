@@ -22,6 +22,7 @@ import {
   KpiCard,
   ModalDialog,
   PageHeader,
+  PasswordInput,
   PrimaryButton,
   SectionCard,
   SecondaryButton,
@@ -31,6 +32,7 @@ import {
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
+import { UsernameInput } from "@/components/ui/username-input";
 import {
   formatActionLabel,
   formatShortDate,
@@ -82,6 +84,113 @@ function TeacherClassesContent() {
   const [releasing, setReleasing] = useState(false);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
+
+  // Class Teacher edit student profile + portal login state
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
+  const [editMiddleName, setEditMiddleName] = useState("");
+  const [editPreferredName, setEditPreferredName] = useState("");
+  const [editGender, setEditGender] = useState("");
+  const [editDob, setEditDob] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editUsernameValid, setEditUsernameValid] = useState(true);
+  const [editPassword, setEditPassword] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const openStudentProfileModal = (st: ScopedStudentItem) => {
+    setSelectedStudent(st);
+    setEditFirstName(st.firstName ?? "");
+    setEditLastName(st.lastName ?? "");
+    setEditMiddleName(st.middleName ?? "");
+    setEditPreferredName(st.preferredName ?? "");
+    setEditGender(st.gender ?? "");
+    setEditDob(st.dateOfBirth ?? "");
+    setEditPhone(st.phoneNumber ?? "");
+    setEditEmail(st.email ?? "");
+    setEditUsername(st.portalAccount?.username ?? "");
+    setEditUsernameValid(true);
+    setEditPassword("");
+  };
+
+  const handleSaveStudentProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedStudent) return;
+    setSavingProfile(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const bioPayload: Record<string, string | null> = {};
+      if (editFirstName.trim() !== selectedStudent.firstName) {
+        bioPayload.firstName = editFirstName.trim();
+      }
+      if (editLastName.trim() !== selectedStudent.lastName) {
+        bioPayload.lastName = editLastName.trim();
+      }
+      if ((editMiddleName.trim() || null) !== (selectedStudent.middleName || null)) {
+        bioPayload.middleName = editMiddleName.trim() || null;
+      }
+      if ((editPreferredName.trim() || null) !== (selectedStudent.preferredName || null)) {
+        bioPayload.preferredName = editPreferredName.trim() || null;
+      }
+      if ((editGender || null) !== (selectedStudent.gender || null)) {
+        bioPayload.gender = editGender || null;
+      }
+      if ((editDob.trim() || null) !== (selectedStudent.dateOfBirth || null)) {
+        bioPayload.dateOfBirth = editDob.trim() || null;
+      }
+      if ((editPhone.trim() || null) !== (selectedStudent.phoneNumber || null)) {
+        bioPayload.phoneNumber = editPhone.trim() || null;
+      }
+      if ((editEmail.trim() || null) !== (selectedStudent.email || null)) {
+        bioPayload.email = editEmail.trim() || null;
+      }
+
+      if (Object.keys(bioPayload).length > 0) {
+        await apiFetch(`/api/v1/students/${selectedStudent.studentId}`, {
+          method: "PATCH",
+          body: JSON.stringify(bioPayload),
+        });
+      }
+
+      const nextUsername = editUsername.trim().toLowerCase();
+      const existingUsername = selectedStudent.portalAccount?.username ?? "";
+      const hasPortal = Boolean(selectedStudent.portalAccount);
+      const usernameChanged = nextUsername !== existingUsername;
+      const hasNewPassword = editPassword.length >= 8;
+
+      if (!hasPortal && hasNewPassword) {
+        await apiFetch(`/api/v1/portal/students/${selectedStudent.studentId}/credentials`, {
+          method: "PUT",
+          body: JSON.stringify({
+            ...(nextUsername ? { username: nextUsername } : {}),
+            password: editPassword,
+          }),
+        });
+      } else if (hasPortal && (usernameChanged || hasNewPassword)) {
+        await apiFetch(`/api/v1/portal/students/${selectedStudent.studentId}/credentials`, {
+          method: "PUT",
+          body: JSON.stringify({
+            ...(usernameChanged && nextUsername ? { username: nextUsername } : {}),
+            ...(hasNewPassword ? { password: editPassword } : {}),
+          }),
+        });
+      } else if (!hasPortal && nextUsername && !hasNewPassword) {
+        setError("Enter a password (min 8 characters) to create the student portal login.");
+        setSavingProfile(false);
+        return;
+      }
+
+      setNotice(`Saved changes for ${editLastName.trim()} ${editFirstName.trim()}.`);
+      setSelectedStudent(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to save student changes");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const loadData = useCallback(async () => {
     const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
@@ -373,6 +482,7 @@ function TeacherClassesContent() {
                         <tr>
                           <th className="px-5 py-3">Student Name</th>
                           <th className="px-5 py-3">Admission #</th>
+                          <th className="px-5 py-3">Portal Login</th>
                           <th className="px-5 py-3">Status</th>
                           <th className="px-5 py-3 text-right">Details</th>
                         </tr>
@@ -384,16 +494,23 @@ function TeacherClassesContent() {
                             <td className="px-5 py-3.5 font-mono-tabular text-xs text-[var(--text-muted)]">
                               {st.admissionNumber}
                             </td>
+                            <td className="px-5 py-3.5 font-mono-tabular text-xs">
+                              {st.portalAccount?.username ? (
+                                <span className="text-emerald-400">{st.portalAccount.username}</span>
+                              ) : (
+                                <span className="text-[var(--text-muted)]">Not enabled</span>
+                              )}
+                            </td>
                             <td className="px-5 py-3.5">
                               <StatusBadge status={st.status}>{st.status}</StatusBadge>
                             </td>
                             <td className="px-5 py-3.5 text-right">
                               <SecondaryButton
                                 type="button"
-                                onClick={() => setSelectedStudent(st)}
+                                onClick={() => openStudentProfileModal(st)}
                                 className="py-1 px-2.5 text-[11px]"
                               >
-                                View Profile
+                                {st.scopeRole !== "SUBJECT_TEACHER" ? "Edit Profile" : "View Profile"}
                               </SecondaryButton>
                             </td>
                           </tr>
@@ -819,7 +936,7 @@ function TeacherClassesContent() {
         </form>
       </ModalDialog>
 
-      {/* Pure Student Profile Modal (Personal & Enrollment Details Only) */}
+      {/* Student Profile & Portal Credentials Modal */}
       <ModalDialog
         open={Boolean(selectedStudent)}
         onClose={() => setSelectedStudent(null)}
@@ -831,89 +948,238 @@ function TeacherClassesContent() {
         }
         maxWidth="max-w-lg"
       >
-        {selectedStudent && (
-          <div className="space-y-4 text-xs">
+        {selectedStudent && selectedStudent.scopeRole !== "SUBJECT_TEACHER" ? (
+          <form onSubmit={handleSaveStudentProfile} autoComplete="off" className="space-y-4 text-xs">
             <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
-                <span>Student Bio & Enrollment Record</span>
+                <span>Edit Bio, Contact &amp; Portal Login</span>
               </div>
               <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/30">
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  First Name
-                </p>
-                <p className="font-semibold text-sm mt-0.5">{selectedStudent.firstName}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold block">First Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editFirstName}
+                  onChange={(e) => setEditFirstName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Last Name
-                </p>
-                <p className="font-semibold text-sm mt-0.5">{selectedStudent.lastName}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Last Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editLastName}
+                  onChange={(e) => setEditLastName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Middle Name
-                </p>
-                <p className="font-medium mt-0.5">{selectedStudent.middleName || "—"}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Middle Name</label>
+                <input
+                  type="text"
+                  value={editMiddleName}
+                  onChange={(e) => setEditMiddleName(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Preferred Name
-                </p>
-                <p className="font-medium mt-0.5">{selectedStudent.preferredName || "—"}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Preferred Name</label>
+                <input
+                  type="text"
+                  value={editPreferredName}
+                  onChange={(e) => setEditPreferredName(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Admission Number
-                </p>
-                <p className="font-mono-tabular font-semibold mt-0.5">
-                  {selectedStudent.admissionNumber}
-                </p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Gender</label>
+                <select
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                >
+                  <option value="">Select gender...</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Gender
-                </p>
-                <p className="font-medium mt-0.5">{selectedStudent.gender || "—"}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Date of Birth</label>
+                <input
+                  type="date"
+                  value={editDob}
+                  onChange={(e) => setEditDob(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Date of Birth
-                </p>
-                <p className="font-mono-tabular mt-0.5">{selectedStudent.dateOfBirth || "—"}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Phone Number</label>
+                <input
+                  type="text"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Class & Session
-                </p>
-                <p className="font-medium mt-0.5">
-                  {selectedStudent.className} · {selectedStudent.sessionName}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Phone Number
-                </p>
-                <p className="font-mono-tabular mt-0.5">{selectedStudent.phoneNumber || "—"}</p>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Email
-                </p>
-                <p className="mt-0.5 break-all">{selectedStudent.email || "—"}</p>
+              <div className="space-y-1">
+                <label className="font-semibold block">Email</label>
+                <input
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
-              <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
-                Close
-              </SecondaryButton>
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">Student Portal Login</span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {selectedStudent.portalAccount
+                    ? "Portal enabled"
+                    : "Not yet enabled (set a password to enable)"}
+                </span>
+              </div>
+              <UsernameInput
+                label="Portal Username"
+                value={editUsername}
+                onChange={setEditUsername}
+                excludeAccountId={selectedStudent.portalAccount?.accountId}
+                onAvailabilityChange={setEditUsernameValid}
+              />
+              <div className="space-y-1">
+                <label className="font-semibold block">
+                  {selectedStudent.portalAccount ? "New Portal Password (Optional)" : "Portal Password"}
+                </label>
+                <PasswordInput
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder={
+                    selectedStudent.portalAccount
+                      ? "Leave blank to keep current password"
+                      : "Min 8 characters (required to enable login)"
+                  }
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              </div>
             </div>
-          </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="submit"
+                disabled={
+                  savingProfile ||
+                  !editFirstName.trim() ||
+                  !editLastName.trim() ||
+                  !editUsernameValid ||
+                  (editPassword.length > 0 && editPassword.length < 8)
+                }
+              >
+                {savingProfile ? "Saving..." : "Save Changes"}
+              </PrimaryButton>
+            </div>
+          </form>
+        ) : (
+          selectedStudent && (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--text-muted)]" />
+                  <span>Student Bio & Enrollment Record</span>
+                </div>
+                <StatusBadge status={selectedStudent.status}>{selectedStudent.status}</StatusBadge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/30">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    First Name
+                  </p>
+                  <p className="font-semibold text-sm mt-0.5">{selectedStudent.firstName}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Last Name
+                  </p>
+                  <p className="font-semibold text-sm mt-0.5">{selectedStudent.lastName}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Middle Name
+                  </p>
+                  <p className="font-medium mt-0.5">{selectedStudent.middleName || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Preferred Name
+                  </p>
+                  <p className="font-medium mt-0.5">{selectedStudent.preferredName || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Admission Number
+                  </p>
+                  <p className="font-mono-tabular font-semibold mt-0.5">
+                    {selectedStudent.admissionNumber}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Portal Username
+                  </p>
+                  <p className="font-mono-tabular font-semibold mt-0.5">
+                    {selectedStudent.portalAccount?.username || "Not enabled"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Gender
+                  </p>
+                  <p className="font-medium mt-0.5">{selectedStudent.gender || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Date of Birth
+                  </p>
+                  <p className="font-mono-tabular mt-0.5">{selectedStudent.dateOfBirth || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Phone Number
+                  </p>
+                  <p className="font-mono-tabular mt-0.5">{selectedStudent.phoneNumber || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Email
+                  </p>
+                  <p className="mt-0.5 break-all">{selectedStudent.email || "—"}</p>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <SecondaryButton type="button" onClick={() => setSelectedStudent(null)}>
+                  Close
+                </SecondaryButton>
+              </div>
+            </div>
+          )
         )}
       </ModalDialog>
 
