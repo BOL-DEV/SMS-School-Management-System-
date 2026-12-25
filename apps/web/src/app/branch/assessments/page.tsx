@@ -288,8 +288,8 @@ export default function BranchAssessmentsPage() {
   };
 
   const handleComponentChange = (idx: number, field: keyof EditableComponent, value: string) => {
-    setComponents((prev) =>
-      prev.map((c, i) => {
+    setComponents((prev) => {
+      const updated = prev.map((c, i) => {
         if (i !== idx) return c;
         if (field === "name") {
           const prevAuto = deriveComponentCode(c.name, i);
@@ -304,8 +304,51 @@ export default function BranchAssessmentsPage() {
           ...c,
           [field]: field === "code" ? value.toUpperCase().replace(/[^A-Z0-9_]/g, "") : value,
         };
-      }),
-    );
+      });
+
+      if (field === "maxScore" && value.trim() !== "") {
+        const num = Number(value);
+        const roundTwo = (n: number) => Math.round(n * 100) / 100;
+        if (Number.isFinite(num) && num > 0 && num < 100) {
+          if (updated.length === 2) {
+            const otherIdx = idx === 0 ? 1 : 0;
+            updated[otherIdx] = {
+              ...updated[otherIdx]!,
+              maxScore: String(roundTwo(100 - num)),
+            };
+          } else if (updated.length > 2) {
+            const lastIdx = updated.length - 1;
+            if (idx < lastIdx) {
+              const otherNonLastSum = updated
+                .slice(0, lastIdx)
+                .reduce((sum, item, i) => sum + (i === idx ? num : Number(item.maxScore) || 0), 0);
+              const remainingForLast = roundTwo(100 - otherNonLastSum);
+              if (remainingForLast > 0 && remainingForLast < 100) {
+                updated[lastIdx] = {
+                  ...updated[lastIdx]!,
+                  maxScore: String(remainingForLast),
+                };
+              }
+            } else {
+              const remainingForPreceding = roundTwo(100 - num);
+              if (remainingForPreceding > 0) {
+                const count = lastIdx;
+                const baseShare = roundTwo(remainingForPreceding / count);
+                let allocated = 0;
+                for (let i = 0; i < count; i += 1) {
+                  const share =
+                    i === count - 1 ? roundTwo(remainingForPreceding - allocated) : baseShare;
+                  allocated = roundTwo(allocated + share);
+                  updated[i] = { ...updated[i]!, maxScore: String(share) };
+                }
+              }
+            }
+          }
+        }
+      }
+
+      return updated;
+    });
   };
 
   const handleAddComponent = () => {
@@ -401,6 +444,53 @@ export default function BranchAssessmentsPage() {
   const lockedStructuresCount = structures.filter((s) => s.status === "LOCKED").length;
   const totalCheck = components.reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0);
   const roundedTotalCheck = Math.round(totalCheck * 100) / 100;
+
+  const isScaleDirty = (() => {
+    if (!activeScale) return true;
+    if (detectSystemFromScale(activeScale) !== scaleSystem) return true;
+    if (activeScale.bands.length !== bands.length) return true;
+    return bands.some((b, idx) => {
+      const saved = activeScale.bands[idx];
+      if (!saved) return true;
+      return (
+        b.gradeLabel.trim() !== saved.gradeLabel.trim() ||
+        Number(b.minPercentage) !== Number(saved.minPercentage) ||
+        Number(b.maxPercentage) !== Number(saved.maxPercentage) ||
+        b.remark.trim() !== (saved.remark ?? "").trim()
+      );
+    });
+  })();
+
+  const hasValidComponents = components.every((c, idx) => {
+    const code = (c.code.trim() || deriveComponentCode(c.name, idx)).toUpperCase();
+    const score = Number(c.maxScore);
+    return Boolean(c.name.trim()) && Boolean(code) && Number.isFinite(score) && score > 0;
+  });
+
+  const needsApplyToTerm = (() => {
+    if (!activeTerm || !activeScale || termSessionSubjects.length === 0) return false;
+    const editableSubjects = termSessionSubjects.filter((cs) => {
+      const existing = activeTermStructures.find((st) => st.classSubject.id === cs.id);
+      return !existing || existing.status !== "LOCKED";
+    });
+    if (editableSubjects.length === 0) return false;
+    return editableSubjects.some((cs) => {
+      const existing = activeTermStructures.find((st) => st.classSubject.id === cs.id);
+      if (!existing) return true;
+      if (existing.gradingScale.id !== activeScale.id) return true;
+      if (existing.components.length !== components.length) return true;
+      return components.some((c, idx) => {
+        const ex = existing.components[idx];
+        if (!ex) return true;
+        return (
+          c.name.trim() !== ex.name.trim() ||
+          (c.code.trim() || deriveComponentCode(c.name, idx)).toUpperCase() !==
+            ex.code.trim().toUpperCase() ||
+          Number(c.maxScore) !== Number(ex.maxScore)
+        );
+      });
+    });
+  })();
 
   return (
     <AppShell activeNav="assessments" account={account}>
@@ -583,12 +673,19 @@ export default function BranchAssessmentsPage() {
 
                 <PrimaryButton
                   type="submit"
-                  disabled={submittingScale || bands.length === 0}
+                  disabled={submittingScale || bands.length === 0 || !isScaleDirty}
+                  disabledReason={
+                    !isScaleDirty
+                      ? "This grading system configuration is already active."
+                      : undefined
+                  }
                   className="w-full"
                 >
                   {submittingScale
                     ? "Saving Grading System..."
-                    : `Use ${scaleSystem === "AF" ? "A – F" : "A1 – F9"} as Branch Grading System`}
+                    : isScaleDirty
+                      ? `Use ${scaleSystem === "AF" ? "A – F" : "A1 – F9"} as Branch Grading System`
+                      : `${scaleSystem === "AF" ? "A – F" : "A1 – F9"} Grading System Active`}
                 </PrimaryButton>
               </form>
             </SectionCard>
@@ -770,8 +867,10 @@ export default function BranchAssessmentsPage() {
                     submittingStandard ||
                     !activeTerm ||
                     !activeScale ||
+                    !hasValidComponents ||
                     roundedTotalCheck !== 100 ||
-                    termSessionSubjects.length === 0
+                    termSessionSubjects.length === 0 ||
+                    !needsApplyToTerm
                   }
                   disabledReason={
                     !activeTerm
@@ -780,15 +879,21 @@ export default function BranchAssessmentsPage() {
                         ? "Save a branch grading scale first."
                         : termSessionSubjects.length === 0
                           ? "Add subjects to at least one class in this session first."
-                          : roundedTotalCheck !== 100
-                            ? "Assessment component scores must total 100."
-                            : undefined
+                          : !hasValidComponents
+                            ? "Complete every assessment component name, code, and positive max score."
+                            : roundedTotalCheck !== 100
+                              ? "Assessment component scores must total 100."
+                              : !needsApplyToTerm
+                                ? "This assessment rule is already applied to all active-term subjects."
+                                : undefined
                   }
                   className="w-full"
                 >
                   {submittingStandard
                     ? "Applying to Term Subjects..."
-                    : "Apply Branch Standard to Active Term"}
+                    : needsApplyToTerm || !activeScale || !activeTerm
+                      ? "Apply Branch Standard to Active Term"
+                      : "Branch Standard Applied to Active Term"}
                 </PrimaryButton>
               </form>
             </SectionCard>

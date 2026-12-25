@@ -564,9 +564,17 @@ export default function BranchStudentsPage() {
                         )}
                       </td>
                       <td className="px-5 py-3.5">
-                        <StatusBadge status={latestEnrollment?.status ?? st.status} dot>
-                          {latestEnrollment ? `${st.status} · ${latestEnrollment.status}` : st.status}
-                        </StatusBadge>
+                        {(() => {
+                          const effectiveStatus =
+                            latestEnrollment && latestEnrollment.status !== "ACTIVE"
+                              ? latestEnrollment.status
+                              : st.status;
+                          return (
+                            <StatusBadge status={effectiveStatus} dot>
+                              {effectiveStatus}
+                            </StatusBadge>
+                          );
+                        })()}
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
