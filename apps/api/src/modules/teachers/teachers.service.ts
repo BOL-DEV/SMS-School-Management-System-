@@ -299,11 +299,19 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       ? await prisma.studentClassPlacement.findMany({
           where: {
             branchId: actor.branchId,
-            effectiveTo: null,
             schoolClassId: { in: uniqueClassIds },
+            OR: [
+              { effectiveTo: null },
+              {
+                studentEnrollment: {
+                  status: "COMPLETED",
+                  student: { status: "GRADUATED" },
+                },
+              },
+            ],
             studentEnrollment: {
               academicSessionId: { in: uniqueSessionIds },
-              status: "ACTIVE",
+              status: { in: ["ACTIVE", "COMPLETED"] },
             },
           },
           include: {
@@ -312,9 +320,27 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
             studentEnrollment: {
               select: {
                 id: true,
+                status: true,
                 academicSessionId: true,
                 enrollmentDate: true,
                 academicSession: { select: { id: true, name: true } },
+                promotionRecordsAsSource: {
+                  orderBy: { performedAt: "desc" },
+                  take: 1,
+                  select: {
+                    targetPlacement: {
+                      select: {
+                        schoolClassId: true,
+                        schoolClass: { select: { name: true } },
+                      },
+                    },
+                    targetEnrollment: {
+                      select: {
+                        academicSession: { select: { name: true } },
+                      },
+                    },
+                  },
+                },
                 student: {
                   select: {
                     id: true,
@@ -472,6 +498,12 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       phoneNumber: string | null;
       email: string | null;
       status: string;
+      enrollmentStatus: string;
+      promotionSummary: {
+        action: "PROMOTED" | "REPEATED" | "GRADUATED";
+        targetClassName: string | null;
+        targetSessionName: string | null;
+      } | null;
       portalAccount: { accountId: string; username: string; status: string } | null;
       schoolClassId: string;
       className: string;
@@ -512,6 +544,27 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
     const existing = scopedStudentMap.get(stu.id);
     const role: "CLASS_TEACHER" | "SUBJECT_TEACHER" | "BOTH" =
       isCt && isSt ? "BOTH" : isCt ? "CLASS_TEACHER" : "SUBJECT_TEACHER";
+    const latestPromo = pl.studentEnrollment.promotionRecordsAsSource[0] ?? null;
+    const promotionSummary: {
+      action: "PROMOTED" | "REPEATED" | "GRADUATED";
+      targetClassName: string | null;
+      targetSessionName: string | null;
+    } | null = latestPromo
+      ? {
+          action:
+            latestPromo.targetPlacement.schoolClassId === pl.schoolClass.id
+              ? "REPEATED"
+              : "PROMOTED",
+          targetClassName: latestPromo.targetPlacement.schoolClass.name,
+          targetSessionName: latestPromo.targetEnrollment.academicSession.name,
+        }
+      : pl.studentEnrollment.status === "COMPLETED" && stu.status === "GRADUATED"
+        ? {
+            action: "GRADUATED",
+            targetClassName: null,
+            targetSessionName: null,
+          }
+        : null;
     if (!existing) {
       scopedStudentMap.set(stu.id, {
         studentId: stu.id,
@@ -529,6 +582,8 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         phoneNumber: stu.phoneNumber,
         email: stu.email,
         status: stu.status,
+        enrollmentStatus: pl.studentEnrollment.status,
+        promotionSummary,
         portalAccount:
           stu.portalAccount && !stu.portalAccount.deactivatedAt
             ? {

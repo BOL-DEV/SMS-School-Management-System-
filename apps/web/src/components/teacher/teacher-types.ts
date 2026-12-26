@@ -117,6 +117,12 @@ export interface TeacherWorkspaceDto {
     phoneNumber?: string | null;
     email?: string | null;
     status: string;
+    enrollmentStatus?: string;
+    promotionSummary?: {
+      action: "PROMOTED" | "REPEATED" | "GRADUATED";
+      targetClassName: string | null;
+      targetSessionName: string | null;
+    } | null;
     portalAccount?: {
       accountId: string;
       username: string;

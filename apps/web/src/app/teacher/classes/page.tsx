@@ -593,7 +593,26 @@ function TeacherClassesContent() {
                               )}
                             </td>
                             <td className="px-5 py-3.5">
-                              <StatusBadge status={st.status}>{st.status}</StatusBadge>
+                              {st.promotionSummary ? (
+                                <StatusBadge
+                                  tone={
+                                    st.promotionSummary.action === "GRADUATED"
+                                      ? "success"
+                                      : st.promotionSummary.action === "REPEATED"
+                                        ? "warning"
+                                        : "info"
+                                  }
+                                  dot
+                                >
+                                  {st.promotionSummary.action === "PROMOTED"
+                                    ? `Promoted -> ${st.promotionSummary.targetClassName ?? "Next Class"}`
+                                    : st.promotionSummary.action === "REPEATED"
+                                      ? `Repeating${st.promotionSummary.targetSessionName ? ` (${st.promotionSummary.targetSessionName})` : ""}`
+                                      : "Graduated"}
+                                </StatusBadge>
+                              ) : (
+                                <StatusBadge status={st.status}>{st.status}</StatusBadge>
+                              )}
                             </td>
                             <td className="px-5 py-3.5 text-right">
                               <SecondaryButton

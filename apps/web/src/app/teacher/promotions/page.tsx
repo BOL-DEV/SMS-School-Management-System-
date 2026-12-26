@@ -141,7 +141,18 @@ export default function TeacherPromotionsPage() {
   const classStudents = useMemo(() => {
     if (!workspace || !activeAssignment) return [];
     return workspace.scopedStudents.filter(
-      (st) => st.schoolClassId === activeAssignment.schoolClass.id,
+      (st) =>
+        st.schoolClassId === activeAssignment.schoolClass.id &&
+        st.enrollmentStatus !== "COMPLETED",
+    );
+  }, [workspace, activeAssignment]);
+
+  const processedStudents = useMemo(() => {
+    if (!workspace || !activeAssignment) return [];
+    return workspace.scopedStudents.filter(
+      (st) =>
+        st.schoolClassId === activeAssignment.schoolClass.id &&
+        st.enrollmentStatus === "COMPLETED",
     );
   }, [workspace, activeAssignment]);
 
@@ -464,9 +475,26 @@ export default function TeacherPromotionsPage() {
             }
           >
             {classStudents.length === 0 ? (
-              <div className="p-6 text-xs text-[var(--text-muted)]">
-                All students in {activeAssignment.schoolClass.name} have been processed for{" "}
-                {activeAssignment.academicSession.name}.
+              <div className="p-6 text-xs text-[var(--text-muted)] space-y-1.5">
+                <p>
+                  All students in {activeAssignment.schoolClass.name} have been processed for{" "}
+                  {activeAssignment.academicSession.name}.
+                </p>
+                {processedStudents.length > 0 && (
+                  <p>
+                    {processedStudents.filter((s) => s.promotionSummary?.action === "PROMOTED").length}{" "}
+                    promoted,{" "}
+                    {processedStudents.filter((s) => s.promotionSummary?.action === "REPEATED").length}{" "}
+                    repeating, and{" "}
+                    {processedStudents.filter((s) => s.promotionSummary?.action === "GRADUATED").length}{" "}
+                    graduated. Next-session placements take effect when Branch Administration activates{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      {nextSession?.name ?? "the next session"}
+                    </strong>
+                    , while {activeAssignment.academicSession.name} records remain viewable under My
+                    Class and Reports.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
