@@ -1,9 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { Calendar, GraduationCap, Layers, ShieldAlert, TrendingUp } from "lucide-react";
+import {
+  Calendar,
+  GraduationCap,
+  Layers,
+  RotateCcw,
+  ShieldAlert,
+  TrendingUp,
+} from "lucide-react";
 import { evaluateGradingScale } from "@bolxolve/utils";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -13,6 +20,7 @@ import {
   PageHeader,
   PrimaryButton,
   SectionCard,
+  SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
@@ -30,12 +38,7 @@ interface ClassItem {
   name: string;
 }
 
-type RowMode = "PROMOTE" | "REPEAT" | "GRADUATE";
-
-type StudentDecision = {
-  mode: RowMode;
-  customClassId?: string;
-};
+type ActionMode = "PROMOTE" | "REPEAT" | "GRADUATE";
 
 function computeStudentCumulativeAvg(
   results: TeacherWorkspaceDto["scopedStudents"][number]["authorizedResults"],
@@ -75,9 +78,8 @@ export default function TeacherPromotionsPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
 
   const [defaultDestinationClassId, setDefaultDestinationClassId] = useState("");
-  const [rowDecisions, setRowDecisions] = useState<Record<string, StudentDecision>>({});
-
-  const [submitting, setSubmitting] = useState(false);
+  const [customClassIds, setCustomClassIds] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
@@ -96,24 +98,12 @@ export default function TeacherPromotionsPage() {
       const isGrad = Boolean(activeAssign.schoolClass.isGraduatingClass);
       const allowNext = Boolean(activeAssign.schoolClass.allowNextClassPromotion);
       const canPromoteNext = !isGrad || allowNext;
-      const defaultMode: RowMode = isGrad && !allowNext ? "GRADUATE" : "PROMOTE";
       const configuredNextId = activeAssign.schoolClass.defaultNextClassId ?? "";
       const suggestedId =
         configuredNextId ||
         (canPromoteNext ? suggestNextClassId(activeAssign.schoolClass.name, cRes.classes) : "");
 
       setDefaultDestinationClassId((prev) => prev || suggestedId);
-
-      const classStudents = ws.scopedStudents.filter(
-        (st) => st.schoolClassId === activeAssign.schoolClass.id,
-      );
-      setRowDecisions((prev) => {
-        const next: Record<string, StudentDecision> = {};
-        for (const st of classStudents) {
-          next[st.studentId] = prev[st.studentId] ?? { mode: defaultMode };
-        }
-        return next;
-      });
     }
   }, []);
 
@@ -142,16 +132,6 @@ export default function TeacherPromotionsPage() {
   const allowNextClassPromotion = Boolean(activeAssignment?.schoolClass.allowNextClassPromotion);
   const canPromoteToNext = !isGraduatingClass || allowNextClassPromotion;
   const canGraduate = isGraduatingClass;
-  const defaultMode: RowMode =
-    isGraduatingClass && !allowNextClassPromotion ? "GRADUATE" : "PROMOTE";
-
-  const actionButtons: Array<{ mode: RowMode; label: string }> = useMemo(() => {
-    const items: Array<{ mode: RowMode; label: string }> = [];
-    if (canPromoteToNext) items.push({ mode: "PROMOTE", label: "Promote" });
-    if (canGraduate) items.push({ mode: "GRADUATE", label: "Graduate" });
-    items.push({ mode: "REPEAT", label: "Repeat" });
-    return items;
-  }, [canPromoteToNext, canGraduate]);
 
   const destinationClasses = useMemo(() => {
     if (!activeAssignment) return classes;
@@ -170,96 +150,26 @@ export default function TeacherPromotionsPage() {
     return sessions.find((s) => s.id !== activeAssignment.academicSession.id) ?? null;
   }, [sessions, activeAssignment]);
 
-  const summary = useMemo(() => {
-    let promote = 0;
-    let graduate = 0;
-    let repeat = 0;
-    let missingDestination = false;
-
-    for (const st of classStudents) {
-      const dec = rowDecisions[st.studentId] ?? { mode: defaultMode };
-      if (dec.mode === "PROMOTE") {
-        promote += 1;
-        if (!(dec.customClassId || defaultDestinationClassId)) {
-          missingDestination = true;
+  const executePromotions = async (
+    key: string,
+    items: Array<
+      | { studentId: string; sourceEnrollmentId: string; action: "GRADUATE"; note: string }
+      | {
+          studentId: string;
+          sourceEnrollmentId: string;
+          action: "PROMOTE";
+          targetClassId: string;
+          note: string;
         }
-      } else if (dec.mode === "GRADUATE") {
-        graduate += 1;
-      } else {
-        repeat += 1;
-      }
-    }
-
-    return {
-      promote,
-      graduate,
-      repeat,
-      activeCount: promote + graduate + repeat,
-      needsNextSession: promote > 0 || repeat > 0,
-      missingDestination,
-    };
-  }, [classStudents, rowDecisions, defaultMode, defaultDestinationClassId]);
-
-  const buildPayloadItem = (st: TeacherWorkspaceDto["scopedStudents"][number]) => {
-    if (!activeAssignment) return null;
-    const dec = rowDecisions[st.studentId] ?? { mode: defaultMode };
-    if (dec.mode === "GRADUATE") {
-      return {
-        studentId: st.studentId,
-        sourceEnrollmentId: st.enrollmentId,
-        action: "GRADUATE" as const,
-        note: "Class Teacher graduation clearance",
-      };
-    }
-    if (dec.mode === "REPEAT") {
-      return {
-        studentId: st.studentId,
-        sourceEnrollmentId: st.enrollmentId,
-        action: "PROMOTE" as const,
-        targetClassId: activeAssignment.schoolClass.id,
-        note: "Repeating current class in next session",
-      };
-    }
-    return {
-      studentId: st.studentId,
-      sourceEnrollmentId: st.enrollmentId,
-      action: "PROMOTE" as const,
-      targetClassId: dec.customClassId || defaultDestinationClassId,
-      note: "Class Teacher promotion",
-    };
-  };
-
-  const isReadyToSubmit =
-    Boolean(activeTerm?.id && isPromotionTermActive) &&
-    summary.activeCount > 0 &&
-    !summary.missingDestination;
-
-  const setStudentMode = (studentId: string, mode: RowMode) => {
-    setRowDecisions((prev) => ({
-      ...prev,
-      [studentId]: { ...prev[studentId], mode },
-    }));
-  };
-
-  const setStudentClass = (studentId: string, classId: string) => {
-    setRowDecisions((prev) => ({
-      ...prev,
-      [studentId]: { mode: "PROMOTE", customClassId: classId },
-    }));
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!isReadyToSubmit || !activeAssignment || !activeTerm) return;
-    setSubmitting(true);
+    >,
+    needsNextSession: boolean,
+    successMessage: (targetSessionName?: string | null) => string,
+  ) => {
+    if (!activeTerm || !isPromotionTermActive || items.length === 0) return;
+    setBusyKey(key);
     setError(null);
     setNotice(null);
-
     try {
-      const items = classStudents
-        .map((st) => buildPayloadItem(st))
-        .filter((item): item is NonNullable<typeof item> => item !== null);
-
       const res = await apiFetch<{
         promotions: unknown[];
         graduated: unknown[];
@@ -268,7 +178,7 @@ export default function TeacherPromotionsPage() {
         method: "POST",
         body: JSON.stringify({
           promotionTermId: activeTerm.id,
-          ...(summary.needsNextSession
+          ...(needsNextSession
             ? nextSession
               ? { targetAcademicSessionId: nextSession.id }
               : { autoCreateNextSession: true }
@@ -276,40 +186,128 @@ export default function TeacherPromotionsPage() {
           items,
         }),
       });
-
-      const sessionText = res.targetAcademicSession
-        ? ` into ${res.targetAcademicSession.name}`
-        : "";
-      setNotice(
-        `Saved ${res.promotions.length} promotion/repeat update(s)${sessionText} and ${res.graduated.length} graduation(s).`,
-      );
-      setRowDecisions({});
+      setNotice(successMessage(res.targetAcademicSession?.name ?? null));
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to save promotions");
+      setError(err instanceof ApiClientError ? err.message : "Failed to process promotion");
     } finally {
-      setSubmitting(false);
+      setBusyKey(null);
     }
   };
 
-  const buttonToneClasses = (active: boolean, mode: RowMode) => {
-    if (!active) {
-      return "border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]";
-    }
-    if (mode === "PROMOTE") {
-      return "border border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] font-semibold";
-    }
+  const handleSingleStudent = async (
+    st: TeacherWorkspaceDto["scopedStudents"][number],
+    mode: ActionMode,
+  ) => {
+    if (!activeAssignment) return;
     if (mode === "GRADUATE") {
-      return "border border-emerald-500/50 bg-emerald-500/15 text-emerald-500 font-semibold";
+      await executePromotions(
+        `${st.studentId}:GRADUATE`,
+        [
+          {
+            studentId: st.studentId,
+            sourceEnrollmentId: st.enrollmentId,
+            action: "GRADUATE",
+            note: "Class Teacher graduation clearance",
+          },
+        ],
+        false,
+        () => `Graduated ${st.fullName}.`,
+      );
+      return;
     }
-    return "border border-amber-500/50 bg-amber-500/15 text-amber-500 font-semibold";
+
+    if (mode === "REPEAT") {
+      await executePromotions(
+        `${st.studentId}:REPEAT`,
+        [
+          {
+            studentId: st.studentId,
+            sourceEnrollmentId: st.enrollmentId,
+            action: "PROMOTE",
+            targetClassId: activeAssignment.schoolClass.id,
+            note: "Repeating current class in next session",
+          },
+        ],
+        true,
+        (sessionName) =>
+          `${st.fullName} set to repeat ${activeAssignment.schoolClass.name}${
+            sessionName ? ` in ${sessionName}` : ""
+          }.`,
+      );
+      return;
+    }
+
+    const targetClassId = customClassIds[st.studentId] || defaultDestinationClassId;
+    if (!targetClassId) {
+      setError(`Select a next class for ${st.fullName} before promoting.`);
+      return;
+    }
+    const targetClassName =
+      destinationClasses.find((c) => c.id === targetClassId)?.name ?? "next class";
+    await executePromotions(
+      `${st.studentId}:PROMOTE`,
+      [
+        {
+          studentId: st.studentId,
+          sourceEnrollmentId: st.enrollmentId,
+          action: "PROMOTE",
+          targetClassId,
+          note: "Class Teacher promotion",
+        },
+      ],
+      true,
+      (sessionName) =>
+        `Promoted ${st.fullName} to ${targetClassName}${sessionName ? ` (${sessionName})` : ""}.`,
+    );
   };
 
-  const summaryParts = [
-    summary.promote > 0 ? `${summary.promote} Promote` : null,
-    summary.graduate > 0 ? `${summary.graduate} Graduate` : null,
-    summary.repeat > 0 ? `${summary.repeat} Repeat` : null,
-  ].filter(Boolean);
+  const handlePromoteAll = async () => {
+    if (!activeAssignment || classStudents.length === 0) return;
+    const missing = classStudents.find(
+      (st) => !(customClassIds[st.studentId] || defaultDestinationClassId),
+    );
+    if (missing) {
+      setError("Select a destination class under 'Promote all to' before promoting all.");
+      return;
+    }
+    const items = classStudents.map((st) => ({
+      studentId: st.studentId,
+      sourceEnrollmentId: st.enrollmentId,
+      action: "PROMOTE" as const,
+      targetClassId: customClassIds[st.studentId] || defaultDestinationClassId,
+      note: "Class Teacher batch promotion",
+    }));
+    await executePromotions(
+      "ALL:PROMOTE",
+      items,
+      true,
+      (sessionName) =>
+        `Promoted all ${items.length} student(s) from ${activeAssignment.schoolClass.name}${
+          sessionName ? ` into ${sessionName}` : ""
+        }.`,
+    );
+  };
+
+  const handleGraduateAll = async () => {
+    if (!activeAssignment || classStudents.length === 0) return;
+    const items = classStudents.map((st) => ({
+      studentId: st.studentId,
+      sourceEnrollmentId: st.enrollmentId,
+      action: "GRADUATE" as const,
+      note: "Class Teacher batch graduation clearance",
+    }));
+    await executePromotions(
+      "ALL:GRADUATE",
+      items,
+      false,
+      () => `Graduated all ${items.length} student(s) from ${activeAssignment.schoolClass.name}.`,
+    );
+  };
+
+  const allReadyForPromoteAll =
+    classStudents.length > 0 &&
+    classStudents.every((st) => Boolean(customClassIds[st.studentId] || defaultDestinationClassId));
 
   return (
     <AppShell activeNav="promotions" account={account}>
@@ -351,7 +349,7 @@ export default function TeacherPromotionsPage() {
           }
         />
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="space-y-6">
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard
               label="Assigned Class"
@@ -369,7 +367,7 @@ export default function TeacherPromotionsPage() {
             <KpiCard
               label="Students"
               value={classStudents.length}
-              subtext={`${summary.activeCount} ready to submit`}
+              subtext="Pending decision in class"
               icon={<GraduationCap className="w-4 h-4" />}
             />
             <KpiCard
@@ -385,7 +383,7 @@ export default function TeacherPromotionsPage() {
               subtext={
                 nextSession
                   ? `${nextSession.status} session ready`
-                  : "Created automatically on save"
+                  : "Created automatically on promote"
               }
               icon={<TrendingUp className="w-4 h-4" />}
             />
@@ -393,7 +391,7 @@ export default function TeacherPromotionsPage() {
 
           <SectionCard
             title={`${activeAssignment.schoolClass.name} Students (${classStudents.length})`}
-            description="Choose Promote, Graduate, or Repeat for each student, then click Save All."
+            description="Click Promote, Repeat, or Graduate on any student directly, or use the batch action to move the entire class."
             noPadding
             actions={
               classStudents.length > 0 ? (
@@ -416,27 +414,59 @@ export default function TeacherPromotionsPage() {
                           </option>
                         ))}
                       </select>
+                      <PrimaryButton
+                        type="button"
+                        disabled={!allReadyForPromoteAll || Boolean(busyKey)}
+                        onClick={() => void handlePromoteAll()}
+                        className="py-1.5 px-3 text-xs"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" />
+                        <span>
+                          {busyKey === "ALL:PROMOTE"
+                            ? "Promoting All..."
+                            : `Promote All (${classStudents.length})`}
+                        </span>
+                      </PrimaryButton>
                     </>
                   )}
-                  <PrimaryButton
-                    type="submit"
-                    disabled={!isReadyToSubmit || submitting}
-                    className="py-1.5 px-3 text-xs"
-                  >
-                    <TrendingUp className="w-3.5 h-3.5" />
-                    <span>
-                      {submitting
-                        ? "Saving..."
-                        : `Save All (${summary.activeCount})`}
-                    </span>
-                  </PrimaryButton>
+                  {canGraduate &&
+                    (!canPromoteToNext ? (
+                      <PrimaryButton
+                        type="button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void handleGraduateAll()}
+                        className="py-1.5 px-3 text-xs"
+                      >
+                        <GraduationCap className="w-3.5 h-3.5" />
+                        <span>
+                          {busyKey === "ALL:GRADUATE"
+                            ? "Graduating All..."
+                            : `Graduate All (${classStudents.length})`}
+                        </span>
+                      </PrimaryButton>
+                    ) : (
+                      <SecondaryButton
+                        type="button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void handleGraduateAll()}
+                        className="py-1.5 px-3 text-xs"
+                      >
+                        <GraduationCap className="w-3.5 h-3.5" />
+                        <span>
+                          {busyKey === "ALL:GRADUATE"
+                            ? "Graduating All..."
+                            : `Graduate All (${classStudents.length})`}
+                        </span>
+                      </SecondaryButton>
+                    ))}
                 </div>
               ) : undefined
             }
           >
             {classStudents.length === 0 ? (
               <div className="p-6 text-xs text-[var(--text-muted)]">
-                No active students remaining in {activeAssignment.schoolClass.name}.
+                All students in {activeAssignment.schoolClass.name} have been processed for{" "}
+                {activeAssignment.academicSession.name}.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -445,8 +475,8 @@ export default function TeacherPromotionsPage() {
                     <tr>
                       <th className="px-5 py-3">Student</th>
                       <th className="px-5 py-3 text-right">Cumulative Avg</th>
-                      <th className="px-5 py-3">Decision</th>
-                      <th className="px-5 py-3">Next Placement</th>
+                      {canPromoteToNext && <th className="px-5 py-3">Next Class</th>}
+                      <th className="px-5 py-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -456,8 +486,8 @@ export default function TeacherPromotionsPage() {
                         avg !== null && (workspace?.gradingBands?.length ?? 0) > 0
                           ? (evaluateGradingScale(avg, workspace!.gradingBands!)?.gradeLabel ?? null)
                           : null;
-                      const dec = rowDecisions[st.studentId] ?? { mode: defaultMode };
-                      const effectiveClassId = dec.customClassId || defaultDestinationClassId;
+                      const effectiveClassId =
+                        customClassIds[st.studentId] || defaultDestinationClassId;
                       return (
                         <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/35">
                           <td className="px-5 py-3.5">
@@ -480,42 +510,18 @@ export default function TeacherPromotionsPage() {
                               "—"
                             )}
                           </td>
-                          <td className="px-5 py-3.5">
-                            <div
-                              className="inline-flex flex-wrap items-center gap-1.5"
-                              role="group"
-                              aria-label={`Action for ${st.fullName}`}
-                            >
-                              {actionButtons.map((btn) => (
-                                <button
-                                  key={btn.mode}
-                                  type="button"
-                                  onClick={() => setStudentMode(st.studentId, btn.mode)}
-                                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] text-xs transition-colors ${buttonToneClasses(
-                                    dec.mode === btn.mode,
-                                    btn.mode,
-                                  )}`}
-                                >
-                                  {btn.label}
-                                </button>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            {dec.mode === "GRADUATE" ? (
-                              <StatusBadge tone="success" dot>
-                                Graduating (Leaving School)
-                              </StatusBadge>
-                            ) : dec.mode === "REPEAT" ? (
-                              <StatusBadge tone="warning" dot>
-                                Repeating {activeAssignment.schoolClass.name}
-                              </StatusBadge>
-                            ) : (
+                          {canPromoteToNext && (
+                            <td className="px-5 py-3.5">
                               <select
                                 aria-label={`Next Class for ${st.fullName}`}
                                 value={effectiveClassId}
-                                onChange={(e) => setStudentClass(st.studentId, e.target.value)}
-                                className="px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium min-w-[160px]"
+                                onChange={(e) =>
+                                  setCustomClassIds((prev) => ({
+                                    ...prev,
+                                    [st.studentId]: e.target.value,
+                                  }))
+                                }
+                                className="px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium min-w-[150px]"
                               >
                                 <option value="">Select next class...</option>
                                 {destinationClasses.map((c) => (
@@ -524,7 +530,69 @@ export default function TeacherPromotionsPage() {
                                   </option>
                                 ))}
                               </select>
-                            )}
+                            </td>
+                          )}
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                              {canPromoteToNext && (
+                                <PrimaryButton
+                                  type="button"
+                                  disabled={!effectiveClassId || Boolean(busyKey)}
+                                  onClick={() => void handleSingleStudent(st, "PROMOTE")}
+                                  className="py-1 px-2.5 text-xs"
+                                >
+                                  <TrendingUp className="w-3 h-3" />
+                                  <span>
+                                    {busyKey === `${st.studentId}:PROMOTE`
+                                      ? "Promoting..."
+                                      : "Promote"}
+                                  </span>
+                                </PrimaryButton>
+                              )}
+                              {canGraduate &&
+                                (!canPromoteToNext ? (
+                                  <PrimaryButton
+                                    type="button"
+                                    disabled={Boolean(busyKey)}
+                                    onClick={() => void handleSingleStudent(st, "GRADUATE")}
+                                    className="py-1 px-2.5 text-xs"
+                                  >
+                                    <GraduationCap className="w-3 h-3" />
+                                    <span>
+                                      {busyKey === `${st.studentId}:GRADUATE`
+                                        ? "Graduating..."
+                                        : "Graduate"}
+                                    </span>
+                                  </PrimaryButton>
+                                ) : (
+                                  <SecondaryButton
+                                    type="button"
+                                    disabled={Boolean(busyKey)}
+                                    onClick={() => void handleSingleStudent(st, "GRADUATE")}
+                                    className="py-1 px-2.5 text-xs"
+                                  >
+                                    <GraduationCap className="w-3 h-3" />
+                                    <span>
+                                      {busyKey === `${st.studentId}:GRADUATE`
+                                        ? "Graduating..."
+                                        : "Graduate"}
+                                    </span>
+                                  </SecondaryButton>
+                                ))}
+                              <SecondaryButton
+                                type="button"
+                                disabled={Boolean(busyKey)}
+                                onClick={() => void handleSingleStudent(st, "REPEAT")}
+                                className="py-1 px-2.5 text-xs"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>
+                                  {busyKey === `${st.studentId}:REPEAT`
+                                    ? "Saving..."
+                                    : "Repeat"}
+                                </span>
+                              </SecondaryButton>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -534,26 +602,7 @@ export default function TeacherPromotionsPage() {
               </div>
             )}
           </SectionCard>
-
-          {classStudents.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-[var(--text-muted)]">
-                {summaryParts.length > 0 ? summaryParts.join(" · ") : "No students selected"}
-                {summary.missingDestination
-                  ? " — choose a next class at top right or per student."
-                  : ""}
-              </p>
-              <PrimaryButton type="submit" disabled={!isReadyToSubmit || submitting}>
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>
-                  {submitting
-                    ? "Saving Promotions..."
-                    : `Save Promotions (${summary.activeCount})`}
-                </span>
-              </PrimaryButton>
-            </div>
-          )}
-        </form>
+        </div>
       )}
     </AppShell>
   );
