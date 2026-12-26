@@ -303,8 +303,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
   const canTeach = Boolean(
     account &&
       (account.permissions.includes("results.enter") ||
-        account.permissions.includes("results.review") ||
-        account.permissions.includes("students.promote")),
+        account.permissions.includes("results.review")),
   );
 
   const isPureTeacher = Boolean(
@@ -551,6 +550,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       show:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
+        canTeach &&
         hasPerm("students.promote") &&
         Boolean(account?.branchActiveTermIsPromotion),
     },
