@@ -168,6 +168,20 @@ export default function ResultsConsolePage() {
   const branchApprovalCount = sheets.filter((s) => s.status === "UNDER_BRANCH_REVIEW").length;
   const publishedCount = sheets.filter((s) => s.status === "PUBLISHED").length;
 
+  const canApproveResults = Boolean(
+    account?.permissions.includes("results.approve") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canPublishResults = Boolean(
+    account?.permissions.includes("results.publish") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canSyncRoster = Boolean(
+    account?.permissions.includes("results.sync_roster") ||
+      account?.permissions.includes("results.approve") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+
   const uniqueTerms = Array.from(
     new Map(sheets.map((s) => [s.academicTerm.id, s.academicTerm.name])).entries(),
   );
@@ -342,7 +356,7 @@ export default function ResultsConsolePage() {
             actions={
               selected ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {EDITABLE_STATUSES.has(selected.status) && (
+                  {canSyncRoster && EDITABLE_STATUSES.has(selected.status) && (
                     <SecondaryButton
                       type="button"
                       onClick={() =>
@@ -358,7 +372,7 @@ export default function ResultsConsolePage() {
                       <span>Sync Roster</span>
                     </SecondaryButton>
                   )}
-                  {selected.status === "UNDER_BRANCH_REVIEW" && (
+                  {canApproveResults && selected.status === "UNDER_BRANCH_REVIEW" && (
                     <>
                       <SecondaryButton
                         type="button"
@@ -385,7 +399,7 @@ export default function ResultsConsolePage() {
                       </PrimaryButton>
                     </>
                   )}
-                  {selected.status === "APPROVED" && (
+                  {canPublishResults && selected.status === "APPROVED" && (
                     <PrimaryButton
                       type="button"
                       onClick={() =>
