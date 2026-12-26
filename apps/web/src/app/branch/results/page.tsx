@@ -35,6 +35,7 @@ interface SheetSummary {
   resultEntryModeSnapshot: string;
   approvalModeSnapshot: string;
   currentVersion: number;
+  teacherName?: string | null;
   classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
   academicTerm: { id: string; name: string; status?: string };
 }
@@ -43,6 +44,7 @@ interface SheetDetail {
   id: string;
   status: string;
   currentVersion: number;
+  teacherName?: string | null;
   resultEntryModeSnapshot?: string;
   approvalModeSnapshot?: string;
   classSubject?: { schoolClass: { name: string }; subject: { name: string; code: string } };
@@ -194,7 +196,8 @@ export default function ResultsConsolePage() {
       !q ||
       s.classSubject.schoolClass.name.toLowerCase().includes(q) ||
       s.classSubject.subject.name.toLowerCase().includes(q) ||
-      s.classSubject.subject.code.toLowerCase().includes(q);
+      s.classSubject.subject.code.toLowerCase().includes(q) ||
+      (s.teacherName ?? "").toLowerCase().includes(q);
     return matchesStatus && matchesTerm && matchesSearch;
   });
 
@@ -288,7 +291,7 @@ export default function ResultsConsolePage() {
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter class or subject..."
+                  placeholder="Filter class, subject, or teacher..."
                   className="w-full pl-8 pr-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                 />
               </div>
@@ -312,7 +315,7 @@ export default function ResultsConsolePage() {
                     <StatusBadge status={s.status}>{statusLabel(s.status)}</StatusBadge>
                   </div>
                   <p className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                    {s.academicTerm.name} · {s.resultEntryModeSnapshot}
+                    {s.academicTerm.name} · {s.teacherName ?? "Unassigned"}
                   </p>
                 </button>
               ))}
@@ -348,7 +351,7 @@ export default function ResultsConsolePage() {
             }
             description={
               selected
-                ? `${selected.academicTerm?.name ?? ""} · ${selected.studentSubjectResults.length} student row(s)`
+                ? `${selected.academicTerm?.name ?? ""} · Teacher: ${selected.teacherName ?? "Unassigned"} · ${selected.studentSubjectResults.length} student row(s)`
                 : "Select a result sheet on the left to inspect scores and approve or publish."
             }
             className="lg:col-span-2"

@@ -305,7 +305,7 @@ export async function listResultSheets(
     teacherScopeFilter = orFilters.length > 0 ? { OR: orFilters } : { id: { in: [] } };
   }
 
-  return prisma.resultSheet.findMany({
+  const sheets = await prisma.resultSheet.findMany({
     where: {
       branchId,
       ...(filters.academicTermId ? { academicTermId: filters.academicTermId } : {}),
@@ -317,6 +317,14 @@ export async function listResultSheets(
         include: {
           schoolClass: { select: { id: true, name: true, code: true } },
           subject: { select: { id: true, name: true, code: true } },
+          teachingAssignments: {
+            where: { status: "ACTIVE" },
+            include: {
+              teacherProfile: {
+                include: { account: { select: { fullName: true } } },
+              },
+            },
+          },
         },
       },
       academicTerm: { select: { id: true, name: true, sequenceNumber: true, status: true } },
@@ -324,6 +332,55 @@ export async function listResultSheets(
       _count: { select: { studentSubjectResults: true, versions: true } },
     },
     orderBy: { updatedAt: "desc" },
+  });
+
+  const classSessionPairs = Array.from(
+    new Set(
+      sheets.map((s) => `${s.classSubject.schoolClassId}:${s.classSubject.academicSessionId}`),
+    ),
+  );
+  const ctas =
+    classSessionPairs.length > 0
+      ? await prisma.classTeacherAssignment.findMany({
+          where: {
+            branchId,
+            status: "ACTIVE",
+            OR: classSessionPairs.map((k) => {
+              const [schoolClassId, academicSessionId] = k.split(":");
+              return { schoolClassId, academicSessionId };
+            }),
+          },
+          include: {
+            teacherProfile: {
+              include: { account: { select: { fullName: true } } },
+            },
+          },
+        })
+      : [];
+
+  return sheets.map((s) => {
+    let teacherName: string | null = null;
+    if (s.resultEntryModeSnapshot === "SUBJECT_TEACHER") {
+      const taMatch =
+        s.classSubject.teachingAssignments.find((ta) =>
+          armFilterCompatible(s.classArmId, ta.classArmId),
+        ) ?? s.classSubject.teachingAssignments[0];
+      teacherName = taMatch?.teacherProfile.account.fullName ?? null;
+    } else {
+      const ctaMatch = ctas.find(
+        (c) =>
+          c.schoolClassId === s.classSubject.schoolClassId &&
+          c.academicSessionId === s.classSubject.academicSessionId &&
+          armFilterCompatible(s.classArmId, c.classArmId),
+      );
+      teacherName = ctaMatch?.teacherProfile.account.fullName ?? null;
+    }
+    const { teachingAssignments: _ta, ...restClassSubject } = s.classSubject;
+    return {
+      ...s,
+      classSubject: restClassSubject,
+      teacherName,
+    };
   });
 }
 
@@ -342,6 +399,14 @@ export async function getResultSheetDetail(
         include: {
           schoolClass: { select: { id: true, name: true, code: true } },
           subject: { select: { id: true, name: true, code: true } },
+          teachingAssignments: {
+            where: { status: "ACTIVE" },
+            include: {
+              teacherProfile: {
+                include: { account: { select: { fullName: true } } },
+              },
+            },
+          },
         },
       },
       academicTerm: true,
@@ -375,7 +440,38 @@ export async function getResultSheetDetail(
   if (!sheet) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Result sheet not found in branch");
   }
-  return sheet;
+
+  let teacherName: string | null = null;
+  if (sheet.resultEntryModeSnapshot === "SUBJECT_TEACHER") {
+    const taMatch =
+      sheet.classSubject.teachingAssignments.find((ta) =>
+        armFilterCompatible(sheet.classArmId, ta.classArmId),
+      ) ?? sheet.classSubject.teachingAssignments[0];
+    teacherName = taMatch?.teacherProfile.account.fullName ?? null;
+  } else {
+    const ctas = await prisma.classTeacherAssignment.findMany({
+      where: {
+        branchId,
+        schoolClassId: sheet.classSubject.schoolClassId,
+        academicSessionId: sheet.classSubject.academicSessionId,
+        status: "ACTIVE",
+      },
+      include: {
+        teacherProfile: {
+          include: { account: { select: { fullName: true } } },
+        },
+      },
+    });
+    const ctaMatch = ctas.find((c) => armFilterCompatible(sheet.classArmId, c.classArmId));
+    teacherName = ctaMatch?.teacherProfile.account.fullName ?? null;
+  }
+
+  const { teachingAssignments: _ta, ...restClassSubject } = sheet.classSubject;
+  return {
+    ...sheet,
+    classSubject: restClassSubject,
+    teacherName,
+  };
 }
 
 async function syncRosterIntoSheetTx(
