@@ -782,172 +782,194 @@ function TeacherClassesContent() {
                 .filter((x) => x.avg !== null)
                 .map((x) => ({ key: x.st.studentId, score: x.avg! })),
             );
-            return (
-              <div className="space-y-6">
-                <SectionCard
-                  title={`Student Cumulative Results (${classStudents.length})`}
-                  description="Session-wide cumulative averages across every subject and term, or filter to a specific term."
-                  actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label="Filter results by term"
-                        value={resultsTermFilter}
-                        onChange={(e) => setResultsTermFilter(e.target.value)}
-                        className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+            const studentCumulativeResultsCard = (
+              <SectionCard
+                key="student-cumulative-results"
+                title={`Student Cumulative Results (${classStudents.length})`}
+                description="Session-wide cumulative averages across every subject and term, or filter to a specific term."
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Filter results by term"
+                      value={resultsTermFilter}
+                      onChange={(e) => setResultsTermFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                    >
+                      <option value="cumulative">Cumulative (All Terms)</option>
+                      {sessionTerms.map((term) => (
+                        <option key={term.id} value={term.id}>
+                          {term.name}
+                        </option>
+                      ))}
+                    </select>
+                    {activeAssignment && workspace?.activeTerm && (
+                      <PrimaryButton
+                        type="button"
+                        disabled={releasing}
+                        onClick={() => void handlePartialRelease()}
+                        className="py-1.5 px-3 text-xs"
                       >
-                        <option value="cumulative">Cumulative (All Terms)</option>
-                        {sessionTerms.map((term) => (
-                          <option key={term.id} value={term.id}>
-                            {term.name}
-                          </option>
-                        ))}
-                      </select>
-                      {activeAssignment && workspace?.activeTerm && (
-                        <PrimaryButton
-                          type="button"
-                          disabled={releasing}
-                          onClick={() => void handlePartialRelease()}
-                          className="py-1.5 px-3 text-xs"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>{releasing ? "Releasing..." : "Release Partial Results"}</span>
-                        </PrimaryButton>
-                      )}
-                    </div>
-                  }
-                  noPadding
-                >
-                  {classStudents.length === 0 ? (
-                    <div className="p-6 text-xs text-[var(--text-muted)]">
-                      No students enrolled in {activeAssignment.schoolClass.name} yet.
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <tr>
-                            <th className="px-5 py-3">Student</th>
-                            <th className="px-5 py-3">Admission #</th>
-                            <th className="px-5 py-3">Subjects Scored</th>
-                            <th className="px-5 py-3 text-right">
-                              {resultsTermFilter === "cumulative"
-                                ? "Cumulative Average"
-                                : "Term Average"}
-                            </th>
-                            <th className="px-5 py-3">Class Pos</th>
-                            <th className="px-5 py-3 text-right">Breakdown</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {studentRowsWithAvg.map(({ st, avg, distinctSubjects }) => {
-                            const posLabel = generalPositionMap.get(st.studentId)?.ordinal ?? "—";
-                            return (
-                              <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
-                                <td className="px-5 py-3.5 font-semibold">{st.fullName}</td>
-                                <td className="px-5 py-3.5 font-mono-tabular text-xs text-[var(--text-muted)]">
-                                  {st.admissionNumber}
-                                </td>
-                                <td className="px-5 py-3.5 font-mono-tabular text-xs">
-                                  {distinctSubjects} / {activeMetric?.subjectCount ?? 0}
-                                </td>
-                                <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
-                                  {avg !== null ? avg.toFixed(1) : "—"}
-                                </td>
-                                <td className="px-5 py-3.5 font-mono-tabular text-xs font-semibold">
-                                  {posLabel}
-                                </td>
-                                <td className="px-5 py-3.5 text-right">
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{releasing ? "Releasing..." : "Release Partial Results"}</span>
+                      </PrimaryButton>
+                    )}
+                  </div>
+                }
+                noPadding
+              >
+                {classStudents.length === 0 ? (
+                  <div className="p-6 text-xs text-[var(--text-muted)]">
+                    No students enrolled in {activeAssignment.schoolClass.name} yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-5 py-3">Student</th>
+                          <th className="px-5 py-3">Admission #</th>
+                          <th className="px-5 py-3">Subjects Scored</th>
+                          <th className="px-5 py-3 text-right">
+                            {resultsTermFilter === "cumulative"
+                              ? "Cumulative Average"
+                              : "Term Average"}
+                          </th>
+                          <th className="px-5 py-3">Class Pos</th>
+                          <th className="px-5 py-3 text-right">Breakdown</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {studentRowsWithAvg.map(({ st, avg, distinctSubjects }) => {
+                          const posLabel = generalPositionMap.get(st.studentId)?.ordinal ?? "—";
+                          return (
+                            <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
+                              <td className="px-5 py-3.5 font-semibold">{st.fullName}</td>
+                              <td className="px-5 py-3.5 font-mono-tabular text-xs text-[var(--text-muted)]">
+                                {st.admissionNumber}
+                              </td>
+                              <td className="px-5 py-3.5 font-mono-tabular text-xs">
+                                {distinctSubjects} / {activeMetric?.subjectCount ?? 0}
+                              </td>
+                              <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold">
+                                {avg !== null ? avg.toFixed(1) : "—"}
+                              </td>
+                              <td className="px-5 py-3.5 font-mono-tabular text-xs font-semibold">
+                                {posLabel}
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => setSelectedResultStudent(st)}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  View Results
+                                </SecondaryButton>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </SectionCard>
+            );
+
+            const subjectResultsCard = (
+              <SectionCard
+                key="subject-results"
+                title={`Subject Results (${activeMetric?.subjects.length ?? 0})`}
+                description={
+                  uploadWindowOpen && !isActiveTermCompleted
+                    ? "Upload, edit, and manage score sheets for each subject offered in this class."
+                    : "Submission and publication status for each subject offered in this class."
+                }
+                noPadding
+              >
+                {!activeMetric || activeMetric.subjects.length === 0 ? (
+                  <div className="p-6 text-xs text-[var(--text-muted)]">
+                    No subjects added to {activeAssignment.schoolClass.name} yet. Add subjects
+                    under the Subjects tab.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-5 py-3">Subject</th>
+                          <th className="px-5 py-3">Scores Entered</th>
+                          <th className="px-5 py-3">Status</th>
+                          <th className="px-5 py-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {activeMetric.subjects.map((sub) => {
+                          const progress = describeSubjectResultProgress(sub);
+                          const pct =
+                            sub.totalRows > 0
+                              ? Math.min(100, Math.round((sub.scoredCount / sub.totalRows) * 100))
+                              : 0;
+                          return (
+                            <tr
+                              key={sub.classSubjectId}
+                              className="hover:bg-[var(--bg-surface-container)]/40"
+                            >
+                              <td className="px-5 py-3.5 font-semibold">{sub.subjectName}</td>
+                              <td className="px-5 py-3.5">
+                                <div className="flex items-center gap-3 max-w-xs">
+                                  <div className="h-1.5 flex-1 rounded-full bg-[var(--bg-surface-container)] overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[var(--brand-primary)] transition-all"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="font-mono-tabular text-xs text-[var(--text-muted)] whitespace-nowrap">
+                                    {sub.scoredCount} / {sub.totalRows}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-5 py-3.5">
+                                <StatusBadge tone={progress.tone} dot>
+                                  {progress.label}
+                                </StatusBadge>
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                {canEditSubjectSheet(sub.classSubjectId) || sub.sheetId !== null ? (
                                   <SecondaryButton
                                     type="button"
-                                    onClick={() => setSelectedResultStudent(st)}
+                                    onClick={() => setActiveSheetSubjectId(sub.classSubjectId)}
                                     className="py-1 px-2.5 text-[11px]"
                                   >
-                                    View Results
+                                    <Edit3 className="w-3 h-3" />
+                                    <span>{describeSheetActionLabel(sub)}</span>
                                   </SecondaryButton>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </SectionCard>
+                                ) : (
+                                  <span className="text-xs text-[var(--text-muted)]">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </SectionCard>
+            );
 
-                <SectionCard
-                  title={`Subject Result Progress (${activeMetric?.subjects.length ?? 0})`}
-                  description="Live submission and approval status for each subject offered in this class."
-                  noPadding
-                >
-                  {!activeMetric || activeMetric.subjects.length === 0 ? (
-                    <div className="p-6 text-xs text-[var(--text-muted)]">
-                      No subjects added to {activeAssignment.schoolClass.name} yet. Add subjects
-                      under the Subjects tab.
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <tr>
-                            <th className="px-5 py-3">Subject</th>
-                            <th className="px-5 py-3">Scores Entered</th>
-                            <th className="px-5 py-3">Result Progress</th>
-                            <th className="px-5 py-3 text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {activeMetric.subjects.map((sub) => {
-                            const progress = describeSubjectResultProgress(sub);
-                            const pct =
-                              sub.totalRows > 0
-                                ? Math.min(100, Math.round((sub.scoredCount / sub.totalRows) * 100))
-                                : 0;
-                            return (
-                              <tr
-                                key={sub.classSubjectId}
-                                className="hover:bg-[var(--bg-surface-container)]/40"
-                              >
-                                <td className="px-5 py-3.5 font-semibold">{sub.subjectName}</td>
-                                <td className="px-5 py-3.5">
-                                  <div className="flex items-center gap-3 max-w-xs">
-                                    <div className="h-1.5 flex-1 rounded-full bg-[var(--bg-surface-container)] overflow-hidden">
-                                      <div
-                                        className="h-full rounded-full bg-[var(--brand-primary)] transition-all"
-                                        style={{ width: `${pct}%` }}
-                                      />
-                                    </div>
-                                    <span className="font-mono-tabular text-xs text-[var(--text-muted)] whitespace-nowrap">
-                                      {sub.scoredCount} / {sub.totalRows}
-                                    </span>
-                                  </div>
-                                </td>
-                                <td className="px-5 py-3.5">
-                                  <StatusBadge tone={progress.tone} dot>
-                                    {progress.label}
-                                  </StatusBadge>
-                                </td>
-                                <td className="px-5 py-3.5 text-right">
-                                  {canEditSubjectSheet(sub.classSubjectId) || sub.sheetId !== null ? (
-                                    <SecondaryButton
-                                      type="button"
-                                      onClick={() => setActiveSheetSubjectId(sub.classSubjectId)}
-                                      className="py-1 px-2.5 text-[11px]"
-                                    >
-                                      <Edit3 className="w-3 h-3" />
-                                      <span>{describeSheetActionLabel(sub)}</span>
-                                    </SecondaryButton>
-                                  ) : (
-                                    <span className="text-xs text-[var(--text-muted)]">—</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </SectionCard>
+            return (
+              <div className="space-y-6">
+                {uploadWindowOpen ? (
+                  <>
+                    {subjectResultsCard}
+                    {studentCumulativeResultsCard}
+                  </>
+                ) : (
+                  <>
+                    {studentCumulativeResultsCard}
+                    {subjectResultsCard}
+                  </>
+                )}
               </div>
             );
           })()}

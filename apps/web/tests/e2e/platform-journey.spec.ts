@@ -207,7 +207,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   await page.getByRole("button", { name: "Results", exact: true }).click();
   await expect(page.getByText(/Student Cumulative Results/i)).toBeVisible();
-  await expect(page.getByText(/Subject Result Progress/i)).toBeVisible();
+  await expect(page.getByText(/Subject Results/i)).toBeVisible();
   await expect(page.getByText(/Subject Score Sheets/i)).toHaveCount(0);
 
   // Verify Teacher Promotions shows only when active term is promotional, with simplified action buttons
