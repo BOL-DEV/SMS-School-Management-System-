@@ -74,11 +74,8 @@ function TeacherClassesContent() {
   const [selectedSessionId, setSelectedSessionId] = useState(
     () => searchParams.get("sessionId") ?? "",
   );
-  const [selectedTermId, setSelectedTermId] = useState(() => searchParams.get("termId") ?? "");
   const selectedSessionRef = useRef(selectedSessionId);
-  const selectedTermRef = useRef(selectedTermId);
   selectedSessionRef.current = selectedSessionId;
-  selectedTermRef.current = selectedTermId;
   const initialTabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<"students" | "subjects" | "results" | "activity">(
     initialTabParam === "subjects" ||
@@ -245,53 +242,27 @@ function TeacherClassesContent() {
     }
   };
 
-  const loadData = useCallback(
-    async (
-      sessionOverride?: string,
-      termOverride?: string,
-    ) => {
-      const targetSid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
-      const targetTid = termOverride !== undefined ? termOverride : selectedTermRef.current;
-      const ws = await apiFetch<TeacherWorkspaceDto>(
-        buildTeacherWorkspaceApiPath(targetSid || undefined, targetTid || undefined),
-      );
-      setWorkspace(ws);
-      const resolvedSid = ws.activeSession?.id ?? "";
-      const resolvedTid = ws.activeTerm?.id ?? "";
-      selectedSessionRef.current = resolvedSid;
-      selectedTermRef.current = resolvedTid;
-      setSelectedSessionId(resolvedSid);
-      setSelectedTermId(resolvedTid);
-    },
-    [],
-  );
+  const loadData = useCallback(async (sessionOverride?: string) => {
+    const targetSid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
+    const ws = await apiFetch<TeacherWorkspaceDto>(
+      buildTeacherWorkspaceApiPath(targetSid || undefined),
+    );
+    setWorkspace(ws);
+    const resolvedSid = ws.activeSession?.id ?? "";
+    selectedSessionRef.current = resolvedSid;
+    setSelectedSessionId(resolvedSid);
+  }, []);
 
   const handleSessionChange = async (nextSessionId: string) => {
     selectedSessionRef.current = nextSessionId;
-    selectedTermRef.current = "";
     setSelectedSessionId(nextSessionId);
-    setSelectedTermId("");
     setActiveSheetSubjectId(null);
     setSelectedStudent(null);
     setSelectedResultStudent(null);
     setResultsTermFilter("cumulative");
     setLoading(true);
     try {
-      await loadData(nextSessionId, "");
-    } catch (err) {
-      if (err instanceof ApiClientError) setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleTermChange = async (nextTermId: string) => {
-    selectedTermRef.current = nextTermId;
-    setSelectedTermId(nextTermId);
-    setActiveSheetSubjectId(null);
-    setLoading(true);
-    try {
-      await loadData(selectedSessionRef.current, nextTermId);
+      await loadData(nextSessionId);
     } catch (err) {
       if (err instanceof ApiClientError) setError(err.message);
     } finally {
@@ -504,7 +475,11 @@ function TeacherClassesContent() {
         subtitle={
           activeAssignment && workspace
             ? `${activeAssignment.academicSession.name}${
-                workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : " · No active term yet"
+                isHistoricalSession
+                  ? ""
+                  : workspace.activeTerm
+                    ? ` · ${workspace.activeTerm.name}`
+                    : " · No active term yet"
               }`
             : "Class-wide academic oversight, subject progress, and student records."
         }
@@ -531,9 +506,6 @@ function TeacherClassesContent() {
                 workspace={workspace}
                 selectedSessionId={selectedSessionId}
                 onSessionChange={(sid) => void handleSessionChange(sid)}
-                selectedTermId={selectedTermId}
-                onTermChange={(tid) => void handleTermChange(tid)}
-                showTermSelector={isHistoricalSession}
               />
             </div>
           ) : undefined
