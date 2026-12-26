@@ -191,8 +191,11 @@ test(
       assert.equal(t1AfterApprove.status, 200);
       const t1RequestableIds = t1AfterApprove.data.requestableClassSubjects.map((r) => r.id);
       assert.ok(t1RequestableIds.includes(csBioS1.id), "CTA sees unassigned subject in own class");
+      assert.ok(
+        t1RequestableIds.includes(csChemS2.id),
+        "CTA can also see unassigned subjects in other classes",
+      );
       assert.ok(!t1RequestableIds.includes(cs.id), "CTA does not see already assigned subject");
-      assert.ok(!t1RequestableIds.includes(csChemS2.id), "CTA does not see subject in another class");
 
       const t2AfterApprove = await t2Client.request("GET", "/api/v1/teachers/my-workspace");
       assert.equal(t2AfterApprove.status, 200);
@@ -201,11 +204,12 @@ test(
       assert.ok(t2RequestableIds.includes(csChemS2.id), "Subject Teacher sees unassigned SS 2 subject");
       assert.ok(!t2RequestableIds.includes(cs.id), "Subject Teacher does not see already assigned subject");
 
-      // CTA cannot request unassigned subject outside their own Class Teacher class (422)
-      const t1OutOfClassReq = await t1Client.request("POST", "/api/v1/teachers/teaching-requests", {
+      // CTA can request an unassigned subject in another class (since a Class Teacher can also teach subjects elsewhere)
+      const t1OtherClassReq = await t1Client.request("POST", "/api/v1/teachers/teaching-requests", {
         classSubjectId: csChemS2.id,
+        requestMessage: "Can cover SS 2 Chemistry as Subject Teacher",
       });
-      assert.equal(t1OutOfClassReq.status, 422);
+      assert.equal(t1OtherClassReq.status, 201);
 
       // Cannot request an already-assigned subject (409)
       const t2DuplicateReq = await t2Client.request("POST", "/api/v1/teachers/teaching-requests", {

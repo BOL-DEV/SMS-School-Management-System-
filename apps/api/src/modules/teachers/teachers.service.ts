@@ -857,9 +857,6 @@ export async function getTeacherWorkspace(
             branchId: actor.branchId,
             academicSessionId: targetSession.id,
             status: "ACTIVE",
-            ...(ctaClassIds.size > 0
-              ? { schoolClassId: { in: Array.from(ctaClassIds) } }
-              : {}),
           },
           include: {
             schoolClass: { select: { id: true, name: true, code: true } },
@@ -1295,26 +1292,6 @@ export async function submitTeachingRequest(
       422,
       ERROR_CODES.CONSTRAINT_VIOLATION,
       `Cannot submit a teaching request for completed session ${classSubject.academicSession.name}.`,
-    );
-  }
-
-  const activeCtas = await prisma.classTeacherAssignment.findMany({
-    where: {
-      branchId,
-      teacherProfileId: profile.id,
-      academicSessionId: classSubject.academicSessionId,
-      status: "ACTIVE",
-    },
-    select: { schoolClassId: true },
-  });
-  if (
-    activeCtas.length > 0 &&
-    !activeCtas.some((c) => c.schoolClassId === classSubject.schoolClassId)
-  ) {
-    throw new ApiHttpError(
-      422,
-      ERROR_CODES.CONSTRAINT_VIOLATION,
-      "As a Class Teacher, you can only request unassigned subjects within your assigned class.",
     );
   }
 
