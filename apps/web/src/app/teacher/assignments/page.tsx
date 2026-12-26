@@ -21,11 +21,13 @@ import {
   TeacherSessionSwitcher,
 } from "@/components/teacher/session-switcher";
 
-interface ClassSubjectOption {
-  id: string;
-  schoolClass: { name: string };
-  subject: { name: string; code: string };
-  academicSession?: { id: string; name: string };
+function formatRequestSubjectLabel(name: string, code: string): string {
+  const normalizedName = name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  const normalizedCode = code.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  if (!normalizedCode || normalizedCode === normalizedName) {
+    return name;
+  }
+  return `${name} (${code})`;
 }
 
 export default function TeacherAssignmentsPage() {
@@ -35,7 +37,6 @@ export default function TeacherAssignmentsPage() {
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const selectedSessionRef = useRef("");
   selectedSessionRef.current = selectedSessionId;
-  const [classSubjects, setClassSubjects] = useState<ClassSubjectOption[]>([]);
   const [reqClassSubjectId, setReqClassSubjectId] = useState("");
   const [reqMessage, setReqMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -45,15 +46,13 @@ export default function TeacherAssignmentsPage() {
   const refreshData = useCallback(
     async (sessionOverride?: string) => {
       const sid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
-      const [ws, csRes] = await Promise.all([
-        apiFetch<TeacherWorkspaceDto>(buildTeacherWorkspaceApiPath(sid || undefined)),
-        apiFetch<{ classSubjects: ClassSubjectOption[] }>("/api/v1/academics/class-subjects"),
-      ]);
+      const ws = await apiFetch<TeacherWorkspaceDto>(
+        buildTeacherWorkspaceApiPath(sid || undefined),
+      );
       setWorkspace(ws);
       const resolvedSid = ws.activeSession?.id ?? "";
       selectedSessionRef.current = resolvedSid;
       setSelectedSessionId(resolvedSid);
-      setClassSubjects(csRes.classSubjects);
     },
     [],
   );
@@ -138,11 +137,9 @@ export default function TeacherAssignmentsPage() {
     ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
     : account?.branchResultEntryMode !== "CLASS_TEACHER";
 
-  const scopedClassSubjects = workspace?.activeSession?.id
-    ? classSubjects.filter(
-        (cs) => !cs.academicSession?.id || cs.academicSession.id === workspace.activeSession?.id,
-      )
-    : classSubjects;
+  const hasClassTeacherAssignment =
+    (workspace?.profile.classTeacherAssignments.length ?? 0) > 0;
+  const requestableSubjects = workspace?.requestableClassSubjects ?? [];
 
   return (
     <AppShell activeNav="teacher-assignments" account={account}>
@@ -298,30 +295,46 @@ export default function TeacherAssignmentsPage() {
 
               <SectionCard
                 title="Request Subject Allocation"
-                description="Submit a teaching request for Class Teacher or Branch Head approval."
+                description={
+                  hasClassTeacherAssignment
+                    ? "Request an unassigned subject within your assigned class."
+                    : "Request an unassigned subject from any class in the active session."
+                }
               >
                 <form onSubmit={handleSubmitRequest} className="space-y-3">
                   <select
                     required
+                    disabled={requestableSubjects.length === 0}
                     value={reqClassSubjectId}
                     onChange={(e) => setReqClassSubjectId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
                   >
-                    <option value="">Select class &amp; subject...</option>
-                    {scopedClassSubjects.map((cs) => (
+                    <option value="">
+                      {requestableSubjects.length === 0
+                        ? hasClassTeacherAssignment
+                          ? "No unassigned subjects in your class"
+                          : "No unassigned subjects available"
+                        : "Select class & subject..."}
+                    </option>
+                    {requestableSubjects.map((cs) => (
                       <option key={cs.id} value={cs.id}>
-                        {cs.schoolClass.name} · {cs.subject.name} ({cs.subject.code})
+                        {cs.schoolClass.name} ·{" "}
+                        {formatRequestSubjectLabel(cs.subject.name, cs.subject.code)}
                       </option>
                     ))}
                   </select>
                   <input
                     type="text"
+                    disabled={requestableSubjects.length === 0}
                     value={reqMessage}
                     onChange={(e) => setReqMessage(e.target.value)}
                     placeholder="Optional note for Class Teacher"
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
                   />
-                  <PrimaryButton type="submit" disabled={submitting || !reqClassSubjectId}>
+                  <PrimaryButton
+                    type="submit"
+                    disabled={submitting || !reqClassSubjectId || requestableSubjects.length === 0}
+                  >
                     {submitting ? "Submitting..." : "Submit Teaching Request"}
                   </PrimaryButton>
                 </form>

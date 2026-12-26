@@ -171,6 +171,11 @@ export interface TeacherWorkspaceDto {
     sheetStatus: string;
     createdAt: string;
   }>;
+  requestableClassSubjects?: Array<{
+    id: string;
+    schoolClass: { id: string; name: string; code: string };
+    subject: { id: string; name: string; code: string };
+  }>;
   summary: {
     classesManaged: number;
     subjectAssignments: number;

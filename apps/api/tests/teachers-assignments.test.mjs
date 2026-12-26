@@ -153,6 +153,66 @@ test(
       assert.equal(t1Approve.data.assignment.assignmentSource, "APPROVED_REQUEST");
       assert.equal(t1Approve.data.assignment.teacherProfileId, t2ProfileId);
 
+      // Verify requestableClassSubjects scoping for Class Teacher vs Subject Teacher-only
+      const cls2 = (
+        await head.request("POST", "/api/v1/academics/classes", {
+          name: "SS 2",
+          code: "SS2",
+        })
+      ).data.schoolClass;
+      const bio = (
+        await head.request("POST", "/api/v1/academics/subjects", {
+          name: "Biology",
+          code: "BIO",
+        })
+      ).data.subject;
+      const chem = (
+        await head.request("POST", "/api/v1/academics/subjects", {
+          name: "Chemistry",
+          code: "CHEM",
+        })
+      ).data.subject;
+      const csBioS1 = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: cls.id,
+          subjectId: bio.id,
+          academicSessionId: session.id,
+        })
+      ).data.classSubject;
+      const csChemS2 = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: cls2.id,
+          subjectId: chem.id,
+          academicSessionId: session.id,
+        })
+      ).data.classSubject;
+
+      const t1AfterApprove = await t1Client.request("GET", "/api/v1/teachers/my-workspace");
+      assert.equal(t1AfterApprove.status, 200);
+      const t1RequestableIds = t1AfterApprove.data.requestableClassSubjects.map((r) => r.id);
+      assert.ok(t1RequestableIds.includes(csBioS1.id), "CTA sees unassigned subject in own class");
+      assert.ok(!t1RequestableIds.includes(cs.id), "CTA does not see already assigned subject");
+      assert.ok(!t1RequestableIds.includes(csChemS2.id), "CTA does not see subject in another class");
+
+      const t2AfterApprove = await t2Client.request("GET", "/api/v1/teachers/my-workspace");
+      assert.equal(t2AfterApprove.status, 200);
+      const t2RequestableIds = t2AfterApprove.data.requestableClassSubjects.map((r) => r.id);
+      assert.ok(t2RequestableIds.includes(csBioS1.id), "Subject Teacher sees unassigned SS 1 subject");
+      assert.ok(t2RequestableIds.includes(csChemS2.id), "Subject Teacher sees unassigned SS 2 subject");
+      assert.ok(!t2RequestableIds.includes(cs.id), "Subject Teacher does not see already assigned subject");
+
+      // CTA cannot request unassigned subject outside their own Class Teacher class (422)
+      const t1OutOfClassReq = await t1Client.request("POST", "/api/v1/teachers/teaching-requests", {
+        classSubjectId: csChemS2.id,
+      });
+      assert.equal(t1OutOfClassReq.status, 422);
+
+      // Cannot request an already-assigned subject (409)
+      const t2DuplicateReq = await t2Client.request("POST", "/api/v1/teachers/teaching-requests", {
+        classSubjectId: cs.id,
+      });
+      assert.equal(t2DuplicateReq.status, 409);
+
       // Multi-session flexibility: create and activate a second session where Teacher 1 transitions
       // from Class Teacher (SS 1 in 2026/2027) to ONLY Subject Teacher (Further Mathematics in 2027/2028)
       const session2 = (

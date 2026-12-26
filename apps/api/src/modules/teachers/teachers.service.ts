@@ -844,9 +844,50 @@ export async function getTeacherWorkspace(
       m.sheetStatus === "REOPENED",
   ).length;
 
+  const pendingRequestedSubjectIds = new Set(
+    profile.teachingAssignmentRequests
+      .filter((r) => r.status === "PENDING" && !r.classArmId)
+      .map((r) => r.classSubjectId),
+  );
+
+  const sessionClassSubjects =
+    targetSession && !isHistoricalSession
+      ? await prisma.classSubject.findMany({
+          where: {
+            branchId: actor.branchId,
+            academicSessionId: targetSession.id,
+            status: "ACTIVE",
+            ...(ctaClassIds.size > 0
+              ? { schoolClassId: { in: Array.from(ctaClassIds) } }
+              : {}),
+          },
+          include: {
+            schoolClass: { select: { id: true, name: true, code: true } },
+            subject: { select: { id: true, name: true, code: true } },
+            teachingAssignments: {
+              where: { status: "ACTIVE" },
+              select: { id: true },
+            },
+          },
+          orderBy: [{ schoolClass: { name: "asc" } }, { subject: { name: "asc" } }],
+        })
+      : [];
+
+  const requestableClassSubjects = sessionClassSubjects
+    .filter(
+      (cs) =>
+        cs.teachingAssignments.length === 0 && !pendingRequestedSubjectIds.has(cs.id),
+    )
+    .map((cs) => ({
+      id: cs.id,
+      schoolClass: cs.schoolClass,
+      subject: cs.subject,
+    }));
+
   return {
     profile,
     incomingRequests,
+    requestableClassSubjects,
     branchSettings: branchSettings ?? {
       resultEntryMode: "CLASS_TEACHER",
       approvalMode: "REQUIRES_APPROVAL",
@@ -1238,6 +1279,82 @@ export async function submitTeachingRequest(
     );
   }
 
+  const classSubject = await prisma.classSubject.findFirst({
+    where: { id: input.classSubjectId, branchId },
+    include: {
+      academicSession: { select: { id: true, name: true, status: true } },
+      schoolClass: { select: { id: true, name: true } },
+      subject: { select: { id: true, name: true } },
+    },
+  });
+  if (!classSubject) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class subject not found");
+  }
+  if (classSubject.academicSession.status === "COMPLETED") {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      `Cannot submit a teaching request for completed session ${classSubject.academicSession.name}.`,
+    );
+  }
+
+  const activeCtas = await prisma.classTeacherAssignment.findMany({
+    where: {
+      branchId,
+      teacherProfileId: profile.id,
+      academicSessionId: classSubject.academicSessionId,
+      status: "ACTIVE",
+    },
+    select: { schoolClassId: true },
+  });
+  if (
+    activeCtas.length > 0 &&
+    !activeCtas.some((c) => c.schoolClassId === classSubject.schoolClassId)
+  ) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "As a Class Teacher, you can only request unassigned subjects within your assigned class.",
+    );
+  }
+
+  const conflictingAssignment = await prisma.teachingAssignment.findFirst({
+    where: {
+      branchId,
+      classSubjectId: input.classSubjectId,
+      status: "ACTIVE",
+      ...(input.classArmId
+        ? { OR: [{ classArmId: null }, { classArmId: input.classArmId }] }
+        : {}),
+    },
+    select: { id: true },
+  });
+  if (conflictingAssignment) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `${classSubject.schoolClass.name} ${classSubject.subject.name} is already assigned to a Subject Teacher.`,
+    );
+  }
+
+  const existingPending = await prisma.teachingAssignmentRequest.findFirst({
+    where: {
+      branchId,
+      teacherProfileId: profile.id,
+      classSubjectId: input.classSubjectId,
+      classArmId: input.classArmId ?? null,
+      status: "PENDING",
+    },
+    select: { id: true },
+  });
+  if (existingPending) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `You already have a pending teaching request for ${classSubject.schoolClass.name} ${classSubject.subject.name}.`,
+    );
+  }
+
   return prisma.teachingAssignmentRequest.create({
     data: {
       branchId,
@@ -1277,18 +1394,27 @@ export async function reviewTeachingRequest(
       throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "Teaching request has already been reviewed");
     }
 
-    const updated = await tx.teachingAssignmentRequest.update({
-      where: { id: reqRecord.id },
-      data: {
-        status: input.decision,
-        reviewedByAccountId: actor.id,
-        reviewedAt: new Date(),
-        reviewNote: input.reviewNote ?? null,
-      },
-    });
-
     let assignment = null;
     if (input.decision === "APPROVED") {
+      const conflictingAssignment = await tx.teachingAssignment.findFirst({
+        where: {
+          branchId,
+          classSubjectId: reqRecord.classSubjectId,
+          status: "ACTIVE",
+          ...(reqRecord.classArmId
+            ? { OR: [{ classArmId: null }, { classArmId: reqRecord.classArmId }] }
+            : {}),
+        },
+        select: { id: true },
+      });
+      if (conflictingAssignment) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          "This subject has already been assigned to another teacher.",
+        );
+      }
+
       const effectiveFrom = input.effectiveFrom
         ? parseIsoDateUtc(input.effectiveFrom)
         : reqRecord.classSubject.academicSession.startDate;
@@ -1306,6 +1432,16 @@ export async function reviewTeachingRequest(
         },
       });
     }
+
+    const updated = await tx.teachingAssignmentRequest.update({
+      where: { id: reqRecord.id },
+      data: {
+        status: input.decision,
+        reviewedByAccountId: actor.id,
+        reviewedAt: new Date(),
+        reviewNote: input.reviewNote ?? null,
+      },
+    });
 
     return { request: updated, assignment };
   });
