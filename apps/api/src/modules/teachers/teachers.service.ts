@@ -17,6 +17,7 @@ import {
 } from "../../security/username.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
+import { resolveGradingBandsForSession } from "../results/cumulative.service.js";
 
 export async function listTeachers(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -252,8 +253,8 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         })
       : [];
 
-  // Fetch branch settings, active session/term, class metrics, scoped students, and recent activity
-  const [branchSettings, activeSession, activeTerm] = await Promise.all([
+  // Fetch branch settings, active session/term, active grading bands, class metrics, scoped students, and recent activity
+  const [branchSettings, activeSession, activeTerm, resolvedGrading] = await Promise.all([
     prisma.branchSettings.findUnique({
       where: { branchId: actor.branchId },
       select: {
@@ -278,6 +279,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         isPromotionTerm: true,
       },
     }),
+    resolveGradingBandsForSession(prisma, actor.branchId).catch(() => ({ bands: [] })),
   ]);
 
   const ctaScopes = profile.classTeacherAssignments.map((c) => ({
@@ -675,6 +677,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
     },
     activeSession,
     activeTerm,
+    gradingBands: resolvedGrading.bands,
     classMetrics,
     subjectMetrics,
     scopedStudents: Array.from(scopedStudentMap.values()),

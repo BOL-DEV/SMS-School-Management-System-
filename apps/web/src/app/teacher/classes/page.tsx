@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { computeCompetitionPositions } from "@bolxolve/utils";
+import { computeCompetitionPositions, evaluateGradingScale } from "@bolxolve/utils";
 import {
   ArrowLeft,
   BookOpen,
@@ -1400,6 +1400,12 @@ function TeacherClassesContent() {
             scoredSubjectAvgs.length > 0
               ? scoredSubjectAvgs.reduce((s, v) => s + v, 0) / scoredSubjectAvgs.length
               : null;
+          const gradingBands = workspace?.gradingBands ?? [];
+          const gradeFor = (val: number | null) =>
+            val !== null && gradingBands.length > 0
+              ? (evaluateGradingScale(val, gradingBands)?.gradeLabel ?? null)
+              : null;
+          const overallGrade = gradeFor(overallAvg);
 
           return (
             <div className="space-y-3 text-xs">
@@ -1407,8 +1413,13 @@ function TeacherClassesContent() {
                 <span className="font-medium text-[var(--text-muted)]">
                   Overall Average ({scoredSubjectAvgs.length} subject{scoredSubjectAvgs.length === 1 ? "" : "s"})
                 </span>
-                <span className="font-mono-tabular text-sm font-bold text-[var(--text-primary)]">
-                  {overallAvg !== null ? overallAvg.toFixed(1) : "—"}
+                <span className="inline-flex items-center gap-2 font-mono-tabular text-sm font-bold text-[var(--text-primary)]">
+                  <span>{overallAvg !== null ? overallAvg.toFixed(1) : "—"}</span>
+                  {overallGrade && (
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)]/15 text-[var(--brand-primary)] text-[11px] font-bold">
+                      {overallGrade}
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -1467,7 +1478,18 @@ function TeacherClassesContent() {
                             );
                           })}
                           <td className="px-4 py-2.5 text-right font-mono-tabular font-bold whitespace-nowrap">
-                            {item.cumulativeAvg !== null ? item.cumulativeAvg.toFixed(1) : "—"}
+                            {item.cumulativeAvg !== null ? (
+                              <span className="inline-flex items-center justify-end gap-1.5">
+                                <span>{item.cumulativeAvg.toFixed(1)}</span>
+                                {gradeFor(item.cumulativeAvg) && (
+                                  <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                                    {gradeFor(item.cumulativeAvg)}
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -1485,17 +1507,38 @@ function TeacherClassesContent() {
                             vals.length > 0
                               ? vals.reduce((a, b) => a + b, 0) / vals.length
                               : null;
+                          const tGrade = gradeFor(tAvg);
                           return (
                             <td
                               key={tc.id}
-                              className="px-3 py-2.5 text-right font-mono-tabular"
+                              className="px-3 py-2.5 text-right font-mono-tabular whitespace-nowrap"
                             >
-                              {tAvg !== null ? tAvg.toFixed(1) : "—"}
+                              {tAvg !== null ? (
+                                <span className="inline-flex items-center justify-end gap-1.5">
+                                  <span>{tAvg.toFixed(1)}</span>
+                                  {tGrade && (
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                                      {tGrade}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                "—"
+                              )}
                             </td>
                           );
                         })}
-                        <td className="px-4 py-2.5 text-right font-mono-tabular text-[var(--brand-primary)]">
-                          {overallAvg !== null ? overallAvg.toFixed(1) : "—"}
+                        <td className="px-4 py-2.5 text-right font-mono-tabular text-[var(--brand-primary)] whitespace-nowrap">
+                          {overallAvg !== null ? (
+                            <span className="inline-flex items-center justify-end gap-1.5">
+                              <span>{overallAvg.toFixed(1)}</span>
+                              {overallGrade && (
+                                <span className="text-[10px] font-bold">{overallGrade}</span>
+                              )}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                       </tr>
                     </tfoot>

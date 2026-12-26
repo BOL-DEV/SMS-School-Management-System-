@@ -1,3 +1,5 @@
+import type { GradingBandInput } from "@bolxolve/utils";
+
 export interface TeacherWorkspaceDto {
   profile: {
     id: string;
@@ -67,6 +69,7 @@ export interface TeacherWorkspaceDto {
     academicSessionId: string;
     isPromotionTerm?: boolean;
   } | null;
+  gradingBands?: GradingBandInput[];
   classMetrics: Array<{
     assignmentId: string;
     schoolClassId: string;
