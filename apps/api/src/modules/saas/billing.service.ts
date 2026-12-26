@@ -285,6 +285,7 @@ export async function syncEnrollmentChargeForTermTx(
     where: { id: enrollmentId },
     include: {
       branch: { select: { id: true, organizationId: true, name: true } },
+      student: { select: { firstName: true, lastName: true, admissionNumber: true } },
     },
   });
   if (!enrollment || enrollment.status !== "ACTIVE") {
@@ -387,7 +388,7 @@ export async function syncEnrollmentChargeForTermTx(
       currencyCode: pricing.currencyCode,
       description: `${
         entryType === "ADDITIONAL_ENROLLMENT_CHARGE" ? "Additional enrollment" : "Term enrollment"
-      } charge for ${enrollment.branch.name} (${term.name})`,
+      } charge for ${enrollment.student.firstName} ${enrollment.student.lastName} (${enrollment.student.admissionNumber}) · ${enrollment.branch.name} (${term.name})`,
       sourceReference: `ENROLLMENT:${enrollment.id}`,
       idempotencyKey: ledgerIdempotencyKey,
       actorAccountId,
@@ -892,9 +893,24 @@ export async function getOrganizationBillingOverview(
             where: { organizationBillingPeriodId: p.id },
             include: {
               branch: { select: { id: true, name: true } },
+              academicTerm: { select: { id: true, name: true } },
+              termEnrollmentCharge: {
+                select: {
+                  studentEnrollment: {
+                    select: {
+                      student: {
+                        select: {
+                          firstName: true,
+                          lastName: true,
+                          admissionNumber: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
             },
             orderBy: { occurredAt: "desc" },
-            take: 100,
           }),
           tx.termBillingDocument.findMany({
             where: { organizationBillingPeriodId: p.id },
@@ -959,16 +975,22 @@ export async function getOrganizationBillingOverview(
           initiatedAt: pay.initiatedAt,
           resolvedAt: pay.resolvedAt,
         })),
-        ledgerEntries: ledgerEntries.map((le) => ({
-          id: le.id,
-          entryType: le.entryType,
-          amountMinor: toMinorNumber(le.amountMinor),
-          currencyCode: le.currencyCode,
-          description: le.description,
-          sourceReference: le.sourceReference,
-          branchName: le.branch?.name ?? null,
-          occurredAt: le.occurredAt,
-        })),
+        ledgerEntries: ledgerEntries.map((le) => {
+          const stu = le.termEnrollmentCharge?.studentEnrollment?.student ?? null;
+          return {
+            id: le.id,
+            entryType: le.entryType,
+            amountMinor: toMinorNumber(le.amountMinor),
+            currencyCode: le.currencyCode,
+            description: le.description,
+            sourceReference: le.sourceReference,
+            branchName: le.branch?.name ?? null,
+            academicTermName: le.academicTerm?.name ?? null,
+            studentName: stu ? `${stu.firstName} ${stu.lastName}`.trim() : null,
+            admissionNumber: stu?.admissionNumber ?? null,
+            occurredAt: le.occurredAt,
+          };
+        }),
         documents: documents.map((doc) => ({
           id: doc.id,
           documentType: doc.documentType,

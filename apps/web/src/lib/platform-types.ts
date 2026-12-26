@@ -547,6 +547,9 @@ export interface DetailedOrgBillingDto {
       description: string;
       sourceReference: string;
       branchName: string | null;
+      academicTermName?: string | null;
+      studentName?: string | null;
+      admissionNumber?: string | null;
       occurredAt: string;
     }>;
     documents: Array<{

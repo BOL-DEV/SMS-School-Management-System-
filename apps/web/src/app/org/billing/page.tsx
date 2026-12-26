@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
@@ -18,6 +18,10 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/ui/stitch-primitives";
+import {
+  BillingTermToggleBar,
+  CollapsibleLedgerSection,
+} from "@/components/billing/collapsible-ledger";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import { formatMinorCurrency, parseDecimalToMinor } from "@/lib/currency";
@@ -29,10 +33,11 @@ export default function OrganizationBillingPage() {
 
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [billing, setBilling] = useState<OrgBillingOverviewDto | null>(null);
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
+  const [selectedPeriodIds, setSelectedPeriodIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payPeriodId, setPayPeriodId] = useState("");
   const [payAmountMajor, setPayAmountMajor] = useState("");
   const [payProvider, setPayProvider] = useState("MANUAL_BANK_TRANSFER");
   const [historyTab, setHistoryTab] = useState<"payments" | "invoices">("payments");
@@ -48,7 +53,15 @@ export default function OrganizationBillingPage() {
     );
     if (billRes) {
       setBilling(billRes);
-      setSelectedPeriodId((prev) => prev || billRes.periods[0]?.id || "");
+      setSelectedPeriodIds((prev) => {
+        const validPrev = prev.filter((id) => billRes.periods.some((p) => p.id === id));
+        if (validPrev.length > 0) return validPrev;
+        const unpaid = billRes.periods
+          .filter((p) => p.outstandingBalanceMinor > 0)
+          .map((p) => p.id);
+        if (unpaid.length > 0) return unpaid;
+        return billRes.periods[0]?.id ? [billRes.periods[0].id] : [];
+      });
     }
   }, []);
 
@@ -71,11 +84,104 @@ export default function OrganizationBillingPage() {
     };
   }, [router, loadBilling]);
 
-  const activePeriod =
-    billing?.periods.find((p) => p.id === selectedPeriodId) ?? billing?.periods[0] ?? null;
+  const selectedPeriods = useMemo(() => {
+    if (!billing) return [];
+    const set = new Set(selectedPeriodIds);
+    return billing.periods.filter((p) => set.has(p.id));
+  }, [billing, selectedPeriodIds]);
 
-  const docsPagination = usePagination(activePeriod?.documents ?? [], 10);
-  const paymentsPagination = usePagination(activePeriod?.payments ?? [], 10);
+  const singleSelectedPeriod = selectedPeriods.length === 1 ? selectedPeriods[0] : null;
+
+  const billingSummary = useMemo(() => {
+    const currencyCode =
+      selectedPeriods[0]?.currencyCode ??
+      billing?.periods[0]?.currencyCode ??
+      billing?.applicablePricing?.currencyCode ??
+      "NGN";
+    let registeredStudentsCount = 0;
+    let chargesTotalMinor = 0;
+    let paymentsAndCreditsMinor = 0;
+    let outstandingBalanceMinor = 0;
+    let availableCreditMinor = 0;
+    for (const p of selectedPeriods) {
+      registeredStudentsCount += p.registeredStudentsCount;
+      chargesTotalMinor += p.chargesTotalMinor;
+      paymentsAndCreditsMinor += p.paymentsTotalMinor + p.creditsTotalMinor;
+      outstandingBalanceMinor += p.outstandingBalanceMinor;
+      availableCreditMinor += p.availableCreditMinor;
+    }
+    return {
+      currencyCode,
+      registeredStudentsCount,
+      chargesTotalMinor,
+      paymentsAndCreditsMinor,
+      outstandingBalanceMinor,
+      availableCreditMinor,
+    };
+  }, [selectedPeriods, billing]);
+
+  const combinedBreakdown = useMemo(
+    () =>
+      selectedPeriods.flatMap((p) =>
+        p.branchBreakdown.map((br) => ({
+          ...br,
+          periodId: p.id,
+          periodDisplayName: p.displayName,
+          currencyCode: p.currencyCode,
+        })),
+      ),
+    [selectedPeriods],
+  );
+
+  const combinedPayments = useMemo(
+    () =>
+      selectedPeriods
+        .flatMap((p) => p.payments.map((pay) => ({ ...pay, periodDisplayName: p.displayName })))
+        .sort((a, b) => b.initiatedAt.localeCompare(a.initiatedAt)),
+    [selectedPeriods],
+  );
+
+  const combinedDocuments = useMemo(
+    () =>
+      selectedPeriods
+        .flatMap((p) => p.documents.map((doc) => ({ ...doc, periodDisplayName: p.displayName })))
+        .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)),
+    [selectedPeriods],
+  );
+
+  const combinedLedgerEntries = useMemo(
+    () =>
+      selectedPeriods
+        .flatMap((p) =>
+          (p.ledgerEntries ?? []).map((le) => ({ ...le, periodDisplayName: p.displayName })),
+        )
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
+    [selectedPeriods],
+  );
+
+  const docsPagination = usePagination(combinedDocuments, 10);
+  const paymentsPagination = usePagination(combinedPayments, 10);
+
+  const togglePeriodSelection = (periodId: string) => {
+    setSelectedPeriodIds((prev) =>
+      prev.includes(periodId) ? prev.filter((id) => id !== periodId) : [...prev, periodId],
+    );
+  };
+
+  const selectAllPeriods = () => {
+    if (!billing) return;
+    setSelectedPeriodIds(billing.periods.map((p) => p.id));
+  };
+
+  const selectUnpaidPeriods = () => {
+    if (!billing) return;
+    const unpaid = billing.periods
+      .filter((p) => p.outstandingBalanceMinor > 0)
+      .map((p) => p.id);
+    setSelectedPeriodIds(
+      unpaid.length > 0 ? unpaid : billing.periods[0]?.id ? [billing.periods[0].id] : [],
+    );
+  };
 
   const handleIssueInvoiceSnapshot = async (periodId: string) => {
     try {
@@ -98,14 +204,15 @@ export default function OrganizationBillingPage() {
 
   const handleInitiatePayment = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activePeriod) return;
+    const targetPeriodId = payPeriodId || selectedPeriods[0]?.id;
+    if (!targetPeriodId) return;
     setSubmitting(true);
     try {
       const amountMinor = parseDecimalToMinor(payAmountMajor);
       const res = await apiFetch<{
         payment: { paymentReference: string };
         initiation?: { instructions?: string };
-      }>(`/api/v1/saas/org/billing/periods/${activePeriod.id}/payments/initiate`, {
+      }>(`/api/v1/saas/org/billing/periods/${targetPeriodId}/payments/initiate`, {
         method: "POST",
         body: JSON.stringify({
           amountMinor,
@@ -172,9 +279,13 @@ export default function OrganizationBillingPage() {
         title={
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold">Live Term Billing Statement</h2>
-            {activePeriod && (
-              <StatusBadge status={activePeriod.status}>{activePeriod.status}</StatusBadge>
-            )}
+            {singleSelectedPeriod ? (
+              <StatusBadge status={singleSelectedPeriod.status}>
+                {singleSelectedPeriod.status}
+              </StatusBadge>
+            ) : selectedPeriods.length > 1 ? (
+              <StatusBadge tone="info">{selectedPeriods.length} Terms Selected</StatusBadge>
+            ) : null}
           </div>
         }
         description={
@@ -185,145 +296,186 @@ export default function OrganizationBillingPage() {
               )} per active term student`
             : "Platform pricing has not been activated yet"
         }
-          actions={
-            billing && billing.periods.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={activePeriod?.id ?? ""}
-                  onChange={(e) => setSelectedPeriodId(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular"
+        actions={
+          billing && billing.periods.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              <SecondaryButton
+                type="button"
+                disabled={!singleSelectedPeriod}
+                disabledReason="Toggle a single term to issue its invoice snapshot."
+                onClick={() =>
+                  singleSelectedPeriod && void handleIssueInvoiceSnapshot(singleSelectedPeriod.id)
+                }
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Issue Invoice Snapshot</span>
+              </SecondaryButton>
+              {canManageSubscription && (
+                <PrimaryButton
+                  type="button"
+                  disabled={selectedPeriods.length === 0}
+                  disabledReason="Select at least one billing term first."
+                  onClick={() => {
+                    const target =
+                      selectedPeriods.find((p) => p.outstandingBalanceMinor > 0) ??
+                      selectedPeriods[0];
+                    if (target) {
+                      setPayPeriodId(target.id);
+                      setPayAmountMajor((target.outstandingBalanceMinor / 100).toFixed(2));
+                      setPayModalOpen(true);
+                    }
+                  }}
                 >
-                  {billing.periods.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.displayName} ({p.periodCode})
-                    </option>
-                  ))}
-                </select>
-                {activePeriod && (
-                  <>
-                    <SecondaryButton
-                      type="button"
-                      onClick={() => void handleIssueInvoiceSnapshot(activePeriod.id)}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Issue Invoice Snapshot</span>
-                    </SecondaryButton>
-                    {canManageSubscription && (
-                      <PrimaryButton
-                        type="button"
-                        onClick={() => {
-                          setPayAmountMajor(
-                            (activePeriod.outstandingBalanceMinor / 100).toFixed(2),
-                          );
-                          setPayModalOpen(true);
-                        }}
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>Initiate Payment</span>
-                      </PrimaryButton>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : undefined
-          }
-        >
-          {!activePeriod ? (
-            <EmptyState
-              icon={<Receipt className="w-5 h-5" />}
-              title="No term billing charges yet"
-              description="Term billing statements update live as students actively enroll in branch academic terms."
-            />
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
-                  <p className="text-[11px] text-[var(--text-muted)]">Registered Students</p>
-                  <p className="text-lg font-bold font-mono-tabular mt-0.5">
-                    {activePeriod.registeredStudentsCount}
-                  </p>
-                </div>
-                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
-                  <p className="text-[11px] text-[var(--text-muted)]">Total Term Charges</p>
-                  <p className="text-lg font-bold font-mono-tabular mt-0.5">
-                    {formatMinorCurrency(
-                      activePeriod.chargesTotalMinor,
-                      activePeriod.currencyCode,
-                    )}
-                  </p>
-                </div>
-                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
-                  <p className="text-[11px] text-[var(--text-muted)]">Payments &amp; Credits</p>
-                  <p className="text-lg font-bold font-mono-tabular mt-0.5">
-                    {formatMinorCurrency(
-                      activePeriod.paymentsTotalMinor + activePeriod.creditsTotalMinor,
-                      activePeriod.currencyCode,
-                    )}
-                  </p>
-                </div>
-                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
-                  <p className="text-[11px] text-[var(--text-muted)]">Outstanding Balance</p>
-                  <p className="text-lg font-bold font-mono-tabular mt-0.5">
-                    {formatMinorCurrency(
-                      activePeriod.outstandingBalanceMinor,
-                      activePeriod.currencyCode,
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              {activePeriod.availableCreditMinor > 0 && (
-                <div className="p-3 rounded-[var(--radius-md)] bg-[var(--status-success-bg)] text-[var(--status-success)] text-xs font-medium">
-                  Available Account Credit on this period:{" "}
-                  <span className="font-mono-tabular font-bold">
-                    {formatMinorCurrency(
-                      activePeriod.availableCreditMinor,
-                      activePeriod.currencyCode,
-                    )}
-                  </span>
-                </div>
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>Initiate Payment</span>
+                </PrimaryButton>
               )}
-
-              <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-4 py-2.5">Branch</th>
-                      <th className="px-4 py-2.5">Academic Term</th>
-                      <th className="px-4 py-2.5 text-right">Billed Students</th>
-                      <th className="px-4 py-2.5 text-right">Active / Withdrawn</th>
-                      <th className="px-4 py-2.5 text-right">Branch Charges</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {activePeriod.branchBreakdown.map((br) => (
-                      <tr key={`${br.branchId}-${br.academicTermId}`}>
-                        <td className="px-4 py-2.5 font-semibold">
-                          {br.branchName} ({br.branchCode})
-                        </td>
-                        <td className="px-4 py-2.5">{br.academicTermName}</td>
-                        <td className="px-4 py-2.5 text-right font-mono-tabular">
-                          {br.billedStudentCount}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono-tabular text-[var(--text-muted)]">
-                          {br.activeEnrollmentCount} / {br.withdrawnEnrollmentCount}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
-                          {formatMinorCurrency(br.chargesTotalMinor, activePeriod.currencyCode)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
-          )}
-        </SectionCard>
+          ) : undefined
+        }
+      >
+        {!billing || billing.periods.length === 0 ? (
+          <EmptyState
+            icon={<Receipt className="w-5 h-5" />}
+            title="No term billing charges yet"
+            description="Term billing statements update live as students actively enroll in branch academic terms."
+          />
+        ) : (
+          <div className="space-y-4">
+            <BillingTermToggleBar
+              periods={billing.periods}
+              selectedPeriodIds={selectedPeriodIds}
+              onTogglePeriod={togglePeriodSelection}
+              onSelectAll={selectAllPeriods}
+              onSelectUnpaid={selectUnpaidPeriods}
+            />
 
-      {activePeriod && (
+            {selectedPeriods.length === 0 ? (
+              <div className="p-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 text-xs text-[var(--text-muted)]">
+                Select one or more terms above to calculate charges, credits, and total outstanding
+                balance.
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {selectedPeriods.length > 1
+                        ? "Billed Student-Terms"
+                        : "Registered Students"}
+                    </p>
+                    <p className="text-lg font-bold font-mono-tabular mt-0.5">
+                      {billingSummary.registeredStudentsCount}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
+                    <p className="text-[11px] text-[var(--text-muted)]">Total Charges</p>
+                    <p className="text-lg font-bold font-mono-tabular mt-0.5">
+                      {formatMinorCurrency(
+                        billingSummary.chargesTotalMinor,
+                        billingSummary.currencyCode,
+                      )}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)]">
+                    <p className="text-[11px] text-[var(--text-muted)]">Payments &amp; Credits</p>
+                    <p className="text-lg font-bold font-mono-tabular mt-0.5">
+                      {formatMinorCurrency(
+                        billingSummary.paymentsAndCreditsMinor,
+                        billingSummary.currencyCode,
+                      )}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)] border border-[var(--brand-primary)]/40">
+                    <p className="text-[11px] text-[var(--text-muted)]">Outstanding Balance</p>
+                    <p className="text-lg font-bold font-mono-tabular mt-0.5 text-[var(--brand-primary)]">
+                      {formatMinorCurrency(
+                        billingSummary.outstandingBalanceMinor,
+                        billingSummary.currencyCode,
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {billingSummary.availableCreditMinor > 0 && (
+                  <div className="p-3 rounded-[var(--radius-md)] bg-[var(--status-success-bg)] text-[var(--status-success)] text-xs font-medium">
+                    Available Account Credit across selected term(s):{" "}
+                    <span className="font-mono-tabular font-bold">
+                      {formatMinorCurrency(
+                        billingSummary.availableCreditMinor,
+                        billingSummary.currencyCode,
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-4 py-2.5">Period</th>
+                        <th className="px-4 py-2.5">Branch</th>
+                        <th className="px-4 py-2.5">Academic Term</th>
+                        <th className="px-4 py-2.5 text-right">Billed Students</th>
+                        <th className="px-4 py-2.5 text-right">Active / Withdrawn</th>
+                        <th className="px-4 py-2.5 text-right">Branch Charges</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {combinedBreakdown.map((br) => (
+                        <tr key={`${br.periodId}-${br.branchId}-${br.academicTermId}`}>
+                          <td className="px-4 py-2.5 font-mono-tabular text-[var(--text-muted)]">
+                            {br.periodDisplayName}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold">
+                            {br.branchName} ({br.branchCode})
+                          </td>
+                          <td className="px-4 py-2.5">{br.academicTermName}</td>
+                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                            {br.billedStudentCount}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono-tabular text-[var(--text-muted)]">
+                            {br.activeEnrollmentCount} / {br.withdrawnEnrollmentCount}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                            {formatMinorCurrency(br.chargesTotalMinor, br.currencyCode)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    {combinedBreakdown.length > 1 && (
+                      <tfoot className="bg-[var(--bg-surface-container)]/60 border-t border-[var(--border-subtle)] font-bold">
+                        <tr>
+                          <td colSpan={3} className="px-4 py-2.5 uppercase text-[10px] tracking-wider text-[var(--text-muted)]">
+                            Total ({selectedPeriods.length} selected terms)
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                            {billingSummary.registeredStudentsCount}
+                          </td>
+                          <td className="px-4 py-2.5" />
+                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                            {formatMinorCurrency(
+                              billingSummary.chargesTotalMinor,
+                              billingSummary.currencyCode,
+                            )}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+
+                <CollapsibleLedgerSection entries={combinedLedgerEntries} />
+              </>
+            )}
+          </div>
+        )}
+      </SectionCard>
+
+      {selectedPeriods.length > 0 && (
         <SectionCard
           title="Payments & Invoices"
-          description="Track payment references and view issued invoices for this term."
+          description="Track payment references and view issued invoices for the selected term(s)."
           noPadding
           actions={
             <div
@@ -342,7 +494,7 @@ export default function OrganizationBillingPage() {
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                Payment History ({activePeriod.payments.length})
+                Payment History ({combinedPayments.length})
               </button>
               <button
                 type="button"
@@ -355,22 +507,23 @@ export default function OrganizationBillingPage() {
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                Issued Invoices ({activePeriod.documents.length})
+                Issued Invoices ({combinedDocuments.length})
               </button>
             </div>
           }
         >
           {historyTab === "payments" ? (
             <>
-              {activePeriod.payments.length === 0 ? (
+              {combinedPayments.length === 0 ? (
                 <div className="p-5 text-xs text-[var(--text-muted)]">
-                  No payments initiated or recorded for this billing period yet.
+                  No payments initiated or recorded for the selected term(s) yet.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
+                        <th className="px-4 py-2.5">Period</th>
                         <th className="px-4 py-2.5">Reference</th>
                         <th className="px-4 py-2.5">Provider</th>
                         <th className="px-4 py-2.5">Status</th>
@@ -381,6 +534,9 @@ export default function OrganizationBillingPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {paymentsPagination.paginatedItems.map((pay) => (
                         <tr key={pay.id}>
+                          <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                            {pay.periodDisplayName}
+                          </td>
                           <td className="px-4 py-2.5 font-mono-tabular font-semibold">
                             {pay.paymentReference}
                           </td>
@@ -415,15 +571,16 @@ export default function OrganizationBillingPage() {
             </>
           ) : (
             <>
-              {activePeriod.documents.length === 0 ? (
+              {combinedDocuments.length === 0 ? (
                 <div className="p-5 text-xs text-[var(--text-muted)]">
-                  No invoices or receipts issued for this period yet.
+                  No invoices or receipts issued for the selected term(s) yet.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       <tr>
+                        <th className="px-4 py-2.5">Period</th>
                         <th className="px-4 py-2.5">Document #</th>
                         <th className="px-4 py-2.5">Type</th>
                         <th className="px-4 py-2.5 text-right">Students</th>
@@ -435,6 +592,9 @@ export default function OrganizationBillingPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {docsPagination.paginatedItems.map((doc) => (
                         <tr key={doc.id}>
+                          <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                            {doc.periodDisplayName}
+                          </td>
                           <td className="px-4 py-2.5 font-mono-tabular font-semibold">
                             {doc.documentNumber}
                           </td>
@@ -488,6 +648,30 @@ export default function OrganizationBillingPage() {
         subtitle="Creates a pending payment reference. Balances decrease only after verified settlement."
       >
         <form onSubmit={handleInitiatePayment} autoComplete="off" className="space-y-4">
+          {selectedPeriods.length > 1 && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Billing Term</label>
+              <select
+                value={payPeriodId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setPayPeriodId(nextId);
+                  const matched = selectedPeriods.find((p) => p.id === nextId);
+                  if (matched) {
+                    setPayAmountMajor((matched.outstandingBalanceMinor / 100).toFixed(2));
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                {selectedPeriods.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.displayName} — Outstanding:{" "}
+                    {formatMinorCurrency(p.outstandingBalanceMinor, p.currencyCode)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="space-y-1">
             <label className="text-xs font-semibold">Payment Method</label>
             <select
@@ -508,7 +692,7 @@ export default function OrganizationBillingPage() {
           </div>
           <div className="space-y-1">
             <label className="text-xs font-semibold">
-              Amount ({activePeriod?.currencyCode ?? "NGN"})
+              Amount ({billingSummary.currencyCode})
             </label>
             <input
               type="text"

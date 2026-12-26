@@ -65,6 +65,11 @@ import type {
   PlatformPricingOverviewDto,
 } from "@/lib/platform-types";
 
+import {
+  BillingTermToggleBar,
+  CollapsibleLedgerSection,
+} from "@/components/billing/collapsible-ledger";
+
 type OrgWorkspaceTab =
   | "overview"
   | "branches"
@@ -125,58 +130,6 @@ function toSlugSuggestion(name: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-}
-
-function PaginatedLedgerTable({
-  entries,
-}: {
-  entries: DetailedOrgBillingDto["periods"][number]["ledgerEntries"];
-}) {
-  const pager = usePagination(entries, 10);
-  return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold">Financial Ledger ({entries.length})</p>
-      <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-hidden">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-            <tr>
-              <th className="px-4 py-2">Date</th>
-              <th className="px-4 py-2">Type</th>
-              <th className="px-4 py-2">Description</th>
-              <th className="px-4 py-2 text-right">Amount</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {pager.paginatedItems.map((le) => (
-              <tr key={le.id}>
-                <td className="px-4 py-2 font-mono-tabular text-[var(--text-muted)]">
-                  {le.occurredAt.slice(0, 10)}
-                </td>
-                <td className="px-4 py-2 font-mono-tabular">{le.entryType}</td>
-                <td className="px-4 py-2">
-                  {le.description}
-                  {le.branchName ? ` (${le.branchName})` : ""}
-                </td>
-                <td className="px-4 py-2 text-right font-mono-tabular font-semibold">
-                  {formatMinorCurrency(le.amountMinor, le.currencyCode)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <TablePagination
-          page={pager.page}
-          pageSize={pager.pageSize}
-          totalItems={pager.totalItems}
-          totalPages={pager.totalPages}
-          startItem={pager.startItem}
-          endItem={pager.endItem}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-        />
-      </div>
-    </div>
-  );
 }
 
 export default function PlatformOrganizationWorkspacePage() {
@@ -274,6 +227,7 @@ export default function PlatformOrganizationWorkspacePage() {
   const [resetTempPassword, setResetTempPassword] = useState("");
 
   // Billing + Single-Mode NGN Private Pricing
+  const [selectedBillingPeriodIds, setSelectedBillingPeriodIds] = useState<string[]>([]);
   const [agrAmountMajor, setAgrAmountMajor] = useState("");
   const [agrNotes, setAgrNotes] = useState("");
   const [endAgreementId, setEndAgreementId] = useState<string | null>(null);
@@ -1692,171 +1646,272 @@ export default function PlatformOrganizationWorkspacePage() {
                   title="No billing periods recorded yet"
                   description="Consolidated term charges appear automatically once branches activate terms with enrolled students."
                 />
-              ) : (
-                billing?.periods.map((period) => (
-                  <SectionCard
-                    key={period.id}
-                    title={period.displayName}
-                    description={`Period Code: ${period.periodCode} · Registered Students: ${period.registeredStudentsCount}`}
-                    actions={<StatusBadge status={period.status}>{period.status}</StatusBadge>}
-                  >
-                    <div className="space-y-5">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                          <span className="text-[var(--text-muted)]">Charges</span>
-                          <p className="font-mono-tabular font-bold text-sm mt-1">
-                            {formatMinorCurrency(period.chargesTotalMinor, period.currencyCode)}
-                          </p>
-                        </div>
-                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                          <span className="text-[var(--text-muted)]">Credits</span>
-                          <p className="font-mono-tabular font-bold text-sm mt-1">
-                            {formatMinorCurrency(period.creditsTotalMinor, period.currencyCode)}
-                          </p>
-                        </div>
-                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                          <span className="text-[var(--text-muted)]">Payments</span>
-                          <p className="font-mono-tabular font-bold text-sm mt-1">
-                            {formatMinorCurrency(period.paymentsTotalMinor, period.currencyCode)}
-                          </p>
-                        </div>
-                        <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
-                          <span className="text-[var(--text-muted)]">Outstanding</span>
-                          <p className="font-mono-tabular font-bold text-sm mt-1">
-                            {formatMinorCurrency(
-                              period.outstandingBalanceMinor,
-                              period.currencyCode,
-                            )}
-                          </p>
-                        </div>
-                      </div>
+              ) : billing ? (
+                (() => {
+                  const effectivePeriodIds =
+                    selectedBillingPeriodIds.length > 0
+                      ? selectedBillingPeriodIds
+                      : billing.periods.filter((p) => p.outstandingBalanceMinor > 0).length > 0
+                        ? billing.periods
+                            .filter((p) => p.outstandingBalanceMinor > 0)
+                            .map((p) => p.id)
+                        : [billing.periods[0].id];
+                  const selectedSet = new Set(effectivePeriodIds);
+                  const visiblePeriods = billing.periods.filter((p) => selectedSet.has(p.id));
+                  const totalStudentTerms = visiblePeriods.reduce(
+                    (s, p) => s + p.registeredStudentsCount,
+                    0,
+                  );
+                  const totalCharges = visiblePeriods.reduce(
+                    (s, p) => s + p.chargesTotalMinor,
+                    0,
+                  );
+                  const totalCredits = visiblePeriods.reduce(
+                    (s, p) => s + p.creditsTotalMinor,
+                    0,
+                  );
+                  const totalPayments = visiblePeriods.reduce(
+                    (s, p) => s + p.paymentsTotalMinor,
+                    0,
+                  );
+                  const totalOutstanding = visiblePeriods.reduce(
+                    (s, p) => s + p.outstandingBalanceMinor,
+                    0,
+                  );
+                  const currencyCode = billing.periods[0]?.currencyCode ?? "NGN";
 
-                      {period.branchBreakdown.length > 0 && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold">Branch Charge Breakdown</p>
-                          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-hidden">
-                            <table className="w-full text-left border-collapse text-xs">
-                              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                                <tr>
-                                  <th className="px-4 py-2">Branch / Term</th>
-                                  <th className="px-4 py-2 text-right">Billed Students</th>
-                                  <th className="px-4 py-2 text-right">Active</th>
-                                  <th className="px-4 py-2 text-right">Withdrawn</th>
-                                  <th className="px-4 py-2 text-right">Total Charges</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[var(--border-subtle)]">
-                                {period.branchBreakdown.map((b) => (
-                                  <tr key={`${b.branchId}-${b.academicTermId}`}>
-                                    <td className="px-4 py-2.5">
-                                      <span className="font-semibold">{b.branchName}</span> ·{" "}
-                                      <span className="text-[var(--text-muted)]">
-                                        {b.academicTermName}
-                                      </span>
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
-                                      {b.billedStudentCount}
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
-                                      {b.activeEnrollmentCount}
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono-tabular">
-                                      {b.withdrawnEnrollmentCount}
-                                    </td>
-                                    <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
-                                      {formatMinorCurrency(b.chargesTotalMinor, period.currencyCode)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-
-                      {period.payments.length > 0 && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold">Payment Verifications</p>
-                          {period.payments.map((pay) => (
-                            <div
-                              key={pay.id}
-                              className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/40 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs"
-                            >
-                              <div>
-                                <span className="font-mono-tabular font-semibold">
-                                  {pay.paymentReference}
-                                </span>{" "}
-                                · {formatMinorCurrency(pay.amountMinor, pay.currencyCode)} ·{" "}
-                                <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
-                                {pay.verifiedEvidenceReference && (
-                                  <span className="ml-2 font-mono-tabular text-[var(--text-muted)]">
-                                    Evidence: {pay.verifiedEvidenceReference}
-                                  </span>
-                                )}
-                              </div>
-                              {pay.status === "PENDING" && (
-                                <div className="flex gap-2">
-                                  <PrimaryButton
-                                    type="button"
-                                    onClick={() =>
-                                      setConfirmPaymentTarget({
-                                        id: pay.id,
-                                        ref: pay.paymentReference,
-                                        amountMinor: pay.amountMinor,
-                                        currencyCode: pay.currencyCode,
-                                      })
-                                    }
-                                    className="py-1 px-2.5 text-[11px]"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Confirm Verified</span>
-                                  </PrimaryButton>
-                                  <SecondaryButton
-                                    type="button"
-                                    onClick={() => void handleFailPayment(pay.id)}
-                                    className="py-1 px-2.5 text-[11px]"
-                                  >
-                                    <XCircle className="w-3 h-3" />
-                                    <span>Mark Failed</span>
-                                  </SecondaryButton>
-                                </div>
-                              )}
+                  return (
+                    <div className="space-y-4">
+                      <SectionCard
+                        title="Term Billing Calculator"
+                        description="Toggle terms below to calculate total outstanding across selected billing periods."
+                      >
+                        <div className="space-y-4">
+                          <BillingTermToggleBar
+                            periods={billing.periods}
+                            selectedPeriodIds={effectivePeriodIds}
+                            onTogglePeriod={(pid) =>
+                              setSelectedBillingPeriodIds((prev) => {
+                                const base = prev.length > 0 ? prev : effectivePeriodIds;
+                                return base.includes(pid)
+                                  ? base.filter((id) => id !== pid)
+                                  : [...base, pid];
+                              })
+                            }
+                            onSelectAll={() =>
+                              setSelectedBillingPeriodIds(billing.periods.map((p) => p.id))
+                            }
+                            onSelectUnpaid={() => {
+                              const unpaid = billing.periods
+                                .filter((p) => p.outstandingBalanceMinor > 0)
+                                .map((p) => p.id);
+                              setSelectedBillingPeriodIds(
+                                unpaid.length > 0 ? unpaid : [billing.periods[0].id],
+                              );
+                            }}
+                          />
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                              <span className="text-[var(--text-muted)]">Student-Terms</span>
+                              <p className="font-mono-tabular font-bold text-sm mt-1">
+                                {totalStudentTerms}
+                              </p>
                             </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {period.credits.length > 0 && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold">Issued Manual Credits</p>
-                          <div className="space-y-1.5 text-xs">
-                            {period.credits.map((c) => (
-                              <div
-                                key={c.id}
-                                className="p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] flex flex-wrap justify-between gap-2"
-                              >
-                                <div>
-                                  <span className="font-semibold">
-                                    {formatMinorCurrency(c.amountMinor, c.currencyCode)}
-                                  </span>
-                                  {c.branch ? ` · ${c.branch.name}` : ""} — {c.reason}
-                                </div>
-                                <span className="text-[var(--text-muted)] font-mono-tabular">
-                                  {c.issuedAt.slice(0, 10)}
-                                </span>
-                              </div>
-                            ))}
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                              <span className="text-[var(--text-muted)]">Total Charges</span>
+                              <p className="font-mono-tabular font-bold text-sm mt-1">
+                                {formatMinorCurrency(totalCharges, currencyCode)}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                              <span className="text-[var(--text-muted)]">Credits</span>
+                              <p className="font-mono-tabular font-bold text-sm mt-1">
+                                {formatMinorCurrency(totalCredits, currencyCode)}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                              <span className="text-[var(--text-muted)]">Payments</span>
+                              <p className="font-mono-tabular font-bold text-sm mt-1">
+                                {formatMinorCurrency(totalPayments, currencyCode)}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--brand-primary)]/40 bg-[var(--bg-surface-container)]/50 col-span-2 sm:col-span-1">
+                              <span className="text-[var(--text-muted)]">Total Outstanding</span>
+                              <p className="font-mono-tabular font-bold text-sm mt-1 text-[var(--brand-primary)]">
+                                {formatMinorCurrency(totalOutstanding, currencyCode)}
+                              </p>
+                            </div>
                           </div>
                         </div>
-                      )}
+                      </SectionCard>
 
-                      {period.ledgerEntries.length > 0 && (
-                        <PaginatedLedgerTable entries={period.ledgerEntries} />
-                      )}
+                      {visiblePeriods.map((period) => (
+                        <SectionCard
+                          key={period.id}
+                          title={period.displayName}
+                          description={`Period Code: ${period.periodCode} · Registered Students: ${period.registeredStudentsCount}`}
+                          actions={<StatusBadge status={period.status}>{period.status}</StatusBadge>}
+                        >
+                          <div className="space-y-5">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                                <span className="text-[var(--text-muted)]">Charges</span>
+                                <p className="font-mono-tabular font-bold text-sm mt-1">
+                                  {formatMinorCurrency(period.chargesTotalMinor, period.currencyCode)}
+                                </p>
+                              </div>
+                              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                                <span className="text-[var(--text-muted)]">Credits</span>
+                                <p className="font-mono-tabular font-bold text-sm mt-1">
+                                  {formatMinorCurrency(period.creditsTotalMinor, period.currencyCode)}
+                                </p>
+                              </div>
+                              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                                <span className="text-[var(--text-muted)]">Payments</span>
+                                <p className="font-mono-tabular font-bold text-sm mt-1">
+                                  {formatMinorCurrency(period.paymentsTotalMinor, period.currencyCode)}
+                                </p>
+                              </div>
+                              <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                                <span className="text-[var(--text-muted)]">Outstanding</span>
+                                <p className="font-mono-tabular font-bold text-sm mt-1">
+                                  {formatMinorCurrency(
+                                    period.outstandingBalanceMinor,
+                                    period.currencyCode,
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+
+                            {period.branchBreakdown.length > 0 && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold">Branch Charge Breakdown</p>
+                                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-hidden">
+                                  <table className="w-full text-left border-collapse text-xs">
+                                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                                      <tr>
+                                        <th className="px-4 py-2">Branch / Term</th>
+                                        <th className="px-4 py-2 text-right">Billed Students</th>
+                                        <th className="px-4 py-2 text-right">Active</th>
+                                        <th className="px-4 py-2 text-right">Withdrawn</th>
+                                        <th className="px-4 py-2 text-right">Total Charges</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                                      {period.branchBreakdown.map((b) => (
+                                        <tr key={`${b.branchId}-${b.academicTermId}`}>
+                                          <td className="px-4 py-2.5">
+                                            <span className="font-semibold">{b.branchName}</span> ·{" "}
+                                            <span className="text-[var(--text-muted)]">
+                                              {b.academicTermName}
+                                            </span>
+                                          </td>
+                                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                            {b.billedStudentCount}
+                                          </td>
+                                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                            {b.activeEnrollmentCount}
+                                          </td>
+                                          <td className="px-4 py-2.5 text-right font-mono-tabular">
+                                            {b.withdrawnEnrollmentCount}
+                                          </td>
+                                          <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                                            {formatMinorCurrency(b.chargesTotalMinor, period.currencyCode)}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
+
+                            {period.payments.length > 0 && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold">Payment Verifications</p>
+                                {period.payments.map((pay) => (
+                                  <div
+                                    key={pay.id}
+                                    className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)]/40 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-mono-tabular font-semibold">
+                                        {pay.paymentReference}
+                                      </span>{" "}
+                                      · {formatMinorCurrency(pay.amountMinor, pay.currencyCode)} ·{" "}
+                                      <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
+                                      {pay.verifiedEvidenceReference && (
+                                        <span className="ml-2 font-mono-tabular text-[var(--text-muted)]">
+                                          Evidence: {pay.verifiedEvidenceReference}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {pay.status === "PENDING" && (
+                                      <div className="flex gap-2">
+                                        <PrimaryButton
+                                          type="button"
+                                          onClick={() =>
+                                            setConfirmPaymentTarget({
+                                              id: pay.id,
+                                              ref: pay.paymentReference,
+                                              amountMinor: pay.amountMinor,
+                                              currencyCode: pay.currencyCode,
+                                            })
+                                          }
+                                          className="py-1 px-2.5 text-[11px]"
+                                        >
+                                          <CheckCircle2 className="w-3 h-3" />
+                                          <span>Confirm Verified</span>
+                                        </PrimaryButton>
+                                        <SecondaryButton
+                                          type="button"
+                                          onClick={() => void handleFailPayment(pay.id)}
+                                          className="py-1 px-2.5 text-[11px]"
+                                        >
+                                          <XCircle className="w-3 h-3" />
+                                          <span>Mark Failed</span>
+                                        </SecondaryButton>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {period.credits.length > 0 && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold">Issued Manual Credits</p>
+                                <div className="space-y-1.5 text-xs">
+                                  {period.credits.map((c) => (
+                                    <div
+                                      key={c.id}
+                                      className="p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] flex flex-wrap justify-between gap-2"
+                                    >
+                                      <div>
+                                        <span className="font-semibold">
+                                          {formatMinorCurrency(c.amountMinor, c.currencyCode)}
+                                        </span>
+                                        {c.branch ? ` · ${c.branch.name}` : ""} — {c.reason}
+                                      </div>
+                                      <span className="text-[var(--text-muted)] font-mono-tabular">
+                                        {c.issuedAt.slice(0, 10)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {period.ledgerEntries.length > 0 && (
+                              <CollapsibleLedgerSection entries={period.ledgerEntries} />
+                            )}
+                          </div>
+                        </SectionCard>
+                      ))}
                     </div>
-                  </SectionCard>
-                ))
-              )}
+                  );
+                })()
+              ) : null}
             </div>
           )}
 

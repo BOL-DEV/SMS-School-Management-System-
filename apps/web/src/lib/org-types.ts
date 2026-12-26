@@ -193,6 +193,10 @@ export interface OrgBillingOverviewDto {
       currencyCode: string;
       description: string;
       sourceReference: string;
+      branchName?: string | null;
+      academicTermName?: string | null;
+      studentName?: string | null;
+      admissionNumber?: string | null;
       occurredAt: string;
     }>;
     payments: Array<{
