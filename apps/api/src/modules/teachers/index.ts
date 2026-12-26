@@ -61,7 +61,19 @@ router.get(
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
-      const workspace = await getTeacherWorkspace(authReq.auth!.account);
+      const academicSessionId =
+        typeof req.query.academicSessionId === "string" && req.query.academicSessionId.trim()
+          ? req.query.academicSessionId.trim()
+          : undefined;
+      const academicTermId =
+        typeof req.query.academicTermId === "string" && req.query.academicTermId.trim()
+          ? req.query.academicTermId.trim()
+          : undefined;
+      const workspace = await getTeacherWorkspace(
+        authReq.auth!.account,
+        academicSessionId,
+        academicTermId,
+      );
       res.status(200).json(workspace);
     } catch (error) {
       next(error);

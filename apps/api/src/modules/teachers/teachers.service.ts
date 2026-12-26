@@ -42,8 +42,9 @@ export async function listTeachers(actor: AuthAccountDto, requestedBranchId?: st
         include: {
           schoolClass: { select: { id: true, name: true } },
           classArm: { select: { id: true, name: true } },
-          academicSession: { select: { id: true, name: true } },
+          academicSession: { select: { id: true, name: true, status: true } },
         },
+        orderBy: { academicSession: { startDate: "desc" } },
       },
       teachingAssignments: {
         where: { status: "ACTIVE" },
@@ -52,10 +53,12 @@ export async function listTeachers(actor: AuthAccountDto, requestedBranchId?: st
             include: {
               schoolClass: { select: { id: true, name: true } },
               subject: { select: { id: true, name: true, code: true } },
+              academicSession: { select: { id: true, name: true, status: true } },
             },
           },
           classArm: { select: { id: true, name: true } },
         },
+        orderBy: { classSubject: { academicSession: { startDate: "desc" } } },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -154,7 +157,11 @@ export async function createTeacherWithAccount(
   return created;
 }
 
-export async function getTeacherWorkspace(actor: AuthAccountDto) {
+export async function getTeacherWorkspace(
+  actor: AuthAccountDto,
+  requestedSessionId?: string,
+  requestedTermId?: string,
+) {
   if (actor.scopeType !== "BRANCH" || !actor.branchId) {
     throw new ApiHttpError(
       403,
@@ -164,11 +171,110 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
   }
 
   const prisma = getPrismaClient();
-  const profile = await prisma.teacherProfile.findFirst({
+  const profileBase = await prisma.teacherProfile.findFirst({
     where: { branchId: actor.branchId, accountId: actor.id },
+    select: { id: true },
+  });
+
+  if (!profileBase) {
+    throw new ApiHttpError(
+      404,
+      ERROR_CODES.NOT_FOUND,
+      "No teacher profile is linked to the active account",
+    );
+  }
+
+  const [branchSessions, allCtaSummaries, allTaSummaries] = await Promise.all([
+    prisma.academicSession.findMany({
+      where: { branchId: actor.branchId },
+      include: { terms: { orderBy: { sequenceNumber: "asc" } } },
+      orderBy: { startDate: "desc" },
+    }),
+    prisma.classTeacherAssignment.findMany({
+      where: {
+        branchId: actor.branchId,
+        teacherProfileId: profileBase.id,
+        status: "ACTIVE",
+      },
+      select: {
+        academicSessionId: true,
+        schoolClass: { select: { name: true } },
+      },
+    }),
+    prisma.teachingAssignment.findMany({
+      where: {
+        branchId: actor.branchId,
+        teacherProfileId: profileBase.id,
+        status: "ACTIVE",
+      },
+      select: {
+        classSubject: {
+          select: {
+            academicSessionId: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  const ctaClassesBySession = new Map<string, string[]>();
+  for (const cta of allCtaSummaries) {
+    const list = ctaClassesBySession.get(cta.academicSessionId) ?? [];
+    list.push(cta.schoolClass.name);
+    ctaClassesBySession.set(cta.academicSessionId, list);
+  }
+  const taCountBySession = new Map<string, number>();
+  for (const ta of allTaSummaries) {
+    const sid = ta.classSubject.academicSessionId;
+    taCountBySession.set(sid, (taCountBySession.get(sid) ?? 0) + 1);
+  }
+
+  const branchActiveSession = branchSessions.find((s) => s.status === "ACTIVE") ?? null;
+  const availableSessions = branchSessions
+    .filter(
+      (s) =>
+        s.status === "ACTIVE" ||
+        ctaClassesBySession.has(s.id) ||
+        taCountBySession.has(s.id),
+    )
+    .sort((a, b) => {
+      if (a.status === "ACTIVE" && b.status !== "ACTIVE") return -1;
+      if (b.status === "ACTIVE" && a.status !== "ACTIVE") return 1;
+      return b.startDate.getTime() - a.startDate.getTime();
+    })
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      status: s.status,
+      startDate: s.startDate.toISOString().slice(0, 10),
+      endDate: s.endDate.toISOString().slice(0, 10),
+      classTeacherClasses: ctaClassesBySession.get(s.id) ?? [],
+      subjectCount: taCountBySession.get(s.id) ?? 0,
+    }));
+
+  const targetSession = requestedSessionId
+    ? branchSessions.find((s) => s.id === requestedSessionId) ?? null
+    : branchActiveSession ??
+      (availableSessions[0]
+        ? branchSessions.find((s) => s.id === availableSessions[0].id) ?? null
+        : null);
+
+  if (requestedSessionId && !targetSession) {
+    throw new ApiHttpError(
+      404,
+      ERROR_CODES.NOT_FOUND,
+      "Requested academic session does not belong to this branch.",
+    );
+  }
+
+  const targetSessionId = targetSession?.id ?? "__none__";
+  const isHistoricalSession = Boolean(targetSession && targetSession.status !== "ACTIVE");
+
+  const profile = await prisma.teacherProfile.findFirstOrThrow({
+    where: { id: profileBase.id },
     include: {
       classTeacherAssignments: {
-        where: { status: "ACTIVE", academicSession: { status: "ACTIVE" } },
+        where: { status: "ACTIVE", academicSessionId: targetSessionId },
         include: {
           schoolClass: {
             select: {
@@ -185,7 +291,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         },
       },
       teachingAssignments: {
-        where: { status: "ACTIVE", classSubject: { academicSession: { status: "ACTIVE" } } },
+        where: { status: "ACTIVE", classSubject: { academicSessionId: targetSessionId } },
         include: {
           classSubject: {
             include: {
@@ -198,6 +304,9 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         },
       },
       teachingAssignmentRequests: {
+        where: targetSession
+          ? { classSubject: { academicSessionId: targetSession.id } }
+          : undefined,
         include: {
           classSubject: {
             include: {
@@ -212,14 +321,6 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
     },
   });
 
-  if (!profile) {
-    throw new ApiHttpError(
-      404,
-      ERROR_CODES.NOT_FOUND,
-      "No teacher profile is linked to the active account",
-    );
-  }
-
   // Also fetch PENDING requests targeted to classes overseen by this Class Teacher
   const overseenFilters = profile.classTeacherAssignments.map((cta) => ({
     classSubject: {
@@ -230,7 +331,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
   }));
 
   const incomingRequests =
-    overseenFilters.length > 0
+    overseenFilters.length > 0 && !isHistoricalSession
       ? await prisma.teachingAssignmentRequest.findMany({
           where: {
             branchId: actor.branchId,
@@ -253,8 +354,8 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         })
       : [];
 
-  // Fetch branch settings, active session/term, active grading bands, class metrics, scoped students, and recent activity
-  const [branchSettings, activeSession, activeTerm, resolvedGrading] = await Promise.all([
+  // Fetch branch settings and active grading bands; resolve selected term within targetSession
+  const [branchSettings, resolvedGrading] = await Promise.all([
     prisma.branchSettings.findUnique({
       where: { branchId: actor.branchId },
       select: {
@@ -265,22 +366,45 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         showClassPosition: true,
       },
     }),
-    prisma.academicSession.findFirst({
-      where: { branchId: actor.branchId, status: "ACTIVE" },
-      include: { terms: { orderBy: { sequenceNumber: "asc" } } },
-    }),
-    prisma.academicTerm.findFirst({
-      where: { branchId: actor.branchId, status: "ACTIVE", academicSession: { status: "ACTIVE" } },
-      select: {
-        id: true,
-        name: true,
-        sequenceNumber: true,
-        academicSessionId: true,
-        isPromotionTerm: true,
-      },
-    }),
     resolveGradingBandsForSession(prisma, actor.branchId).catch(() => ({ bands: [] })),
   ]);
+
+  const activeSession = targetSession;
+  let selectedTermRecord = null as (typeof targetSession extends null
+    ? never
+    : NonNullable<typeof targetSession>["terms"][number]) | null;
+
+  if (targetSession) {
+    if (requestedTermId) {
+      const match = targetSession.terms.find((t) => t.id === requestedTermId) ?? null;
+      if (!match) {
+        throw new ApiHttpError(
+          404,
+          ERROR_CODES.NOT_FOUND,
+          "Selected academic term does not belong to the chosen academic session.",
+        );
+      }
+      selectedTermRecord = match;
+    } else if (targetSession.status === "ACTIVE") {
+      selectedTermRecord = targetSession.terms.find((t) => t.status === "ACTIVE") ?? null;
+    } else {
+      selectedTermRecord =
+        targetSession.terms.length > 0
+          ? targetSession.terms[targetSession.terms.length - 1]
+          : null;
+    }
+  }
+
+  const activeTerm = selectedTermRecord
+    ? {
+        id: selectedTermRecord.id,
+        name: selectedTermRecord.name,
+        sequenceNumber: selectedTermRecord.sequenceNumber,
+        academicSessionId: selectedTermRecord.academicSessionId,
+        isPromotionTerm: selectedTermRecord.isPromotionTerm,
+        status: selectedTermRecord.status,
+      }
+    : null;
 
   const ctaScopes = profile.classTeacherAssignments.map((c) => ({
     schoolClassId: c.schoolClassId,
@@ -410,9 +534,9 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
           where: {
             branchId: actor.branchId,
             classSubjectId: { in: allScopedClassSubjectIds },
-            ...(uniqueSessionIds.length > 0
-              ? { academicTerm: { academicSession: { status: "ACTIVE" }, academicSessionId: { in: uniqueSessionIds } } }
-              : { academicTerm: { academicSession: { status: "ACTIVE" } } }),
+            ...(targetSession
+              ? { academicTerm: { academicSessionId: targetSession.id } }
+              : {}),
           },
           include: {
             classSubject: {
@@ -732,6 +856,9 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
     },
     activeSession,
     activeTerm,
+    availableSessions,
+    branchActiveSessionId: branchActiveSession?.id ?? null,
+    isHistoricalSession,
     gradingBands: resolvedGrading.bands,
     classMetrics,
     subjectMetrics,
@@ -906,9 +1033,17 @@ export async function endClassTeacherAssignment(
   const prisma = getPrismaClient();
   const existing = await prisma.classTeacherAssignment.findFirst({
     where: { id: assignmentId, branchId },
+    include: { academicSession: { select: { name: true, status: true } } },
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class teacher assignment not found");
+  }
+  if (existing.academicSession.status === "COMPLETED") {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      `Cannot end a historical Class Teacher assignment from completed session ${existing.academicSession.name}.`,
+    );
   }
 
   return prisma.classTeacherAssignment.update({
@@ -1058,9 +1193,21 @@ export async function endTeachingAssignment(
   const prisma = getPrismaClient();
   const existing = await prisma.teachingAssignment.findFirst({
     where: { id: assignmentId, branchId },
+    include: {
+      classSubject: {
+        include: { academicSession: { select: { name: true, status: true } } },
+      },
+    },
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Teaching assignment not found");
+  }
+  if (existing.classSubject.academicSession.status === "COMPLETED") {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      `Cannot end a historical subject assignment from completed session ${existing.classSubject.academicSession.name}.`,
+    );
   }
 
   return prisma.teachingAssignment.update({

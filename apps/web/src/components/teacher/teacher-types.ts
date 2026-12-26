@@ -68,7 +68,19 @@ export interface TeacherWorkspaceDto {
     sequenceNumber: number;
     academicSessionId: string;
     isPromotionTerm?: boolean;
+    status?: string;
   } | null;
+  availableSessions?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    startDate: string;
+    endDate: string;
+    classTeacherClasses: string[];
+    subjectCount: number;
+  }>;
+  branchActiveSessionId?: string | null;
+  isHistoricalSession?: boolean;
   gradingBands?: GradingBandInput[];
   classMetrics: Array<{
     assignmentId: string;

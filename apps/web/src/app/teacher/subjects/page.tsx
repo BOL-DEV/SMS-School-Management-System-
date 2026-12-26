@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
@@ -15,26 +15,89 @@ import {
   SectionCard,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
-import { apiFetch } from "@/lib/api-client";
+import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { InlineResultSheet } from "@/components/teacher/inline-result-sheet";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
+import {
+  buildTeacherHref,
+  buildTeacherWorkspaceApiPath,
+  TeacherSessionSwitcher,
+} from "@/components/teacher/session-switcher";
+import { useFeedback } from "@/components/ui/toast";
 
 function TeacherSubjectsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState(
+    () => searchParams.get("sessionId") ?? "",
+  );
+  const [selectedTermId, setSelectedTermId] = useState(() => searchParams.get("termId") ?? "");
+  const selectedSessionRef = useRef(selectedSessionId);
+  const selectedTermRef = useRef(selectedTermId);
+  selectedSessionRef.current = selectedSessionId;
+  selectedTermRef.current = selectedTermId;
   const [selectedCsId, setSelectedCsId] = useState("");
   const [activeTab, setActiveTab] = useState<"scores" | "students">("scores");
   const [loading, setLoading] = useState(true);
+  const { setError } = useFeedback();
 
-  const loadData = useCallback(async () => {
-    const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
-    setWorkspace(ws);
-    const paramCsId = searchParams.get("classSubjectId");
-    const firstCsId = ws.profile.teachingAssignments[0]?.classSubjectId ?? "";
-    setSelectedCsId((prev) => prev || paramCsId || firstCsId);
-  }, [searchParams]);
+  const loadData = useCallback(
+    async (sessionOverride?: string, termOverride?: string, resetSubjectSelection = false) => {
+      const targetSid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
+      const targetTid = termOverride !== undefined ? termOverride : selectedTermRef.current;
+      const ws = await apiFetch<TeacherWorkspaceDto>(
+        buildTeacherWorkspaceApiPath(targetSid || undefined, targetTid || undefined),
+      );
+      setWorkspace(ws);
+      const resolvedSid = ws.activeSession?.id ?? "";
+      const resolvedTid = ws.activeTerm?.id ?? "";
+      selectedSessionRef.current = resolvedSid;
+      selectedTermRef.current = resolvedTid;
+      setSelectedSessionId(resolvedSid);
+      setSelectedTermId(resolvedTid);
+      const paramCsId = searchParams.get("classSubjectId");
+      const firstCsId = ws.profile.teachingAssignments[0]?.classSubjectId ?? "";
+      setSelectedCsId((prev) => {
+        if (!resetSubjectSelection && prev && ws.profile.teachingAssignments.some((t) => t.classSubjectId === prev)) {
+          return prev;
+        }
+        return (paramCsId && ws.profile.teachingAssignments.some((t) => t.classSubjectId === paramCsId)
+          ? paramCsId
+          : firstCsId);
+      });
+    },
+    [searchParams],
+  );
+
+  const handleSessionChange = async (nextSessionId: string) => {
+    selectedSessionRef.current = nextSessionId;
+    selectedTermRef.current = "";
+    setSelectedSessionId(nextSessionId);
+    setSelectedTermId("");
+    setLoading(true);
+    try {
+      await loadData(nextSessionId, "", true);
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTermChange = async (nextTermId: string) => {
+    selectedTermRef.current = nextTermId;
+    setSelectedTermId(nextTermId);
+    setLoading(true);
+    try {
+      await loadData(selectedSessionRef.current, nextTermId);
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -100,9 +163,15 @@ function TeacherSubjectsContent() {
     }
   };
 
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
   const isSubjectTeacherMode = workspace
     ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
     : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
+  const pastSubjectSessions =
+    workspace?.availableSessions?.filter(
+      (s) => s.id !== workspace.activeSession?.id && s.subjectCount > 0,
+    ) ?? [];
 
   return (
     <AppShell activeNav={isSubjectTeacherMode ? "teacher-subjects" : "teacher-classes"} account={account}>
@@ -119,14 +188,18 @@ function TeacherSubjectsContent() {
               : "Manage score entry and track published subject results."
         }
         meta={
-          isSubjectTeacherMode ? (
+          isSubjectTeacherMode && workspace ? (
             <div className="flex flex-wrap items-center gap-1.5">
               {activeMetric && (
                 <StatusBadge status={activeMetric.sheetStatus}>
                   {formatSheetStatus(activeMetric.sheetStatus)}
                 </StatusBadge>
               )}
-              {workspace && (
+              {isHistoricalSession ? (
+                <StatusBadge tone="warning" dot>
+                  Previous Session · Read-Only
+                </StatusBadge>
+              ) : (
                 <StatusBadge
                   tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
                   dot
@@ -138,18 +211,31 @@ function TeacherSubjectsContent() {
           ) : undefined
         }
         actions={
-          isSubjectTeacherMode && workspace && workspace.profile.teachingAssignments.length > 1 ? (
-            <select
-              value={activeTa?.classSubjectId ?? ""}
-              onChange={(e) => setSelectedCsId(e.target.value)}
-              className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
-            >
-              {workspace.profile.teachingAssignments.map((ta) => (
-                <option key={ta.id} value={ta.classSubjectId}>
-                  {ta.classSubject.subject.name} · {ta.classSubject.schoolClass.name}
-                </option>
-              ))}
-            </select>
+          isSubjectTeacherMode && workspace ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TeacherSessionSwitcher
+                workspace={workspace}
+                selectedSessionId={selectedSessionId}
+                onSessionChange={(sid) => void handleSessionChange(sid)}
+                selectedTermId={selectedTermId}
+                onTermChange={(tid) => void handleTermChange(tid)}
+                showTermSelector={isHistoricalSession}
+              />
+              {workspace.profile.teachingAssignments.length > 1 && (
+                <select
+                  aria-label="Select Subject"
+                  value={activeTa?.classSubjectId ?? ""}
+                  onChange={(e) => setSelectedCsId(e.target.value)}
+                  className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
+                >
+                  {workspace.profile.teachingAssignments.map((ta) => (
+                    <option key={ta.id} value={ta.classSubjectId}>
+                      {ta.classSubject.subject.name} · {ta.classSubject.schoolClass.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -170,8 +256,34 @@ function TeacherSubjectsContent() {
       ) : !activeTa ? (
         <EmptyState
           icon={<BookOpen className="w-5 h-5" />}
-          title="No active subject assignments"
-          description="Request a subject assignment or contact your Branch Administrator."
+          title={`No subject assignments in ${workspace?.activeSession?.name ?? "this session"}`}
+          description={
+            pastSubjectSessions.length > 0
+              ? `You have no subject assignments in ${workspace?.activeSession?.name ?? "this session"}, but you taught ${pastSubjectSessions[0].subjectCount} subject(s) in ${pastSubjectSessions[0].name}.`
+              : (workspace?.summary.classesManaged ?? 0) > 0
+                ? `You are assigned as a Class Teacher in ${workspace?.activeSession?.name ?? "this session"} rather than Subject Teacher.`
+                : "Request a subject assignment or contact your Branch Administrator."
+          }
+          action={
+            pastSubjectSessions.length > 0 ? (
+              <PrimaryButton
+                type="button"
+                onClick={() => void handleSessionChange(pastSubjectSessions[0].id)}
+              >
+                View {pastSubjectSessions[0].name} Subjects
+              </PrimaryButton>
+            ) : (workspace?.summary.classesManaged ?? 0) > 0 ? (
+              <Link
+                href={buildTeacherHref(
+                  "/teacher/classes",
+                  workspace?.activeSession?.id,
+                  workspace?.branchActiveSessionId,
+                )}
+              >
+                <PrimaryButton type="button">Go to My Class</PrimaryButton>
+              </Link>
+            ) : undefined
+          }
         />
       ) : (
         <div className="space-y-6">
@@ -229,10 +341,10 @@ function TeacherSubjectsContent() {
                 sheetId={activeMetric?.sheetId ?? null}
                 classSubjectId={activeTa.classSubjectId}
                 subjectLabel={`${activeTa.classSubject.subject.name} · ${activeTa.classSubject.schoolClass.name}`}
-                allowEdit={Boolean(workspace?.activeTerm)}
-                canOpenIfMissing={Boolean(workspace?.activeTerm)}
+                allowEdit={!isHistoricalSession && Boolean(workspace?.activeTerm)}
+                canOpenIfMissing={!isHistoricalSession && Boolean(workspace?.activeTerm)}
                 uploadWindowOpen={workspace?.branchSettings.resultUploadOpen ?? true}
-                onMutated={loadData}
+                onMutated={() => void loadData()}
               />
 
               <SectionCard

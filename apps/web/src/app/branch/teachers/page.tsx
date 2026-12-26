@@ -45,7 +45,7 @@ interface TeacherRow {
   classTeacherAssignments: Array<{
     id: string;
     schoolClass: { id: string; name: string };
-    academicSession: { id: string; name: string };
+    academicSession: { id: string; name: string; status?: string };
   }>;
   teachingAssignments: Array<{
     id: string;
@@ -53,6 +53,7 @@ interface TeacherRow {
       id: string;
       schoolClass: { id: string; name: string };
       subject: { id: string; name: string; code: string };
+      academicSession: { id: string; name: string; status?: string };
     };
   }>;
 }
@@ -365,9 +366,32 @@ export default function BranchTeachersPage() {
     ? subjectAssignmentHolders.get(stClassSubjectId) ?? null
     : null;
 
+  const activeBranchSessionId =
+    sessions.find((s) => s.status === "ACTIVE")?.id ?? null;
+
+  const isCurrentSessionId = (sessionId?: string | null, status?: string | null) =>
+    activeBranchSessionId
+      ? sessionId === activeBranchSessionId
+      : status !== "COMPLETED";
+
+  const scopedClassSubjectsForAssign = activeBranchSessionId
+    ? classSubjects.filter((cs) => cs.academicSession.id === activeBranchSessionId)
+    : classSubjects;
+
   const activeTeachers = teachers.filter((t) => t.account.status === "ACTIVE").length;
-  const classTeacherHolders = teachers.filter((t) => t.classTeacherAssignments.length > 0).length;
-  const subjectTeacherHolders = teachers.filter((t) => t.teachingAssignments.length > 0).length;
+  const classTeacherHolders = teachers.filter((t) =>
+    t.classTeacherAssignments.some((a) =>
+      isCurrentSessionId(a.academicSession.id, a.academicSession.status),
+    ),
+  ).length;
+  const subjectTeacherHolders = teachers.filter((t) =>
+    t.teachingAssignments.some((a) =>
+      isCurrentSessionId(
+        a.classSubject.academicSession?.id,
+        a.classSubject.academicSession?.status,
+      ),
+    ),
+  ).length;
 
   const canAssignTeachers = Boolean(
     account?.permissions.includes("teachers.assign") ||
@@ -390,8 +414,15 @@ export default function BranchTeachersPage() {
       !search ||
       t.account.fullName.toLowerCase().includes(search.toLowerCase()) ||
       t.account.username.toLowerCase().includes(search.toLowerCase());
-    const hasCt = t.classTeacherAssignments.length > 0;
-    const hasSt = t.teachingAssignments.length > 0;
+    const hasCt = t.classTeacherAssignments.some((a) =>
+      isCurrentSessionId(a.academicSession.id, a.academicSession.status),
+    );
+    const hasSt = t.teachingAssignments.some((a) =>
+      isCurrentSessionId(
+        a.classSubject.academicSession?.id,
+        a.classSubject.academicSession?.status,
+      ),
+    );
     const matchesRole =
       effectiveRoleFilter === "ALL" ||
       (effectiveRoleFilter === "CT" && hasCt) ||
@@ -651,7 +682,7 @@ export default function BranchTeachersPage() {
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     >
                       <option value="">Select class &amp; subject...</option>
-                      {classSubjects.map((cs) => {
+                      {scopedClassSubjectsForAssign.map((cs) => {
                         const holder = subjectAssignmentHolders.get(cs.id);
                         return (
                           <option key={cs.id} value={cs.id}>
@@ -796,29 +827,37 @@ export default function BranchTeachersPage() {
                         <td className="px-5 py-3.5">
                           {t.classTeacherAssignments.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5">
-                              {t.classTeacherAssignments.map((a) => (
-                                <span
-                                  key={a.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--status-info-bg)] text-[var(--status-info)] text-[11px] font-semibold"
-                                >
-                                  <span>
-                                    {a.schoolClass.name} ({a.academicSession.name})
+                              {t.classTeacherAssignments.map((a) => {
+                                const isCompleted = a.academicSession.status === "COMPLETED";
+                                return (
+                                  <span
+                                    key={a.id}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] text-[11px] font-semibold ${
+                                      isCompleted
+                                        ? "bg-[var(--bg-surface-container)] text-[var(--text-muted)] border border-[var(--border-subtle)]"
+                                        : "bg-[var(--status-info-bg)] text-[var(--status-info)]"
+                                    }`}
+                                  >
+                                    <span>
+                                      {isCompleted ? "Prev: " : ""}
+                                      {a.schoolClass.name} ({a.academicSession.name})
+                                    </span>
+                                    {canAssignTeachers && !isCompleted && (
+                                      <button
+                                        type="button"
+                                        aria-label={`End class assignment ${a.schoolClass.name}`}
+                                        disabled={submitting}
+                                        onClick={() =>
+                                          void handleEndClassAssignment(a.id, a.schoolClass.name)
+                                        }
+                                        className="hover:opacity-75 disabled:opacity-40"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </span>
-                                  {canAssignTeachers && (
-                                    <button
-                                      type="button"
-                                      aria-label={`End class assignment ${a.schoolClass.name}`}
-                                      disabled={submitting}
-                                      onClick={() =>
-                                        void handleEndClassAssignment(a.id, a.schoolClass.name)
-                                      }
-                                      className="hover:opacity-75 disabled:opacity-40"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </span>
-                              ))}
+                                );
+                              })}
                             </div>
                           ) : (
                             <span className="text-xs text-[var(--text-muted)]">—</span>
@@ -828,32 +867,44 @@ export default function BranchTeachersPage() {
                           <td className="px-5 py-3.5">
                             {t.teachingAssignments.length > 0 ? (
                               <div className="flex flex-wrap gap-1.5">
-                                {t.teachingAssignments.map((a) => (
-                                  <span
-                                    key={a.id}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium"
-                                  >
-                                    <span>
-                                      {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                                {t.teachingAssignments.map((a) => {
+                                  const isCompleted =
+                                    a.classSubject.academicSession?.status === "COMPLETED";
+                                  return (
+                                    <span
+                                      key={a.id}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] text-[11px] font-medium ${
+                                        isCompleted
+                                          ? "bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                                          : "bg-[var(--bg-surface-container)]"
+                                      }`}
+                                    >
+                                      <span>
+                                        {isCompleted ? "Prev: " : ""}
+                                        {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                                        {isCompleted && a.classSubject.academicSession
+                                          ? ` (${a.classSubject.academicSession.name})`
+                                          : ""}
+                                      </span>
+                                      {canAssignTeachers && !isCompleted && (
+                                        <button
+                                          type="button"
+                                          aria-label={`End subject assignment ${a.classSubject.subject.name}`}
+                                          disabled={submitting}
+                                          onClick={() =>
+                                            void handleEndSubjectAssignment(
+                                              a.id,
+                                              `${a.classSubject.schoolClass.name} ${a.classSubject.subject.name}`,
+                                            )
+                                          }
+                                          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
                                     </span>
-                                    {canAssignTeachers && (
-                                      <button
-                                        type="button"
-                                        aria-label={`End subject assignment ${a.classSubject.subject.name}`}
-                                        disabled={submitting}
-                                        onClick={() =>
-                                          void handleEndSubjectAssignment(
-                                            a.id,
-                                            `${a.classSubject.schoolClass.name} ${a.classSubject.subject.name}`,
-                                          )
-                                        }
-                                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </span>
-                                ))}
+                                  );
+                                })}
                               </div>
                             ) : (
                               <span className="text-xs text-[var(--text-muted)]">—</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { computeCompetitionPositions, evaluateGradingScale } from "@bolxolve/utils";
@@ -40,6 +40,11 @@ import {
   formatShortDate,
   type TeacherWorkspaceDto,
 } from "@/components/teacher/teacher-types";
+import {
+  buildTeacherHref,
+  buildTeacherWorkspaceApiPath,
+  TeacherSessionSwitcher,
+} from "@/components/teacher/session-switcher";
 import { InlineResultSheet } from "@/components/teacher/inline-result-sheet";
 
 type ScopedStudentItem = TeacherWorkspaceDto["scopedStudents"][number];
@@ -66,6 +71,14 @@ function TeacherClassesContent() {
   const searchParams = useSearchParams();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState(
+    () => searchParams.get("sessionId") ?? "",
+  );
+  const [selectedTermId, setSelectedTermId] = useState(() => searchParams.get("termId") ?? "");
+  const selectedSessionRef = useRef(selectedSessionId);
+  const selectedTermRef = useRef(selectedTermId);
+  selectedSessionRef.current = selectedSessionId;
+  selectedTermRef.current = selectedTermId;
   const initialTabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<"students" | "subjects" | "results" | "activity">(
     initialTabParam === "subjects" ||
@@ -232,10 +245,59 @@ function TeacherClassesContent() {
     }
   };
 
-  const loadData = useCallback(async () => {
-    const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
-    setWorkspace(ws);
-  }, []);
+  const loadData = useCallback(
+    async (
+      sessionOverride?: string,
+      termOverride?: string,
+    ) => {
+      const targetSid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
+      const targetTid = termOverride !== undefined ? termOverride : selectedTermRef.current;
+      const ws = await apiFetch<TeacherWorkspaceDto>(
+        buildTeacherWorkspaceApiPath(targetSid || undefined, targetTid || undefined),
+      );
+      setWorkspace(ws);
+      const resolvedSid = ws.activeSession?.id ?? "";
+      const resolvedTid = ws.activeTerm?.id ?? "";
+      selectedSessionRef.current = resolvedSid;
+      selectedTermRef.current = resolvedTid;
+      setSelectedSessionId(resolvedSid);
+      setSelectedTermId(resolvedTid);
+    },
+    [],
+  );
+
+  const handleSessionChange = async (nextSessionId: string) => {
+    selectedSessionRef.current = nextSessionId;
+    selectedTermRef.current = "";
+    setSelectedSessionId(nextSessionId);
+    setSelectedTermId("");
+    setActiveSheetSubjectId(null);
+    setSelectedStudent(null);
+    setSelectedResultStudent(null);
+    setResultsTermFilter("cumulative");
+    setLoading(true);
+    try {
+      await loadData(nextSessionId, "");
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTermChange = async (nextTermId: string) => {
+    selectedTermRef.current = nextTermId;
+    setSelectedTermId(nextTermId);
+    setActiveSheetSubjectId(null);
+    setLoading(true);
+    try {
+      await loadData(selectedSessionRef.current, nextTermId);
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -395,6 +457,7 @@ function TeacherClassesContent() {
       ? Math.round((activeMetric.publishedSubjectCount / activeMetric.subjectCount) * 100)
       : 0;
 
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
   const isClassTeacherMode = workspace
     ? workspace.branchSettings.resultEntryMode === "CLASS_TEACHER"
     : account?.branchResultEntryMode === "CLASS_TEACHER";
@@ -403,12 +466,13 @@ function TeacherClassesContent() {
     (t) => t.id === workspace?.activeTerm?.id,
   )?.status;
   const isActiveTermCompleted = activeTermStatus === "COMPLETED";
+  const canMutateClass = !isHistoricalSession;
   const teachingSubjectIds = useMemo(
     () => new Set(workspace?.profile.teachingAssignments.map((t) => t.classSubjectId) ?? []),
     [workspace],
   );
   const canEditSubjectSheet = (classSubjectId: string) =>
-    isClassTeacherMode || teachingSubjectIds.has(classSubjectId);
+    !isHistoricalSession && (isClassTeacherMode || teachingSubjectIds.has(classSubjectId));
 
   const selectedSheetSubject = useMemo(
     () => activeMetric?.subjects.find((s) => s.classSubjectId === activeSheetSubjectId) ?? null,
@@ -445,14 +509,32 @@ function TeacherClassesContent() {
             : "Class-wide academic oversight, subject progress, and student records."
         }
         meta={
-          activeAssignment ? (
+          workspace ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge tone="info">Class Teacher</StatusBadge>
-              {workspace && (
+              {activeAssignment && <StatusBadge tone="info">Class Teacher</StatusBadge>}
+              {isHistoricalSession ? (
+                <StatusBadge tone="warning" dot>
+                  Previous Session · Read-Only
+                </StatusBadge>
+              ) : (
                 <StatusBadge tone={uploadWindowOpen ? "success" : "warning"} dot>
                   Upload Window: {uploadWindowOpen ? "OPEN" : "CLOSED"}
                 </StatusBadge>
               )}
+            </div>
+          ) : undefined
+        }
+        actions={
+          workspace ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TeacherSessionSwitcher
+                workspace={workspace}
+                selectedSessionId={selectedSessionId}
+                onSessionChange={(sid) => void handleSessionChange(sid)}
+                selectedTermId={selectedTermId}
+                onTermChange={(tid) => void handleTermChange(tid)}
+                showTermSelector={isHistoricalSession}
+              />
             </div>
           ) : undefined
         }
@@ -461,11 +543,43 @@ function TeacherClassesContent() {
       {loading ? (
         <InlineLoadingState label="Loading class workspace..." />
       ) : !activeAssignment ? (
-        <EmptyState
-          icon={<BookOpen className="w-5 h-5" />}
-          title="No Class Teacher assignment"
-          description="Only teachers assigned as Class Teacher for a class see the Class Workspace."
-        />
+        (() => {
+          const pastClassSessions =
+            workspace?.availableSessions?.filter(
+              (s) => s.id !== workspace.activeSession?.id && s.classTeacherClasses.length > 0,
+            ) ?? [];
+          return (
+            <EmptyState
+              icon={<BookOpen className="w-5 h-5" />}
+              title={`No Class Teacher assignment in ${workspace?.activeSession?.name ?? "this session"}`}
+              description={
+                pastClassSessions.length > 0
+                  ? `You are not assigned as Class Teacher in ${workspace?.activeSession?.name ?? "this session"}, but you managed ${pastClassSessions[0].classTeacherClasses.join(", ")} in ${pastClassSessions[0].name}.`
+                  : "Only teachers assigned as Class Teacher for a class see the Class Workspace."
+              }
+              action={
+                pastClassSessions.length > 0 ? (
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => void handleSessionChange(pastClassSessions[0].id)}
+                  >
+                    View {pastClassSessions[0].name} · {pastClassSessions[0].classTeacherClasses[0]}
+                  </PrimaryButton>
+                ) : (workspace?.summary.subjectAssignments ?? 0) > 0 ? (
+                  <a
+                    href={buildTeacherHref(
+                      "/teacher/subjects",
+                      workspace?.activeSession?.id,
+                      workspace?.branchActiveSessionId,
+                    )}
+                  >
+                    <PrimaryButton type="button">Go to My Subjects</PrimaryButton>
+                  </a>
+                ) : undefined
+              }
+            />
+          );
+        })()
       ) : (
         <div className="space-y-4 sm:space-y-6">
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -543,7 +657,7 @@ function TeacherClassesContent() {
                       className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                     />
                   </div>
-                  {canRegisterClassStudent && (
+                  {canMutateClass && canRegisterClassStudent && (
                     <PrimaryButton
                       type="button"
                       onClick={() => {
@@ -620,7 +734,9 @@ function TeacherClassesContent() {
                                 onClick={() => openStudentProfileModal(st)}
                                 className="py-1 px-2.5 text-[11px]"
                               >
-                                {st.scopeRole !== "SUBJECT_TEACHER" ? "Edit Profile" : "View Profile"}
+                                {canMutateClass && st.scopeRole !== "SUBJECT_TEACHER"
+                                  ? "Edit Profile"
+                                  : "View Profile"}
                               </SecondaryButton>
                             </td>
                           </tr>
@@ -670,9 +786,13 @@ function TeacherClassesContent() {
             ) : (
             <SectionCard
               title={`${activeAssignment.schoolClass.name} Subjects (${activeMetric?.subjects.length ?? 0})`}
-              description="Subjects currently offered under this class in the active session."
+              description={
+                canMutateClass
+                  ? "Subjects currently offered under this class in the active session."
+                  : `Subjects offered under ${activeAssignment.schoolClass.name} during ${activeAssignment.academicSession.name}.`
+              }
               actions={
-                activeAssignment ? (
+                activeAssignment && canMutateClass ? (
                   <PrimaryButton
                     type="button"
                     onClick={() => {
@@ -725,7 +845,7 @@ function TeacherClassesContent() {
                                   <span>{describeSheetActionLabel(sub)}</span>
                                 </SecondaryButton>
                               )}
-                              {sub.sheetId === null && (
+                              {canMutateClass && sub.sheetId === null && (
                                 <SecondaryButton
                                   type="button"
                                   disabled={removingCsId === sub.classSubjectId}
@@ -821,7 +941,7 @@ function TeacherClassesContent() {
                         </option>
                       ))}
                     </select>
-                    {activeAssignment && workspace?.activeTerm && (
+                    {canMutateClass && activeAssignment && workspace?.activeTerm && (
                       <PrimaryButton
                         type="button"
                         disabled={releasing}
@@ -1156,7 +1276,7 @@ function TeacherClassesContent() {
         }
         maxWidth="max-w-lg"
       >
-        {selectedStudent && selectedStudent.scopeRole !== "SUBJECT_TEACHER" ? (
+        {selectedStudent && canMutateClass && selectedStudent.scopeRole !== "SUBJECT_TEACHER" ? (
           <form onSubmit={handleSaveStudentProfile} autoComplete="off" className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">

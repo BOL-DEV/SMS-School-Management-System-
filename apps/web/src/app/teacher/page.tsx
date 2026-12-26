@@ -32,29 +32,42 @@ import {
   formatShortDate,
   type TeacherWorkspaceDto,
 } from "@/components/teacher/teacher-types";
+import {
+  buildTeacherHref,
+  buildTeacherWorkspaceApiPath,
+  TeacherSessionSwitcher,
+} from "@/components/teacher/session-switcher";
 
 export default function UnifiedTeacherOverviewPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
   const [contextFilter, setContextFilter] = useState("all");
   const [releasingClassId, setReleasingClassId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
-  const refreshWorkspace = useCallback(async () => {
-    const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
+  const refreshWorkspace = useCallback(async (sessionId?: string) => {
+    const ws = await apiFetch<TeacherWorkspaceDto>(buildTeacherWorkspaceApiPath(sessionId));
     setWorkspace(ws);
+    if (ws.activeSession?.id) {
+      setSelectedSessionId(ws.activeSession.id);
+    }
   }, []);
 
   useEffect(() => {
     let active = true;
+    const urlSessionId =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("sessionId") ?? ""
+        : "";
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
         try {
-          await refreshWorkspace();
+          await refreshWorkspace(urlSessionId || undefined);
         } catch (err) {
           if (err instanceof ApiClientError) setError(err.message);
         }
@@ -67,6 +80,19 @@ export default function UnifiedTeacherOverviewPage() {
       active = false;
     };
   }, [router, refreshWorkspace, setError]);
+
+  const handleSessionChange = async (nextSessionId: string) => {
+    setSelectedSessionId(nextSessionId);
+    setContextFilter("all");
+    setLoading(true);
+    try {
+      await refreshWorkspace(nextSessionId);
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleReleasePartialResults = async (schoolClassId: string, className: string) => {
     const termId = workspace?.activeTerm?.id ?? workspace?.activeSession?.terms[0]?.id;
@@ -94,9 +120,17 @@ export default function UnifiedTeacherOverviewPage() {
     }
   };
 
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
   const isSubjectTeacherMode = workspace
     ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
     : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
+  const previousSessionsWithWork =
+    workspace?.availableSessions?.filter(
+      (s) =>
+        s.id !== workspace.activeSession?.id &&
+        (s.classTeacherClasses.length > 0 || s.subjectCount > 0),
+    ) ?? [];
 
   const classesManaged = workspace?.summary.classesManaged ?? 0;
   const subjectAssignments = isSubjectTeacherMode
@@ -154,35 +188,52 @@ export default function UnifiedTeacherOverviewPage() {
         }
         meta={
           workspace ? (
-            <StatusBadge
-              tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
-              dot
-            >
-              Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
-            </StatusBadge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isHistoricalSession ? (
+                <StatusBadge tone="warning" dot>
+                  Previous Session · Read-Only
+                </StatusBadge>
+              ) : (
+                <StatusBadge
+                  tone={workspace.branchSettings.resultUploadOpen ? "success" : "warning"}
+                  dot
+                >
+                  Upload Window: {workspace.branchSettings.resultUploadOpen ? "OPEN" : "CLOSED"}
+                </StatusBadge>
+              )}
+            </div>
           ) : undefined
         }
         actions={
-          workspace && (classesManaged > 0 || subjectAssignments > 0) ? (
-            <select
-              aria-label="Assignment Context"
-              value={contextFilter}
-              onChange={(e) => setContextFilter(e.target.value)}
-              className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
-            >
-              <option value="all">All Assignments</option>
-              {workspace.profile.classTeacherAssignments.map((c) => (
-                <option key={c.id} value={`class:${c.schoolClass.id}`}>
-                  {c.schoolClass.name} (Class Teacher)
-                </option>
-              ))}
-              {isSubjectTeacherMode &&
-                workspace.profile.teachingAssignments.map((t) => (
-                  <option key={t.id} value={`subject:${t.classSubjectId}`}>
-                    {t.classSubject.schoolClass.name} · {t.classSubject.subject.name}
-                  </option>
-                ))}
-            </select>
+          workspace ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TeacherSessionSwitcher
+                workspace={workspace}
+                selectedSessionId={selectedSessionId}
+                onSessionChange={(sid) => void handleSessionChange(sid)}
+              />
+              {(classesManaged > 0 || subjectAssignments > 0) && (
+                <select
+                  aria-label="Assignment Context"
+                  value={contextFilter}
+                  onChange={(e) => setContextFilter(e.target.value)}
+                  className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
+                >
+                  <option value="all">All Assignments</option>
+                  {workspace.profile.classTeacherAssignments.map((c) => (
+                    <option key={c.id} value={`class:${c.schoolClass.id}`}>
+                      {c.schoolClass.name} (Class Teacher)
+                    </option>
+                  ))}
+                  {isSubjectTeacherMode &&
+                    workspace.profile.teachingAssignments.map((t) => (
+                      <option key={t.id} value={`subject:${t.classSubjectId}`}>
+                        {t.classSubject.schoolClass.name} · {t.classSubject.subject.name}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -237,16 +288,25 @@ export default function UnifiedTeacherOverviewPage() {
           icon={<ClipboardCheck className="w-5 h-5" />}
           title={
             isSubjectTeacherMode
-              ? "No active class or subject assignments"
-              : "No active class teacher assignments"
+              ? `No assignments in ${workspace.activeSession?.name ?? "this session"}`
+              : `No Class Teacher assignment in ${workspace.activeSession?.name ?? "this session"}`
           }
           description={
-            isSubjectTeacherMode
-              ? "Your class and subject teaching assignments have not yet been configured for this term. Request a subject allocation under Assignments."
-              : "You have not yet been assigned as a Class Teacher for the active session. Contact your Branch Administrator."
+            previousSessionsWithWork.length > 0
+              ? `You have not been assigned any role in ${workspace.activeSession?.name ?? "this session"} yet. Use the session selector above or jump to a previous session to review past records.`
+              : isSubjectTeacherMode
+                ? "Your class and subject teaching assignments have not yet been configured for this session. Request a subject allocation under Assignments."
+                : "You have not yet been assigned as a Class Teacher for the active session. Contact your Branch Administrator."
           }
           action={
-            isSubjectTeacherMode ? (
+            previousSessionsWithWork.length > 0 ? (
+              <PrimaryButton
+                type="button"
+                onClick={() => void handleSessionChange(previousSessionsWithWork[0].id)}
+              >
+                View {previousSessionsWithWork[0].name}
+              </PrimaryButton>
+            ) : isSubjectTeacherMode ? (
               <Link href="/teacher/assignments">
                 <PrimaryButton type="button">View Assignment Status</PrimaryButton>
               </Link>
@@ -285,8 +345,11 @@ export default function UnifiedTeacherOverviewPage() {
                           <span className="font-mono-tabular text-[var(--text-muted)]">
                             Session: {cta.academicSession.name}
                           </span>
-                          <StatusBadge status="ACTIVE" dot>
-                            Active
+                          <StatusBadge
+                            status={isHistoricalSession ? "COMPLETED" : "ACTIVE"}
+                            dot
+                          >
+                            {isHistoricalSession ? "Completed" : "Active"}
                           </StatusBadge>
                         </div>
 
@@ -328,22 +391,34 @@ export default function UnifiedTeacherOverviewPage() {
 
                         <div className="flex flex-wrap gap-2 pt-1">
                           <Link
-                            href={`/teacher/classes?classId=${cta.schoolClass.id}`}
+                            href={buildTeacherHref(
+                              "/teacher/classes",
+                              workspace.activeSession?.id,
+                              workspace.branchActiveSessionId,
+                              { classId: cta.schoolClass.id },
+                            )}
                             className="flex-1"
                           >
                             <PrimaryButton type="button" className="w-full py-1.5 text-xs">
-                              Class Workspace
+                              {isHistoricalSession ? "View Class Archive" : "Class Workspace"}
                             </PrimaryButton>
                           </Link>
                           {!isSubjectTeacherMode && (
-                            <Link href={`/teacher/classes?classId=${cta.schoolClass.id}&tab=results`}>
+                            <Link
+                              href={buildTeacherHref(
+                                "/teacher/classes",
+                                workspace.activeSession?.id,
+                                workspace.branchActiveSessionId,
+                                { classId: cta.schoolClass.id, tab: "results" },
+                              )}
+                            >
                               <SecondaryButton type="button" className="py-1.5 text-xs">
                                 <Edit3 className="w-3 h-3" />
-                                <span>Manage Results</span>
+                                <span>{isHistoricalSession ? "View Results" : "Manage Results"}</span>
                               </SecondaryButton>
                             </Link>
                           )}
-                          {workspace.activeTerm?.isPromotionTerm && (
+                          {!isHistoricalSession && workspace.activeTerm?.isPromotionTerm && (
                             <Link href="/teacher/promotions">
                               <SecondaryButton type="button" className="py-1.5 text-xs">
                                 <TrendingUp className="w-3 h-3" />
@@ -351,27 +426,29 @@ export default function UnifiedTeacherOverviewPage() {
                               </SecondaryButton>
                             </Link>
                           )}
-                          <SecondaryButton
-                            type="button"
-                            disabled={
-                              !workspace.activeTerm ||
-                              releasingClassId === cta.schoolClass.id
-                            }
-                            onClick={() =>
-                              void handleReleasePartialResults(
-                                cta.schoolClass.id,
-                                cta.schoolClass.name,
-                              )
-                            }
-                            className="py-1.5 text-xs"
-                          >
-                            <Send className="w-3 h-3" />
-                            <span>
-                              {releasingClassId === cta.schoolClass.id
-                                ? "Releasing..."
-                                : "Release Partial"}
-                            </span>
-                          </SecondaryButton>
+                          {!isHistoricalSession && (
+                            <SecondaryButton
+                              type="button"
+                              disabled={
+                                !workspace.activeTerm ||
+                                releasingClassId === cta.schoolClass.id
+                              }
+                              onClick={() =>
+                                void handleReleasePartialResults(
+                                  cta.schoolClass.id,
+                                  cta.schoolClass.name,
+                                )
+                              }
+                              className="py-1.5 text-xs"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>
+                                {releasingClassId === cta.schoolClass.id
+                                  ? "Releasing..."
+                                  : "Release Partial"}
+                              </span>
+                            </SecondaryButton>
+                          )}
                         </div>
                       </div>
                     </SectionCard>
@@ -425,13 +502,18 @@ export default function UnifiedTeacherOverviewPage() {
 
                           <div className="space-y-2">
                             <Link
-                              href={`/teacher/subjects?classSubjectId=${ta.classSubjectId}`}
+                              href={buildTeacherHref(
+                                "/teacher/subjects",
+                                workspace.activeSession?.id,
+                                workspace.branchActiveSessionId,
+                                { classSubjectId: ta.classSubjectId },
+                              )}
                               className="block"
                             >
                               <PrimaryButton type="button" className="w-full py-1.5 text-xs">
                                 <Edit3 className="w-3.5 h-3.5" />
                                 <span>
-                                  {statusLabel === "PUBLISHED"
+                                  {isHistoricalSession || statusLabel === "PUBLISHED"
                                     ? "View Published Scores"
                                     : "Open Subject & Scores"}
                                 </span>

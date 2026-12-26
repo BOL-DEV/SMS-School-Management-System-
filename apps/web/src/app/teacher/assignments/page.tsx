@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { BookOpen, CheckCircle2, ClipboardCheck, UserCheck } from "lucide-react";
@@ -16,17 +16,25 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
+import {
+  buildTeacherWorkspaceApiPath,
+  TeacherSessionSwitcher,
+} from "@/components/teacher/session-switcher";
 
 interface ClassSubjectOption {
   id: string;
   schoolClass: { name: string };
   subject: { name: string; code: string };
+  academicSession?: { id: string; name: string };
 }
 
 export default function TeacherAssignmentsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const selectedSessionRef = useRef("");
+  selectedSessionRef.current = selectedSessionId;
   const [classSubjects, setClassSubjects] = useState<ClassSubjectOption[]>([]);
   const [reqClassSubjectId, setReqClassSubjectId] = useState("");
   const [reqMessage, setReqMessage] = useState("");
@@ -34,22 +42,47 @@ export default function TeacherAssignmentsPage() {
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
-  const refreshData = useCallback(async () => {
-    const [ws, csRes] = await Promise.all([
-      apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace"),
-      apiFetch<{ classSubjects: ClassSubjectOption[] }>("/api/v1/academics/class-subjects"),
-    ]);
-    setWorkspace(ws);
-    setClassSubjects(csRes.classSubjects);
-  }, []);
+  const refreshData = useCallback(
+    async (sessionOverride?: string) => {
+      const sid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
+      const [ws, csRes] = await Promise.all([
+        apiFetch<TeacherWorkspaceDto>(buildTeacherWorkspaceApiPath(sid || undefined)),
+        apiFetch<{ classSubjects: ClassSubjectOption[] }>("/api/v1/academics/class-subjects"),
+      ]);
+      setWorkspace(ws);
+      const resolvedSid = ws.activeSession?.id ?? "";
+      selectedSessionRef.current = resolvedSid;
+      setSelectedSessionId(resolvedSid);
+      setClassSubjects(csRes.classSubjects);
+    },
+    [],
+  );
+
+  const handleSessionChange = async (nextSessionId: string) => {
+    selectedSessionRef.current = nextSessionId;
+    setSelectedSessionId(nextSessionId);
+    setReqClassSubjectId("");
+    setLoading(true);
+    try {
+      await refreshData(nextSessionId);
+    } catch (err) {
+      if (err instanceof ApiClientError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
+    const urlSessionId =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("sessionId") ?? ""
+        : "";
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
-        await refreshData();
+        await refreshData(urlSessionId || undefined);
         if (active) setLoading(false);
       })
       .catch(() => {
@@ -100,9 +133,16 @@ export default function TeacherAssignmentsPage() {
     }
   };
 
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
   const isSubjectTeacherMode = workspace
     ? workspace.branchSettings.resultEntryMode !== "CLASS_TEACHER"
     : account?.branchResultEntryMode !== "CLASS_TEACHER";
+
+  const scopedClassSubjects = workspace?.activeSession?.id
+    ? classSubjects.filter(
+        (cs) => !cs.academicSession?.id || cs.academicSession.id === workspace.activeSession?.id,
+      )
+    : classSubjects;
 
   return (
     <AppShell activeNav="teacher-assignments" account={account}>
@@ -110,9 +150,20 @@ export default function TeacherAssignmentsPage() {
         breadcrumbs={[account?.branchName ?? "Branch", "Teacher Workspace", "Assignments"]}
         title={isSubjectTeacherMode ? "Assignments & Teaching Requests" : "Class Teacher Assignments"}
         subtitle={
-          isSubjectTeacherMode
-            ? "View your approved Class Teacher and Subject Teacher responsibilities, and manage Subject Teaching Assignment requests."
-            : "View your assigned Class Teacher responsibilities for active sessions."
+          isHistoricalSession
+            ? `Viewing your assignments for completed session ${workspace?.activeSession?.name ?? ""} (read-only).`
+            : isSubjectTeacherMode
+              ? "View your approved Class Teacher and Subject Teacher responsibilities, and manage Subject Teaching Assignment requests."
+              : "View your assigned Class Teacher responsibilities by academic session."
+        }
+        actions={
+          workspace ? (
+            <TeacherSessionSwitcher
+              workspace={workspace}
+              selectedSessionId={selectedSessionId}
+              onSessionChange={(sid) => void handleSessionChange(sid)}
+            />
+          ) : undefined
         }
       />
 
@@ -141,8 +192,11 @@ export default function TeacherAssignmentsPage() {
                           {cta.academicSession.name}
                         </p>
                       </div>
-                      <StatusBadge status="ACTIVE" dot>
-                        Active
+                      <StatusBadge
+                        status={isHistoricalSession ? "COMPLETED" : "ACTIVE"}
+                        dot
+                      >
+                        {isHistoricalSession ? "Completed" : "Active"}
                       </StatusBadge>
                     </div>
                   ))}
@@ -173,8 +227,11 @@ export default function TeacherAssignmentsPage() {
                             {ta.classSubject.schoolClass.name} ({ta.classSubject.subject.code})
                           </p>
                         </div>
-                        <StatusBadge status="ACTIVE" dot>
-                          Approved
+                        <StatusBadge
+                          status={isHistoricalSession ? "COMPLETED" : "ACTIVE"}
+                          dot
+                        >
+                          {isHistoricalSession ? "Completed" : "Approved"}
                         </StatusBadge>
                       </div>
                     ))}
@@ -184,7 +241,7 @@ export default function TeacherAssignmentsPage() {
             )}
           </div>
 
-          {isSubjectTeacherMode && (
+          {isSubjectTeacherMode && !isHistoricalSession && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               <SectionCard
                 title={`Incoming Class Teacher Review Queue (${workspace.incomingRequests.length})`}
@@ -251,7 +308,7 @@ export default function TeacherAssignmentsPage() {
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   >
                     <option value="">Select class &amp; subject...</option>
-                    {classSubjects.map((cs) => (
+                    {scopedClassSubjects.map((cs) => (
                       <option key={cs.id} value={cs.id}>
                         {cs.schoolClass.name} · {cs.subject.name} ({cs.subject.code})
                       </option>

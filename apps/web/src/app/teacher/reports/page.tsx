@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { computeCompetitionPositions } from "@bolxolve/utils";
@@ -36,11 +36,18 @@ import {
 } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
+import {
+  buildTeacherWorkspaceApiPath,
+  TeacherSessionSwitcher,
+} from "@/components/teacher/session-switcher";
 
 export default function TeacherReportsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const selectedSessionRef = useRef("");
+  selectedSessionRef.current = selectedSessionId;
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
@@ -105,25 +112,51 @@ export default function TeacherReportsPage() {
     }
   };
 
-  const loadData = useCallback(async () => {
-    const ws = await apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace");
+  const loadData = useCallback(async (sessionOverride?: string) => {
+    const sid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
+    const ws = await apiFetch<TeacherWorkspaceDto>(
+      buildTeacherWorkspaceApiPath(sid || undefined),
+    );
     setWorkspace(ws);
+    const resolvedSid = ws.activeSession?.id ?? "";
+    selectedSessionRef.current = resolvedSid;
+    setSelectedSessionId(resolvedSid);
     const terms = ws.activeSession?.terms ?? [];
     setSelectedTermIds((prev) => {
-      if (prev.length > 0) return prev;
+      if (sessionOverride === undefined && prev.length > 0 && prev.every((id) => terms.some((t) => t.id === id))) {
+        return prev;
+      }
       if (ws.activeTerm?.id) return [ws.activeTerm.id];
       return terms[0]?.id ? [terms[0].id] : [];
     });
   }, []);
 
+  const handleSessionChange = async (nextSessionId: string) => {
+    selectedSessionRef.current = nextSessionId;
+    setSelectedSessionId(nextSessionId);
+    setSearch("");
+    setLoading(true);
+    try {
+      await loadData(nextSessionId);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load session reports");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
+    const urlSessionId =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("sessionId") ?? ""
+        : "";
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
         try {
-          await loadData();
+          await loadData(urlSessionId || undefined);
         } catch (err) {
           if (active) {
             setError(err instanceof ApiClientError ? err.message : "Failed to load class reports");
@@ -139,6 +172,8 @@ export default function TeacherReportsPage() {
       active = false;
     };
   }, [router, loadData, setError]);
+
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
 
   const activeAssignment = workspace?.profile.classTeacherAssignments[0] ?? null;
   const sessionTerms = useMemo(() => workspace?.activeSession?.terms ?? [], [workspace]);
@@ -291,16 +326,32 @@ export default function TeacherReportsPage() {
             ? `${activeAssignment.schoolClass.name} · ${activeAssignment.academicSession.name} — pick 1 term or combine 2–3 terms and download any student's report card.`
             : "Download single-term or multi-term combined report cards for your class."
         }
+        meta={
+          isHistoricalSession ? (
+            <StatusBadge tone="warning" dot>
+              Previous Session · Archive
+            </StatusBadge>
+          ) : undefined
+        }
         actions={
-          activeAssignment && workspace?.activeTerm ? (
-            <PrimaryButton
-              type="button"
-              disabled={releasing}
-              onClick={() => void handleReleasePartial()}
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{releasing ? "Releasing..." : "Release Partial Results"}</span>
-            </PrimaryButton>
+          workspace ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TeacherSessionSwitcher
+                workspace={workspace}
+                selectedSessionId={selectedSessionId}
+                onSessionChange={(sid) => void handleSessionChange(sid)}
+              />
+              {activeAssignment && workspace.activeTerm && !isHistoricalSession && (
+                <PrimaryButton
+                  type="button"
+                  disabled={releasing}
+                  onClick={() => void handleReleasePartial()}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{releasing ? "Releasing..." : "Release Partial Results"}</span>
+                </PrimaryButton>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -308,11 +359,33 @@ export default function TeacherReportsPage() {
       {loading ? (
         <InlineLoadingState label="Loading class students and term records..." />
       ) : !activeAssignment ? (
-        <EmptyState
-          icon={<Layers className="w-5 h-5" />}
-          title="No Class Teacher assignment"
-          description="Class report cards are available when you are assigned as Class Teacher for a class."
-        />
+        (() => {
+          const pastClassSessions =
+            workspace?.availableSessions?.filter(
+              (s) => s.id !== workspace.activeSession?.id && s.classTeacherClasses.length > 0,
+            ) ?? [];
+          return (
+            <EmptyState
+              icon={<Layers className="w-5 h-5" />}
+              title={`No Class Teacher assignment in ${workspace?.activeSession?.name ?? "this session"}`}
+              description={
+                pastClassSessions.length > 0
+                  ? `You did not manage a class in ${workspace?.activeSession?.name ?? "this session"}, but you can switch to ${pastClassSessions[0].name} to download ${pastClassSessions[0].classTeacherClasses.join(", ")} report cards.`
+                  : "Class report cards are available when you are assigned as Class Teacher for a class."
+              }
+              action={
+                pastClassSessions.length > 0 ? (
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => void handleSessionChange(pastClassSessions[0].id)}
+                  >
+                    View {pastClassSessions[0].name} Reports
+                  </PrimaryButton>
+                ) : undefined
+              }
+            />
+          );
+        })()
       ) : (
         <div className="space-y-4 sm:space-y-6">
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -454,16 +527,18 @@ export default function TeacherReportsPage() {
                           </td>
                           <td className="px-5 py-3.5 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              <SecondaryButton
-                                type="button"
-                                disabled={selectedTermIds.length === 0 && !workspace?.activeTerm?.id}
-                                disabledReason="Create and activate an academic session and term first."
-                                onClick={() => void handleOpenNote(st.enrollmentId, st.fullName)}
-                                className="py-1 px-2.5 text-xs"
-                              >
-                                <MessageSquare className="w-3.5 h-3.5" />
-                                <span>Note</span>
-                              </SecondaryButton>
+                              {!isHistoricalSession && (
+                                <SecondaryButton
+                                  type="button"
+                                  disabled={selectedTermIds.length === 0 && !workspace?.activeTerm?.id}
+                                  disabledReason="Create and activate an academic session and term first."
+                                  onClick={() => void handleOpenNote(st.enrollmentId, st.fullName)}
+                                  className="py-1 px-2.5 text-xs"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" />
+                                  <span>Note</span>
+                                </SecondaryButton>
+                              )}
                               <SecondaryButton
                                 type="button"
                                 disabled={

@@ -152,6 +152,88 @@ test(
       assert.equal(t1Approve.data.request.status, "APPROVED");
       assert.equal(t1Approve.data.assignment.assignmentSource, "APPROVED_REQUEST");
       assert.equal(t1Approve.data.assignment.teacherProfileId, t2ProfileId);
+
+      // Multi-session flexibility: create and activate a second session where Teacher 1 transitions
+      // from Class Teacher (SS 1 in 2026/2027) to ONLY Subject Teacher (Further Mathematics in 2027/2028)
+      const session2 = (
+        await head.request("POST", "/api/v1/academics/sessions", {
+          name: "2027/2028",
+          startDate: "2027-09-01",
+          endDate: "2028-07-31",
+        })
+      ).data.session;
+      const activate2 = await head.request(
+        "POST",
+        `/api/v1/academics/sessions/${session2.id}/activate`,
+        { completePreviousActive: true },
+      );
+      assert.equal(activate2.status, 200);
+
+      // Ending a historical (COMPLETED) session assignment must be rejected cleanly (422)
+      const endHistorical = await head.request(
+        "POST",
+        `/api/v1/teachers/class-assignments/${ctaWhole.data.assignment.id}/end`,
+        { effectiveTo: "2027-07-31" },
+      );
+      assert.equal(endHistorical.status, 422);
+
+      // Teacher 1's workspace for the new active session lists both 2027/2028 and historical 2026/2027
+      const ws2Initial = await t1Client.request("GET", "/api/v1/teachers/my-workspace");
+      assert.equal(ws2Initial.status, 200);
+      assert.equal(ws2Initial.data.activeSession.id, session2.id);
+      assert.equal(ws2Initial.data.isHistoricalSession, false);
+      assert.equal(ws2Initial.data.availableSessions.length, 2);
+
+      // End Teacher 1's carried-over 2027/2028 Class Teacher assignment so they become ONLY a Subject Teacher
+      const carriedCtaId = ws2Initial.data.profile.classTeacherAssignments[0]?.id;
+      assert.ok(carriedCtaId, "Expected carried-over CTA in 2027/2028");
+      const endCurrentCta = await head.request(
+        "POST",
+        `/api/v1/teachers/class-assignments/${carriedCtaId}/end`,
+        { effectiveTo: "2027-09-01" },
+      );
+      assert.equal(endCurrentCta.status, 200);
+
+      const lit = (
+        await head.request("POST", "/api/v1/academics/subjects", {
+          name: "Literature",
+          code: "LIT",
+        })
+      ).data.subject;
+      const cs2Lit = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: cls.id,
+          subjectId: lit.id,
+          academicSessionId: session2.id,
+        })
+      ).data.classSubject;
+      const t1SubjectInS2 = await head.request("POST", "/api/v1/teachers/teaching-assignments", {
+        teacherProfileId: t1ProfileId,
+        classSubjectId: cs2Lit.id,
+        effectiveFrom: "2027-09-01",
+      });
+      assert.equal(t1SubjectInS2.status, 201);
+
+      // Default workspace (2027/2028 Active): Teacher 1 is ONLY Subject Teacher now (0 classes, 1 subject)
+      const wsS2SubjectOnly = await t1Client.request("GET", "/api/v1/teachers/my-workspace");
+      assert.equal(wsS2SubjectOnly.status, 200);
+      assert.equal(wsS2SubjectOnly.data.isHistoricalSession, false);
+      assert.equal(wsS2SubjectOnly.data.summary.classesManaged, 0);
+      assert.equal(wsS2SubjectOnly.data.summary.subjectAssignments, 1);
+
+      // Switching to previous session (2026/2027 Completed): Teacher 1 still sees their SS 1 Class Teacher workspace!
+      const wsS1Historical = await t1Client.request(
+        "GET",
+        `/api/v1/teachers/my-workspace?academicSessionId=${session.id}`,
+      );
+      assert.equal(wsS1Historical.status, 200);
+      assert.equal(wsS1Historical.data.isHistoricalSession, true);
+      assert.equal(wsS1Historical.data.activeSession.id, session.id);
+      assert.equal(wsS1Historical.data.summary.classesManaged, 1);
+      assert.equal(
+        wsS1Historical.data.profile.classTeacherAssignments[0].schoolClass.name,
+        "SS 1",
+      );
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {
