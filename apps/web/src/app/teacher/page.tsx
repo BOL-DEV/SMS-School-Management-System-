@@ -120,8 +120,8 @@ export default function UnifiedTeacherOverviewPage() {
       : [];
 
   const actionableSubjectTasks =
-    isSubjectTeacherMode
-      ? (workspace?.profile.teachingAssignments.filter((ta) => {
+    isSubjectTeacherMode && workspace?.activeTerm
+      ? (workspace.profile.teachingAssignments.filter((ta) => {
           const m = workspace.subjectMetrics.find((sm) => sm.classSubjectId === ta.classSubjectId);
           const st = m?.sheetStatus ?? "NOT_STARTED";
           return (
@@ -141,8 +141,12 @@ export default function UnifiedTeacherOverviewPage() {
         title={`Welcome back, ${account?.fullName ?? "Teacher"}`}
         subtitle={
           workspace
-            ? `${account?.branchName ?? "Branch"} · ${workspace.activeSession?.name ?? "Session"}${
-                workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""
+            ? `${account?.branchName ?? "Branch"} · ${workspace.activeSession?.name ?? "No active session"}${
+                workspace.activeTerm
+                  ? ` · ${workspace.activeTerm.name}`
+                  : workspace.activeSession
+                    ? " · No active term yet"
+                    : ""
               }`
             : isSubjectTeacherMode
               ? "Class oversight, subject score entry, and teaching assignments."

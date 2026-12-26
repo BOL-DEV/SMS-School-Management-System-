@@ -168,7 +168,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
     where: { branchId: actor.branchId, accountId: actor.id },
     include: {
       classTeacherAssignments: {
-        where: { status: "ACTIVE" },
+        where: { status: "ACTIVE", academicSession: { status: "ACTIVE" } },
         include: {
           schoolClass: {
             select: {
@@ -185,7 +185,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
         },
       },
       teachingAssignments: {
-        where: { status: "ACTIVE" },
+        where: { status: "ACTIVE", classSubject: { academicSession: { status: "ACTIVE" } } },
         include: {
           classSubject: {
             include: {
@@ -270,7 +270,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       include: { terms: { orderBy: { sequenceNumber: "asc" } } },
     }),
     prisma.academicTerm.findFirst({
-      where: { branchId: actor.branchId, status: "ACTIVE" },
+      where: { branchId: actor.branchId, status: "ACTIVE", academicSession: { status: "ACTIVE" } },
       select: {
         id: true,
         name: true,
@@ -411,8 +411,8 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
             branchId: actor.branchId,
             classSubjectId: { in: allScopedClassSubjectIds },
             ...(uniqueSessionIds.length > 0
-              ? { academicTerm: { academicSessionId: { in: uniqueSessionIds } } }
-              : {}),
+              ? { academicTerm: { academicSession: { status: "ACTIVE" }, academicSessionId: { in: uniqueSessionIds } } }
+              : { academicTerm: { academicSession: { status: "ACTIVE" } } }),
           },
           include: {
             classSubject: {
@@ -438,7 +438,7 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
 
   const activeTermSheets = activeTerm
     ? scopedSheets.filter((sh) => sh.academicTermId === activeTerm.id)
-    : scopedSheets;
+    : [];
 
   const resultsByEnrollment = new Map<
     string,
@@ -741,7 +741,9 @@ export async function getTeacherWorkspace(actor: AuthAccountDto) {
       classesManaged: profile.classTeacherAssignments.length,
       subjectAssignments: profile.teachingAssignments.length,
       accessibleStudents: scopedStudentMap.size,
-      pendingTasks: draftOrReturnedSubjectsCount + incomingRequests.length,
+      pendingTasks: activeTerm
+        ? draftOrReturnedSubjectsCount + incomingRequests.length
+        : incomingRequests.length,
     },
   };
 }

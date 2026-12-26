@@ -116,6 +116,157 @@ async function copyClassSubjectsToSessionTx(
 
 export { copyClassSubjectsToSessionTx };
 
+async function carryOverTeacherAssignmentsToSessionTx(
+  tx: Parameters<Parameters<ReturnType<typeof getPrismaClient>["$transaction"]>[0]>[0],
+  branchId: string,
+  targetSessionId: string,
+  targetStartDate: Date,
+  actorAccountId: string,
+  preferredSourceSessionId?: string,
+) {
+  let sourceSessionId = preferredSourceSessionId ?? null;
+  if (!sourceSessionId) {
+    const candidate = await tx.academicSession.findFirst({
+      where: {
+        branchId,
+        id: { not: targetSessionId },
+        OR: [
+          { classTeacherAssignments: { some: { status: "ACTIVE" } } },
+          { classSubjects: { some: { teachingAssignments: { some: { status: "ACTIVE" } } } } },
+        ],
+      },
+      orderBy: [{ status: "asc" }, { startDate: "desc" }],
+      select: { id: true },
+    });
+    sourceSessionId = candidate?.id ?? null;
+  }
+  if (!sourceSessionId || sourceSessionId === targetSessionId) {
+    return { classTeachersCopied: 0, subjectTeachersCopied: 0 };
+  }
+
+  const [sourceCtas, existingTargetCtas] = await Promise.all([
+    tx.classTeacherAssignment.findMany({
+      where: {
+        branchId,
+        academicSessionId: sourceSessionId,
+        status: "ACTIVE",
+        teacherProfile: { account: { status: "ACTIVE" } },
+      },
+      select: {
+        teacherProfileId: true,
+        schoolClassId: true,
+        classArmId: true,
+      },
+    }),
+    tx.classTeacherAssignment.findMany({
+      where: { branchId, academicSessionId: targetSessionId, status: "ACTIVE" },
+      select: { schoolClassId: true, classArmId: true },
+    }),
+  ]);
+
+  const existingCtaKeys = new Set(
+    existingTargetCtas.map((c) => `${c.schoolClassId}:${c.classArmId ?? ""}`),
+  );
+  const ctasToCreate = sourceCtas.filter(
+    (c) => !existingCtaKeys.has(`${c.schoolClassId}:${c.classArmId ?? ""}`),
+  );
+  if (ctasToCreate.length > 0) {
+    await tx.classTeacherAssignment.createMany({
+      data: ctasToCreate.map((c) => ({
+        branchId,
+        teacherProfileId: c.teacherProfileId,
+        schoolClassId: c.schoolClassId,
+        classArmId: c.classArmId,
+        academicSessionId: targetSessionId,
+        assignedByAccountId: actorAccountId,
+        effectiveFrom: targetStartDate,
+        effectiveTo: null,
+        status: "ACTIVE",
+      })),
+    });
+  }
+
+  const [sourceTas, targetSubjects, existingTargetTas] = await Promise.all([
+    tx.teachingAssignment.findMany({
+      where: {
+        branchId,
+        status: "ACTIVE",
+        classSubject: { academicSessionId: sourceSessionId },
+        teacherProfile: { account: { status: "ACTIVE" } },
+      },
+      select: {
+        teacherProfileId: true,
+        classArmId: true,
+        assignmentSource: true,
+        classSubject: { select: { schoolClassId: true, subjectId: true } },
+      },
+    }),
+    tx.classSubject.findMany({
+      where: { branchId, academicSessionId: targetSessionId, status: "ACTIVE" },
+      select: { id: true, schoolClassId: true, subjectId: true },
+    }),
+    tx.teachingAssignment.findMany({
+      where: {
+        branchId,
+        status: "ACTIVE",
+        classSubject: { academicSessionId: targetSessionId },
+      },
+      select: { classSubjectId: true, classArmId: true },
+    }),
+  ]);
+
+  const targetCsMap = new Map(
+    targetSubjects.map((cs) => [`${cs.schoolClassId}:${cs.subjectId}`, cs.id]),
+  );
+  const existingTaKeys = new Set(
+    existingTargetTas.map((t) => `${t.classSubjectId}:${t.classArmId ?? ""}`),
+  );
+
+  const tasToCreate: Array<{
+    branchId: string;
+    teacherProfileId: string;
+    classSubjectId: string;
+    classArmId: string | null;
+    assignedByAccountId: string;
+    assignmentSource: (typeof sourceTas)[number]["assignmentSource"];
+    effectiveFrom: Date;
+    effectiveTo: null;
+    status: "ACTIVE";
+  }> = [];
+
+  for (const ta of sourceTas) {
+    const targetCsId = targetCsMap.get(
+      `${ta.classSubject.schoolClassId}:${ta.classSubject.subjectId}`,
+    );
+    if (!targetCsId) continue;
+    const key = `${targetCsId}:${ta.classArmId ?? ""}`;
+    if (existingTaKeys.has(key)) continue;
+    existingTaKeys.add(key);
+    tasToCreate.push({
+      branchId,
+      teacherProfileId: ta.teacherProfileId,
+      classSubjectId: targetCsId,
+      classArmId: ta.classArmId,
+      assignedByAccountId: actorAccountId,
+      assignmentSource: ta.assignmentSource,
+      effectiveFrom: targetStartDate,
+      effectiveTo: null,
+      status: "ACTIVE",
+    });
+  }
+
+  if (tasToCreate.length > 0) {
+    await tx.teachingAssignment.createMany({ data: tasToCreate });
+  }
+
+  return {
+    classTeachersCopied: ctasToCreate.length,
+    subjectTeachersCopied: tasToCreate.length,
+  };
+}
+
+export { carryOverTeacherAssignmentsToSessionTx };
+
 export async function createSession(actor: AuthAccountDto, input: CreateAcademicSessionDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const startDate = parseIsoDateUtc(input.startDate);
@@ -279,10 +430,21 @@ export async function activateSession(
     });
 
     if (completePreviousActive) {
-      await tx.academicSession.updateMany({
+      const activePrevSessions = await tx.academicSession.findMany({
         where: { branchId, status: "ACTIVE", id: { not: sessionId } },
-        data: { status: "COMPLETED" },
+        select: { id: true },
       });
+      if (activePrevSessions.length > 0) {
+        const prevIds = activePrevSessions.map((s) => s.id);
+        await tx.academicTerm.updateMany({
+          where: { branchId, academicSessionId: { in: prevIds }, status: "ACTIVE" },
+          data: { status: "COMPLETED" },
+        });
+        await tx.academicSession.updateMany({
+          where: { id: { in: prevIds } },
+          data: { status: "COMPLETED" },
+        });
+      }
     } else if (activeBefore) {
       throw new ApiHttpError(
         409,
@@ -292,6 +454,14 @@ export async function activateSession(
     }
 
     await copyClassSubjectsToSessionTx(tx, branchId, target.id, activeBefore?.id);
+    await carryOverTeacherAssignmentsToSessionTx(
+      tx,
+      branchId,
+      target.id,
+      target.startDate,
+      actor.id,
+      activeBefore?.id,
+    );
 
     return tx.academicSession.update({
       where: { id: target.id },
@@ -324,9 +494,15 @@ export async function completeSession(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
   }
 
-  const completed = await prisma.academicSession.update({
-    where: { id: existing.id },
-    data: { status: "COMPLETED" },
+  const completed = await prisma.$transaction(async (tx) => {
+    await tx.academicTerm.updateMany({
+      where: { branchId, academicSessionId: existing.id, status: "ACTIVE" },
+      data: { status: "COMPLETED" },
+    });
+    return tx.academicSession.update({
+      where: { id: existing.id },
+      data: { status: "COMPLETED" },
+    });
   });
 
   await recordAcademicAudit(actor, branchId, {

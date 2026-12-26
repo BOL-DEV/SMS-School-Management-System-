@@ -420,7 +420,7 @@ function TeacherClassesContent() {
     sheetStatus: string;
   }): string => {
     const editableRole = canEditSubjectSheet(sub.classSubjectId);
-    if (!editableRole || !uploadWindowOpen || isActiveTermCompleted) {
+    if (!workspace?.activeTerm || !editableRole || !uploadWindowOpen || isActiveTermCompleted) {
       return "View Scores";
     }
     if (sub.sheetStatus === "NOT_STARTED") {
@@ -440,7 +440,7 @@ function TeacherClassesContent() {
         subtitle={
           activeAssignment && workspace
             ? `${activeAssignment.academicSession.name}${
-                workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""
+                workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : " · No active term yet"
               }`
             : "Class-wide academic oversight, subject progress, and student records."
         }
@@ -660,8 +660,8 @@ function TeacherClassesContent() {
                   sheetId={selectedSheetSubject.sheetId}
                   classSubjectId={selectedSheetSubject.classSubjectId}
                   subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
-                  allowEdit={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
-                  canOpenIfMissing={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                  allowEdit={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                  canOpenIfMissing={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
                   uploadWindowOpen={uploadWindowOpen}
                   onSheetOpened={() => void loadData()}
                   onMutated={() => void loadData()}
@@ -771,8 +771,8 @@ function TeacherClassesContent() {
                     sheetId={selectedSheetSubject.sheetId}
                     classSubjectId={selectedSheetSubject.classSubjectId}
                     subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
-                    allowEdit={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
-                    canOpenIfMissing={canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                    allowEdit={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
+                    canOpenIfMissing={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
                     uploadWindowOpen={uploadWindowOpen}
                     onSheetOpened={() => void loadData()}
                     onMutated={() => void loadData()}

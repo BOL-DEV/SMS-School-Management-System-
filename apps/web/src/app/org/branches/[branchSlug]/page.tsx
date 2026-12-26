@@ -2420,13 +2420,15 @@ export default function OrganizationBranchDetailsPage() {
                             </SecondaryButton>
                           ) : (
                             <>
-                              <SecondaryButton
-                                type="button"
-                                onClick={() => void handleActivateSession(ses.id, ses.name)}
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                Activate Session
-                              </SecondaryButton>
+                              {ses.status === "DRAFT" && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => void handleActivateSession(ses.id, ses.name)}
+                                  className="py-1 px-2 text-[11px]"
+                                >
+                                  Activate Session
+                                </SecondaryButton>
+                              )}
                               <SecondaryButton
                                 type="button"
                                 onClick={() =>

@@ -714,12 +714,14 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                               </SecondaryButton>
                             ) : (
                               <>
-                                <PrimaryButton
-                                  type="button"
-                                  onClick={() => void handleActivateSession(s.id)}
-                                >
-                                  Activate Session
-                                </PrimaryButton>
+                                {s.status === "DRAFT" && (
+                                  <PrimaryButton
+                                    type="button"
+                                    onClick={() => void handleActivateSession(s.id)}
+                                  >
+                                    Activate Session
+                                  </PrimaryButton>
+                                )}
                                 <SecondaryButton
                                   type="button"
                                   onClick={() =>

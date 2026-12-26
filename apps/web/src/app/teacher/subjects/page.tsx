@@ -115,7 +115,7 @@ function TeacherSubjectsContent() {
             : activeTa && workspace
               ? `${activeTa.classSubject.schoolClass.name} · ${
                   workspace.activeSession?.name ?? "Session"
-                }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : ""}`
+                }${workspace.activeTerm ? ` · ${workspace.activeTerm.name}` : " · No active term yet"}`
               : "Manage score entry and track published subject results."
         }
         meta={
@@ -229,8 +229,8 @@ function TeacherSubjectsContent() {
                 sheetId={activeMetric?.sheetId ?? null}
                 classSubjectId={activeTa.classSubjectId}
                 subjectLabel={`${activeTa.classSubject.subject.name} · ${activeTa.classSubject.schoolClass.name}`}
-                allowEdit={true}
-                canOpenIfMissing={true}
+                allowEdit={Boolean(workspace?.activeTerm)}
+                canOpenIfMissing={Boolean(workspace?.activeTerm)}
                 uploadWindowOpen={workspace?.branchSettings.resultUploadOpen ?? true}
                 onMutated={loadData}
               />
