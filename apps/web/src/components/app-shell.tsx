@@ -447,6 +447,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
         canTeach &&
+        Boolean(account?.canSignAsClassTeacher) &&
         hasPerm("results.review", "students.promote"),
     },
     {
@@ -551,6 +552,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
         canTeach &&
+        Boolean(account?.canSignAsClassTeacher) &&
         hasPerm("students.promote") &&
         Boolean(account?.branchActiveTermIsPromotion),
     },
@@ -563,6 +565,7 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
       show:
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
+        (!isPureTeacher || Boolean(account?.canSignAsClassTeacher)) &&
         hasPerm(
           "reports.view",
           "reports.manage-templates",

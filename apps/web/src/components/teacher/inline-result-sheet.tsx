@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, RefreshCw, RotateCcw, Send } from "lucide-react";
-import { computeCompetitionPositions } from "@bolxolve/utils";
+import {
+  computeCompetitionPositions,
+  evaluateGradingScale,
+} from "@bolxolve/utils";
 import {
   EmptyState,
   InlineLoadingState,
@@ -28,6 +31,14 @@ export interface ResultSheetDetail {
   academicTerm?: { name: string; status?: string };
   assessmentStructure: {
     components: Array<{ id: string; code: string; name: string; maxScore: string }>;
+    gradingScale?: {
+      bands: Array<{
+        minPercentage: number | string;
+        maxPercentage: number | string;
+        gradeLabel: string;
+        remark?: string | null;
+      }>;
+    } | null;
   };
   studentSubjectResults: Array<{
     id: string;
@@ -83,9 +94,22 @@ export function InlineResultSheet({
   const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [draftState, setDraftState] = useState<"idle" | "dirty" | "saving" | "saved" | "error">(
+    "idle",
+  );
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const latestDraftsRef = useRef<Record<string, CellDraft>>({});
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveSeqRef = useRef(0);
   const { setError, setNotice } = useFeedback();
 
+  latestDraftsRef.current = cellDrafts;
+
   const hydrate = (detail: ResultSheetDetail) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     const next: Record<string, CellDraft> = {};
     for (const row of detail.studentSubjectResults) {
       for (const comp of detail.assessmentStructure.components) {
@@ -99,8 +123,18 @@ export function InlineResultSheet({
         };
       }
     }
+    latestDraftsRef.current = next;
     setCellDrafts(next);
+    setDraftState("idle");
   };
+
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   const fetchSheet = useCallback(async (id: string) => {
     setLoading(true);
@@ -145,18 +179,10 @@ export function InlineResultSheet({
     }
   };
 
-  const updateCell = (ssrId: string, componentId: string, score: string) => {
-    setCellDrafts((prev) => ({
-      ...prev,
-      [`${ssrId}:${componentId}`]: {
-        entryStatus: score.trim() !== "" ? "SCORED" : "MISSING",
-        score,
-      },
-    }));
-  };
-
-  const buildDraftEntries = () => {
-    if (!sheet) return [];
+  const buildDraftEntriesFrom = (
+    targetSheet: ResultSheetDetail,
+    draftsMap: Record<string, CellDraft>,
+  ) => {
     const entries: Array<{
       studentSubjectResultId: string;
       assessmentComponentId: string;
@@ -164,15 +190,21 @@ export function InlineResultSheet({
       score: number | null;
     }> = [];
 
-    for (const row of sheet.studentSubjectResults) {
-      for (const comp of sheet.assessmentStructure.components) {
-        const draft = cellDrafts[`${row.id}:${comp.id}`];
+    for (const row of targetSheet.studentSubjectResults) {
+      for (const comp of targetSheet.assessmentStructure.components) {
+        const draft = draftsMap[`${row.id}:${comp.id}`];
         if (!draft) continue;
         const isScored = draft.entryStatus === "SCORED" && draft.score.trim() !== "";
         const numericScore = isScored ? Number(draft.score) : null;
-        if (isScored && (numericScore === null || Number.isNaN(numericScore))) {
+        if (
+          isScored &&
+          (numericScore === null ||
+            Number.isNaN(numericScore) ||
+            numericScore < 0 ||
+            numericScore > Number(comp.maxScore))
+        ) {
           throw new Error(
-            `Invalid score for ${row.studentEnrollment.student.lastName} (${comp.code})`,
+            `Score for ${row.studentEnrollment.student.lastName} (${comp.code}) must be between 0 and ${comp.maxScore}`,
           );
         }
         entries.push({
@@ -186,8 +218,77 @@ export function InlineResultSheet({
     return entries;
   };
 
+  const buildDraftEntries = () => {
+    if (!sheet) return [];
+    return buildDraftEntriesFrom(sheet, latestDraftsRef.current);
+  };
+
+  const triggerAutoSave = useCallback(
+    async (targetSheet: ResultSheetDetail, seq: number) => {
+      try {
+        const entries = buildDraftEntriesFrom(targetSheet, latestDraftsRef.current);
+        if (entries.length === 0) return;
+        setDraftState("saving");
+        await apiFetch(`/api/v1/results/sheets/${targetSheet.id}/scores`, {
+          method: "PUT",
+          body: JSON.stringify({ entries }),
+        });
+        if (autoSaveSeqRef.current !== seq) return;
+        setSheet((prev) =>
+          prev && prev.id === targetSheet.id && prev.status === "PUBLISHED"
+            ? { ...prev, status: "REOPENED" }
+            : prev,
+        );
+        setDraftState("saved");
+        setLastSavedAt(
+          new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        );
+        await onMutated?.();
+      } catch (err) {
+        if (autoSaveSeqRef.current !== seq) return;
+        setDraftState("error");
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : "Auto-save failed",
+        );
+      }
+    },
+    [onMutated, setError],
+  );
+
+  const updateCell = (ssrId: string, componentId: string, score: string) => {
+    const nextDrafts: Record<string, CellDraft> = {
+      ...latestDraftsRef.current,
+      [`${ssrId}:${componentId}`]: {
+        entryStatus: score.trim() !== "" ? "SCORED" : "MISSING",
+        score,
+      },
+    };
+    latestDraftsRef.current = nextDrafts;
+    setCellDrafts(nextDrafts);
+
+    if (!sheet) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    const seq = ++autoSaveSeqRef.current;
+    setDraftState("dirty");
+    const targetSheet = sheet;
+    autoSaveTimerRef.current = setTimeout(() => {
+      void triggerAutoSave(targetSheet, seq);
+    }, 1000);
+  };
+
   const handleSaveScores = async () => {
     if (!sheet) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    autoSaveSeqRef.current += 1;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -197,6 +298,10 @@ export function InlineResultSheet({
         method: "PUT",
         body: JSON.stringify({ entries }),
       });
+      setDraftState("saved");
+      setLastSavedAt(
+        new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      );
       setNotice("Draft scores saved and percentages calculated.");
       await fetchSheet(sheet.id);
       await onMutated?.();
@@ -220,6 +325,11 @@ export function InlineResultSheet({
     saveBeforeSubmit = false,
   ) => {
     if (!sheet) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    autoSaveSeqRef.current += 1;
     setSubmitting(true);
     setError(null);
     setNotice(null);
@@ -348,6 +458,25 @@ export function InlineResultSheet({
       noPadding
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          {canActuallyEdit && draftState !== "idle" && (
+            <span
+              className={`text-[11px] font-medium ${
+                draftState === "error"
+                  ? "text-rose-400"
+                  : draftState === "saved"
+                    ? "text-emerald-400"
+                    : "text-[var(--text-muted)]"
+              }`}
+            >
+              {draftState === "dirty"
+                ? "Unsaved changes..."
+                : draftState === "saving"
+                  ? "Saving draft..."
+                  : draftState === "saved"
+                    ? `Draft saved${lastSavedAt ? ` (${lastSavedAt})` : ""}`
+                    : "Fix invalid score to auto-save"}
+            </span>
+          )}
           <StatusBadge status={sheet.status} dot>
             {sheet.status}
           </StatusBadge>
@@ -460,14 +589,30 @@ export function InlineResultSheet({
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]">
             {sheet.studentSubjectResults.map((row) => {
+              let hasAnyScored = false;
               const liveSum = sheet.assessmentStructure.components.reduce((sum, comp) => {
                 const draft = cellDrafts[`${row.id}:${comp.id}`];
                 if (draft?.entryStatus === "SCORED" && draft.score.trim() !== "") {
                   const num = Number(draft.score);
-                  return sum + (Number.isNaN(num) ? 0 : num);
+                  if (!Number.isNaN(num)) {
+                    hasAnyScored = true;
+                    return sum + num;
+                  }
                 }
                 return sum;
               }, 0);
+              const liveTotalDisplay = hasAnyScored ? Number(liveSum.toFixed(2)) : "—";
+              const gradingBands = (sheet.assessmentStructure.gradingScale?.bands ?? []).map((b) => ({
+                minPercentage: Number(b.minPercentage),
+                maxPercentage: Number(b.maxPercentage),
+                gradeLabel: b.gradeLabel,
+                remark: b.remark ?? null,
+              }));
+              const livePct = totalMax > 0 ? (liveSum / totalMax) * 100 : 0;
+              const liveGrade =
+                hasAnyScored && gradingBands.length > 0
+                  ? (evaluateGradingScale(livePct, gradingBands)?.gradeLabel ?? "—")
+                  : "—";
               return (
                 <tr key={row.id} className="hover:bg-[var(--bg-surface-container)]/30">
                   <td className="px-4 py-3 font-semibold">
@@ -505,10 +650,10 @@ export function InlineResultSheet({
                     );
                   })}
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
-                    {canActuallyEdit ? liveSum : row.totalScore ?? "—"}
+                    {canActuallyEdit ? liveTotalDisplay : row.totalScore ?? "—"}
                   </td>
                   <td className="px-4 py-3 font-mono-tabular font-bold">
-                    {row.gradeLabel ?? "—"}
+                    {canActuallyEdit ? liveGrade : row.gradeLabel ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-tabular text-xs font-semibold">
                     {subjectPositions.get(row.id)?.ordinal ?? "—"}

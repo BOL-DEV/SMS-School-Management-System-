@@ -129,6 +129,7 @@ export async function hydrateAuthAccountDto(
         where: {
           branchId: record.branchId,
           status: "ACTIVE",
+          academicSession: { status: "ACTIVE" },
           teacherProfile: { accountId: record.id },
         },
         select: { id: true },

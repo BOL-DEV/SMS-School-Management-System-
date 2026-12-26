@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
-  Ban,
   CheckCircle2,
   Download,
   FileText,
@@ -64,8 +63,6 @@ export default function BranchReportsPage() {
   const [scopeFilter, setScopeFilter] = useState<"ALL" | "TERM" | "ANNUAL">("ALL");
   const [classFilter, setClassFilter] = useState("ALL");
 
-  const [revokeTarget, setRevokeTarget] = useState<ReportCardRow | null>(null);
-  const [revokeReason, setRevokeReason] = useState("");
   const [noteTarget, setNoteTarget] = useState<ReportCardRow | null>(null);
   const [noteBody, setNoteBody] = useState("");
   const [loadingNote, setLoadingNote] = useState(false);
@@ -197,35 +194,10 @@ export default function BranchReportsPage() {
     }
   };
 
-  const handleRevokeCard = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!revokeTarget) return;
-    setSubmitting(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await apiFetch(`/api/v1/reports/cards/${revokeTarget.id}/revoke`, {
-        method: "POST",
-        body: JSON.stringify({ reason: revokeReason.trim() }),
-      });
-      setNotice(
-        `Revoked ${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}'s report card.`,
-      );
-      setRevokeTarget(null);
-      setRevokeReason("");
-      await refreshData(account);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to revoke report card");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const publishedCards = cards.filter((c) => c.status === "PUBLISHED").length;
   const revokedOrSuperseded = cards.filter(
     (c) => c.status === "REVOKED" || c.status === "SUPERSEDED",
   ).length;
-  const canRevoke = Boolean(account?.permissions.includes("reports.revoke"));
   const canManagePortal = Boolean(account?.permissions.includes("portal.manage"));
 
   const filteredCards = cards.filter((c) => {
@@ -407,19 +379,6 @@ export default function BranchReportsPage() {
                                 <Download className="w-3 h-3" />
                                 <span>PDF</span>
                               </SecondaryButton>
-                              {canRevoke && c.status === "PUBLISHED" && (
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() => {
-                                    setRevokeTarget(c);
-                                    setRevokeReason("");
-                                  }}
-                                  className="py-1 px-2.5 text-[11px]"
-                                >
-                                  <Ban className="w-3 h-3" />
-                                  <span>Revoke</span>
-                                </SecondaryButton>
-                              )}
                             </div>
                           </td>
                         </tr>
@@ -451,44 +410,6 @@ export default function BranchReportsPage() {
           />
         </div>
       )}
-
-      <ModalDialog
-        open={Boolean(revokeTarget)}
-        onClose={() => setRevokeTarget(null)}
-        title="Revoke Published Report Card"
-        subtitle={
-          revokeTarget
-            ? `${revokeTarget.studentEnrollment.student.lastName} ${revokeTarget.studentEnrollment.student.firstName}`
-            : undefined
-        }
-      >
-        <form onSubmit={handleRevokeCard} className="space-y-4 text-xs">
-          <p className="text-[var(--text-muted)] leading-relaxed">
-            Revoking removes this PDF from the Student Portal while keeping a permanent audit trail.
-            Republish subject results later to issue an updated report card.
-          </p>
-          <div className="space-y-1">
-            <label className="font-semibold block">Reason for Revocation</label>
-            <input
-              type="text"
-              required
-              minLength={3}
-              value={revokeReason}
-              onChange={(e) => setRevokeReason(e.target.value)}
-              placeholder="e.g. Result sheet reopened for score correction"
-              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryButton type="button" onClick={() => setRevokeTarget(null)}>
-              Cancel
-            </SecondaryButton>
-            <PrimaryButton type="submit" disabled={submitting || revokeReason.trim().length < 3}>
-              {submitting ? "Revoking..." : "Confirm Revoke"}
-            </PrimaryButton>
-          </div>
-        </form>
-      </ModalDialog>
 
       <ModalDialog
         open={Boolean(noteTarget)}
