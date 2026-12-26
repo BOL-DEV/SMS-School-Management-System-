@@ -351,10 +351,10 @@ async function renderCustomScriptPdf(
 function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
   const def = normalizeDefinition(payload.templateDefinition);
   const preset = def.preset;
-  const accent = preset === "minimal" ? "#111827" : def.primaryColor;
-  const softTint = preset === "minimal" ? "#f8fafc" : lightenHex(accent, 0.92);
-  const mediumTint = preset === "minimal" ? "#f1f5f9" : lightenHex(accent, 0.82);
-  const borderColor = preset === "minimal" ? "#cbd5e1" : accent;
+  const accent = def.primaryColor;
+  const softTint = preset === "minimal" ? lightenHex(accent, 0.94) : lightenHex(accent, 0.92);
+  const mediumTint = preset === "minimal" ? lightenHex(accent, 0.85) : lightenHex(accent, 0.82);
+  const borderColor = accent;
   const logoBuffer = getInlineLogoBuffer(payload.school.logoBuffer, payload.school.logoUrl);
 
   return new Promise<Buffer>((resolve, reject) => {
@@ -408,17 +408,18 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .fill()
         .restore();
 
-      const logoSize = 48;
-      const logoX = margin + 14;
-      const logoY = y + 14;
+      const logoW = 56;
+      const logoH = 44;
+      const logoX = margin + 12;
+      const logoY = y + Math.round((headerHeight - logoH) / 2);
       if (logoBuffer) {
         doc
           .save()
           .fillColor("#ffffff")
-          .roundedRect(logoX, logoY, logoSize, logoSize, 6)
+          .roundedRect(logoX, logoY, logoW, logoH, 6)
           .fill()
           .restore();
-        drawClippedCoverLogo(doc, logoBuffer, logoX, logoY, logoSize, logoSize, 6);
+        drawClippedCoverLogo(doc, logoBuffer, logoX, logoY, logoW, logoH, 6);
       } else {
         const initials = payload.school.organizationName
           .split(/\s+/)
@@ -430,22 +431,22 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           .save()
           .fillColor("#ffffff")
           .fillOpacity(0.18)
-          .roundedRect(logoX, logoY, logoSize, logoSize, 8)
+          .roundedRect(logoX, logoY, logoW, logoH, 8)
           .fill()
           .restore();
         doc
           .font("Helvetica-Bold")
           .fontSize(16)
           .fillColor("#ffffff")
-          .text(sanitizePdfText(initials || "SC"), logoX, logoY + 15, {
-            width: logoSize,
+          .text(sanitizePdfText(initials || "SC"), logoX, logoY + 13, {
+            width: logoW,
             align: "center",
           });
       }
 
-      const textX = margin + 74;
+      const textX = margin + 80;
       const titleBadgeWidth = 158;
-      const textWidth = usableWidth - 88 - titleBadgeWidth;
+      const textWidth = usableWidth - 94 - titleBadgeWidth;
 
       doc
         .font("Helvetica-Bold")
@@ -526,15 +527,29 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
 
       y += headerHeight + 12;
     } else {
+      const headerStartY = y;
+      const logoW = 56;
+      const logoH = 42;
+      const logoBottomY = logoBuffer ? headerStartY + logoH : headerStartY;
       if (logoBuffer) {
-        drawClippedCoverLogo(doc, logoBuffer, margin, y, 46, 46, 6);
+        doc
+          .save()
+          .fillColor("#ffffff")
+          .strokeColor(borderColor)
+          .lineWidth(0.6)
+          .roundedRect(margin, headerStartY, logoW, logoH, 5)
+          .fillAndStroke()
+          .restore();
+        drawClippedCoverLogo(doc, logoBuffer, margin, headerStartY, logoW, logoH, 5);
       }
+      const titleX = logoBuffer ? margin + logoW + 10 : margin;
+      const titleW = logoBuffer ? usableWidth - (logoW + 10) * 2 : usableWidth;
       doc
         .font("Helvetica-Bold")
         .fontSize(15)
         .fillColor(accent)
-        .text(sanitizePdfText(payload.school.organizationName.toUpperCase()), margin, y, {
-          width: usableWidth,
+        .text(sanitizePdfText(payload.school.organizationName.toUpperCase()), titleX, y, {
+          width: titleW,
           align: "center",
         });
       y += 18;
@@ -542,8 +557,8 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
         .font("Helvetica-Bold")
         .fontSize(10)
         .fillColor("#111827")
-        .text(sanitizePdfText(payload.school.branchName), margin, y, {
-          width: usableWidth,
+        .text(sanitizePdfText(payload.school.branchName), titleX, y, {
+          width: titleW,
           align: "center",
         });
       y += 13;
@@ -553,15 +568,16 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
           .font("Helvetica-Oblique")
           .fontSize(8.5)
           .fillColor("#475569")
-          .text(sanitizePdfText(subLine), margin, y, { width: usableWidth, align: "center" });
+          .text(sanitizePdfText(subLine), titleX, y, { width: titleW, align: "center" });
         y += 12;
       }
+      y = Math.max(y + 5, logoBottomY + 8);
       doc
         .save()
         .fillColor(softTint)
         .strokeColor(borderColor)
         .lineWidth(0.8)
-        .rect(margin, y, usableWidth, 21)
+        .roundedRect(margin, y, usableWidth, 21, preset === "classic" ? 0 : 4)
         .fillAndStroke()
         .restore();
       doc
@@ -584,7 +600,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
     doc
       .save()
       .fillColor(softTint)
-      .strokeColor(preset === "minimal" ? "#cbd5e1" : borderColor)
+      .strokeColor(borderColor)
       .lineWidth(0.8)
       .roundedRect(margin, y, usableWidth, bioHeight, preset === "classic" ? 0 : 5)
       .fillAndStroke()
@@ -869,7 +885,7 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       const headerHeight = 30;
       doc
         .save()
-        .fillColor(preset === "minimal" ? "#f1f5f9" : accent)
+        .fillColor(preset === "minimal" ? mediumTint : accent)
         .strokeColor(borderColor)
         .lineWidth(0.7)
         .rect(margin, y, usableWidth, headerHeight)
@@ -879,16 +895,16 @@ function renderPresetReportPdf(payload: ReportPdfPayload): Promise<Buffer> {
       drawColumnBorders(
         y,
         headerHeight,
-        preset === "minimal" ? "#cbd5e1" : "#ffffff",
+        preset === "minimal" ? borderColor : "#ffffff",
         0.5,
-        preset === "minimal" ? 1 : 0.35,
+        0.4,
       );
 
       let x = margin;
       doc
         .font("Helvetica-Bold")
         .fontSize(7.2)
-        .fillColor(preset === "minimal" ? "#111827" : "#ffffff");
+        .fillColor(preset === "minimal" ? accent : "#ffffff");
       for (const col of columns) {
         const hasNewline = col.label.includes("\n");
         doc.text(sanitizePdfText(col.label), x + 4, y + (hasNewline ? 6 : 11), {

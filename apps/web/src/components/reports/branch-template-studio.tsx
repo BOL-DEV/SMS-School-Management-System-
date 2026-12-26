@@ -600,8 +600,8 @@ export function BranchReportTemplateStudio({
                   },
                   {
                     id: "minimal",
-                    title: "Minimal Monochrome",
-                    desc: "Crisp hairline print design for low-ink monochrome printing.",
+                    title: "Minimal Clean",
+                    desc: "Crisp light-tint layout with clean borders and your accent color.",
                   },
                 ] as const
               ).map((p) => {
@@ -634,24 +634,19 @@ export function BranchReportTemplateStudio({
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
-                    disabled={!canEdit || (def.mode === "preset" && def.preset === "minimal")}
+                    disabled={!canEdit}
                     value={resolveValidHexColor(def.primaryColor)}
                     onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
                     className="h-9 w-12 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] cursor-pointer p-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <input
                     type="text"
-                    disabled={!canEdit || (def.mode === "preset" && def.preset === "minimal")}
+                    disabled={!canEdit}
                     value={def.primaryColor}
                     onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
                     className="flex-1 px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular disabled:opacity-50"
                   />
                 </div>
-                {def.mode === "preset" && def.preset === "minimal" && (
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Minimal Monochrome prints in black &amp; slate; choose Modern or Classic to apply accent colors.
-                  </p>
-                )}
               </div>
 
               <div className="space-y-1 sm:col-span-2">
