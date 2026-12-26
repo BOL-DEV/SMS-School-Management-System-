@@ -366,6 +366,23 @@ export async function updateScopedBranchSettings(
     },
   });
 
+  if (input.resultEntryMode !== undefined || input.approvalMode !== undefined) {
+    await prisma.resultSheet.updateMany({
+      where: {
+        branchId: branch.id,
+        academicTerm: { status: "ACTIVE" },
+      },
+      data: {
+        ...(input.resultEntryMode !== undefined
+          ? { resultEntryModeSnapshot: input.resultEntryMode }
+          : {}),
+        ...(input.approvalMode !== undefined
+          ? { approvalModeSnapshot: input.approvalMode }
+          : {}),
+      },
+    });
+  }
+
   await recordPlatformAudit({
     actorAccountId: actor.id,
     actorUsername: actor.username,
