@@ -346,7 +346,7 @@ export default function BranchSettingsPage() {
     try {
       await apiFetch(`/api/v1/accounts/${resetTarget.id}/reset-password`, {
         method: "POST",
-        body: JSON.stringify({ newPassword: resetPassword }),
+        body: JSON.stringify({ password: resetPassword }),
       });
       feedback.success(`Password updated for ${resetTarget.fullName}.`);
       setResetTarget(null);
