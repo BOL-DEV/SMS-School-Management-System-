@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { Calendar, Check, GraduationCap, Layers, ShieldAlert, TrendingUp } from "lucide-react";
+import { Calendar, GraduationCap, Layers, ShieldAlert, TrendingUp } from "lucide-react";
 import { evaluateGradingScale } from "@bolxolve/utils";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -13,7 +13,6 @@ import {
   PageHeader,
   PrimaryButton,
   SectionCard,
-  SecondaryButton,
   StatusBadge,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
@@ -79,7 +78,6 @@ export default function TeacherPromotionsPage() {
   const [rowDecisions, setRowDecisions] = useState<Record<string, StudentDecision>>({});
 
   const [submitting, setSubmitting] = useState(false);
-  const [applyingStudentId, setApplyingStudentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
@@ -229,56 +227,6 @@ export default function TeacherPromotionsPage() {
       targetClassId: dec.customClassId || defaultDestinationClassId,
       note: "Class Teacher promotion",
     };
-  };
-
-  const handleApplySingleStudent = async (st: TeacherWorkspaceDto["scopedStudents"][number]) => {
-    if (!activeAssignment || !activeTerm || !isPromotionTermActive) return;
-    const dec = rowDecisions[st.studentId] ?? { mode: defaultMode };
-    if (dec.mode === "PROMOTE" && !(dec.customClassId || defaultDestinationClassId)) {
-      setError(`Select a next class for ${st.fullName} before promoting.`);
-      return;
-    }
-    const item = buildPayloadItem(st);
-    if (!item) return;
-
-    setApplyingStudentId(st.studentId);
-    setError(null);
-    setNotice(null);
-    try {
-      const needsNext = dec.mode !== "GRADUATE";
-      const res = await apiFetch<{
-        promotions: unknown[];
-        graduated: unknown[];
-        targetAcademicSession?: { id: string; name: string } | null;
-      }>("/api/v1/students/promotions", {
-        method: "POST",
-        body: JSON.stringify({
-          promotionTermId: activeTerm.id,
-          ...(needsNext
-            ? nextSession
-              ? { targetAcademicSessionId: nextSession.id }
-              : { autoCreateNextSession: true }
-            : {}),
-          items: [item],
-        }),
-      });
-      const sessionText = res.targetAcademicSession
-        ? ` into ${res.targetAcademicSession.name}`
-        : "";
-      const actionVerb =
-        dec.mode === "GRADUATE" ? "Graduated" : dec.mode === "REPEAT" ? "Repeated" : "Promoted";
-      setNotice(`${actionVerb} ${st.fullName}${sessionText}.`);
-      setRowDecisions((prev) => {
-        const next = { ...prev };
-        delete next[st.studentId];
-        return next;
-      });
-      await loadData();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to apply promotion");
-    } finally {
-      setApplyingStudentId(null);
-    }
   };
 
   const isReadyToSubmit =
@@ -445,7 +393,7 @@ export default function TeacherPromotionsPage() {
 
           <SectionCard
             title={`${activeAssignment.schoolClass.name} Students (${classStudents.length})`}
-            description="Choose Promote, Graduate, or Repeat for each student, then apply individually or save all at once."
+            description="Choose Promote, Graduate, or Repeat for each student, then click Save All."
             noPadding
             actions={
               classStudents.length > 0 ? (
@@ -472,7 +420,7 @@ export default function TeacherPromotionsPage() {
                   )}
                   <PrimaryButton
                     type="submit"
-                    disabled={!isReadyToSubmit || submitting || Boolean(applyingStudentId)}
+                    disabled={!isReadyToSubmit || submitting}
                     className="py-1.5 px-3 text-xs"
                   >
                     <TrendingUp className="w-3.5 h-3.5" />
@@ -499,7 +447,6 @@ export default function TeacherPromotionsPage() {
                       <th className="px-5 py-3 text-right">Cumulative Avg</th>
                       <th className="px-5 py-3">Decision</th>
                       <th className="px-5 py-3">Next Placement</th>
-                      <th className="px-5 py-3 text-right">Apply</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -511,9 +458,6 @@ export default function TeacherPromotionsPage() {
                           : null;
                       const dec = rowDecisions[st.studentId] ?? { mode: defaultMode };
                       const effectiveClassId = dec.customClassId || defaultDestinationClassId;
-                      const rowReady =
-                        dec.mode !== "PROMOTE" || Boolean(effectiveClassId);
-                      const isRowApplying = applyingStudentId === st.studentId;
                       return (
                         <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/35">
                           <td className="px-5 py-3.5">
@@ -581,17 +525,6 @@ export default function TeacherPromotionsPage() {
                                 ))}
                               </select>
                             )}
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <SecondaryButton
-                              type="button"
-                              disabled={!rowReady || submitting || Boolean(applyingStudentId)}
-                              onClick={() => void handleApplySingleStudent(st)}
-                              className="py-1 px-2.5 text-[11px]"
-                            >
-                              <Check className="w-3 h-3" />
-                              <span>{isRowApplying ? "Applying..." : "Apply"}</span>
-                            </SecondaryButton>
                           </td>
                         </tr>
                       );
