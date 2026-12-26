@@ -360,9 +360,12 @@ test(
         academicTermIds: [term1.id],
       });
       assert.equal(shownPosRes.status, 200);
-      assert.ok(typeof shownPosRes.data.classPosition === "string" && shownPosRes.data.classPosition.includes("of 2"));
-      assert.ok(shownPosRes.data.subjectPositions.MTH?.includes("of 2"));
-      assert.ok(shownPosRes.data.subjectPositions.ENG?.includes("of 2"));
+      assert.ok(
+        typeof shownPosRes.data.classPosition === "string" &&
+          /^\d+(st|nd|rd|th)$/.test(shownPosRes.data.classPosition),
+      );
+      assert.ok(/^\d+(st|nd|rd|th)$/.test(shownPosRes.data.subjectPositions.MTH ?? ""));
+      assert.ok(/^\d+(st|nd|rd|th)$/.test(shownPosRes.data.subjectPositions.ENG ?? ""));
 
       // Teacher custom PDF with explicit position flags enabled returns valid PDF
       const rankedPdfRes = await fetch(`${baseUrl}/api/v1/reports/custom-pdf`, {

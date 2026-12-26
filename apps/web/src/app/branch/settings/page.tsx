@@ -538,7 +538,7 @@ export default function BranchSettingsPage() {
                     Show Per-Subject Position
                   </strong>
                   <span className="text-[var(--text-muted)]">
-                    Include each student&apos;s rank per subject (e.g. 1st of 6) on Report Cards and
+                    Include each student&apos;s rank per subject (e.g. 1st, 2nd, 3rd) on Report Cards and
                     Student Portal.
                   </span>
                 </span>
@@ -562,7 +562,7 @@ export default function BranchSettingsPage() {
                     Show General Class Position
                   </strong>
                   <span className="text-[var(--text-muted)]">
-                    Include overall class rank (e.g. 2nd of 6) on Report Cards and Student Portal.
+                    Include overall class rank (e.g. 2nd) on Report Cards and Student Portal.
                   </span>
                 </span>
               </label>

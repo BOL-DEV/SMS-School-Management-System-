@@ -784,7 +784,7 @@ export async function generateSampleReportPdf(
       overallAverage: isDetailedPreset ? 81.1 : 83.25,
       gradeLabel: "A1",
       gradeRemark: "Excellent",
-      classPosition: "2nd of 28",
+      classPosition: "2nd",
       showSubjectPosition: Boolean(branchSettings?.showSubjectPosition),
       showClassPosition: Boolean(branchSettings?.showClassPosition),
       subjectCount: 4,
@@ -808,7 +808,7 @@ export async function generateSampleReportPdf(
         percentageDisplay: isDetailedPreset ? 84 : 88,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
-        subjectPosition: "1st of 28",
+        subjectPosition: "1st",
       },
       {
         code: "ENG",
@@ -823,7 +823,7 @@ export async function generateSampleReportPdf(
         percentageDisplay: isDetailedPreset ? 79 : 81,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
-        subjectPosition: "3rd of 28",
+        subjectPosition: "3rd",
       },
       {
         code: "BSC",
@@ -838,7 +838,7 @@ export async function generateSampleReportPdf(
         percentageDisplay: isDetailedPreset ? 80.5 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
-        subjectPosition: "2nd of 28",
+        subjectPosition: "2nd",
       },
       {
         code: "CIV",
@@ -853,7 +853,7 @@ export async function generateSampleReportPdf(
         percentageDisplay: isDetailedPreset ? 81 : 82,
         gradeLabel: "A1",
         gradeRemark: "Excellent",
-        subjectPosition: "4th of 28",
+        subjectPosition: "4th",
       },
     ],
     comments: [
@@ -1477,7 +1477,7 @@ export async function generateReportBatch(
             overallAverage: snapshot.termOverallDisplay,
             gradeLabel: termOverallGrade?.gradeLabel ?? null,
             gradeRemark: termOverallGrade?.remark ?? null,
-            classPosition: enrollmentClassPos?.label ?? null,
+            classPosition: enrollmentClassPos?.ordinal ?? null,
             showSubjectPosition: showSubjectPos,
             showClassPosition: showClassPos,
             subjectCount: snapshot.subjects.length,
@@ -2319,7 +2319,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       overallAverage: overallDisplay,
       gradeLabel: overallGrade?.gradeLabel ?? null,
       gradeRemark: overallGrade?.remark ?? null,
-      classPosition: showClsPos ? (myClassPosition?.label ?? null) : null,
+      classPosition: showClsPos ? (myClassPosition?.ordinal ?? null) : null,
       showSubjectPosition: showSubPos,
       showClassPosition: showClsPos,
       subjectCount: subjectRowsPayload.length,
@@ -2598,7 +2598,7 @@ export async function streamSignedReportPdf(
           typeof snap.gradeRemark === "string"
             ? snap.gradeRemark
             : (computedTermGrade?.remark ?? null),
-        classPosition: showClassPos ? (classPosition?.label ?? null) : null,
+        classPosition: showClassPos ? (classPosition?.ordinal ?? null) : null,
         showSubjectPosition: card.reportScope === "TERM" && showSubjectPos,
         showClassPosition: card.reportScope === "TERM" && showClassPos,
         subjectCount: snapSubjects.length,

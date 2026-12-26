@@ -38,7 +38,7 @@ export function computeCompetitionPositions(
       position: currentRank,
       total,
       ordinal,
-      label: `${ordinal} of ${total}`,
+      label: ordinal,
     });
   }
 

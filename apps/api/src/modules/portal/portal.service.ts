@@ -586,11 +586,11 @@ export async function getOwnStudentPositions(
   const subjectPositions: Record<string, string> = {};
   if (subMap) {
     for (const [code, pos] of subMap.entries()) {
-      subjectPositions[code] = pos.label;
+      subjectPositions[code] = pos.ordinal;
     }
   }
   return {
-    classPosition: posData.classPositionByEnrollment.get(enrollment.id)?.label ?? null,
+    classPosition: posData.classPositionByEnrollment.get(enrollment.id)?.ordinal ?? null,
     subjectPositions,
   };
 }
