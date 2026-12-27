@@ -51,16 +51,6 @@ export default function OrganizationBillingPage() {
     currencyCode: string;
     label: string;
   } | null>(null);
-  const [creditReqTarget, setCreditReqTarget] = useState<{
-    chargeId: string;
-    studentName: string;
-    admissionNumber: string;
-    academicTermName: string;
-    netAmountMinor: number;
-    currencyCode: string;
-    scoredSubjectsCount: number;
-  } | null>(null);
-  const [creditReqReason, setCreditReqReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const loadBilling = useCallback(async () => {
@@ -248,19 +238,6 @@ export default function OrganizationBillingPage() {
     [selectedPeriods],
   );
 
-  const creditRequestByChargeId = useMemo(() => {
-    const map = new Map<
-      string,
-      NonNullable<OrgBillingOverviewDto["creditRequests"]>[number]
-    >();
-    for (const cr of billing?.creditRequests ?? []) {
-      if (!map.has(cr.termEnrollmentChargeId)) {
-        map.set(cr.termEnrollmentChargeId, cr);
-      }
-    }
-    return map;
-  }, [billing]);
-
   const handleInitiatePayment = async (e: FormEvent) => {
     e.preventDefault();
     const isAllOutstanding = payPeriodId === "ALL_OUTSTANDING";
@@ -382,37 +359,6 @@ export default function OrganizationBillingPage() {
     }
   };
 
-  const handleSubmitCreditRequest = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!creditReqTarget) return;
-    setSubmitting(true);
-    try {
-      await apiFetch("/api/v1/saas/org/billing/credit-requests", {
-        method: "POST",
-        body: JSON.stringify({
-          termEnrollmentChargeId: creditReqTarget.chargeId,
-          reason: creditReqReason.trim(),
-        }),
-      });
-      setCreditReqTarget(null);
-      setCreditReqReason("");
-      feedback.success(
-        "Withdrawal credit review submitted to Platform Administration.",
-      );
-      await loadBilling();
-    } catch (err) {
-      feedback.error(
-        err instanceof ApiClientError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "Failed to submit credit request",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   if (loading) {
     return (
       <AppShell activeNav="org-billing" account={account}>
@@ -470,8 +416,8 @@ export default function OrganizationBillingPage() {
               </p>
               <p>
                 {billing.lifecycleState.state === "RESTRICTED"
-                  ? `Restricted period(s): ${billing.lifecycleState.restrictedPeriodNames.join(", ") || "Active balance"}. Result downloads, student portals, new student admissions, and term/session activations are blocked until settled.`
-                  : `Grace period(s): ${billing.lifecycleState.gracePeriodNames.join(", ") || "Active balance"}. Score entry and student management stay open, while result publishing, PDF downloads, and student result viewing are paused across branches until settled.`}
+                  ? `Restricted period(s): ${billing.lifecycleState.restrictedPeriodNames.join(", ") || "Active balance"}. Result downloads for locked terms, new student admissions, and term/session activations are blocked until settled; past settled terms remain accessible.`
+                  : `Grace period(s): ${billing.lifecycleState.gracePeriodNames.join(", ") || "Active balance"}. Score entry and student management stay open, while result publishing, PDF downloads, and student result viewing for those active unpaid terms are paused (past settled terms remain accessible).`}
               </p>
             </div>
           </div>
@@ -880,124 +826,55 @@ export default function OrganizationBillingPage() {
         </SectionCard>
       )}
 
-      {(withdrawnCharges.length > 0 || (billing?.creditRequests?.length ?? 0) > 0) && (
+      {withdrawnCharges.length > 0 && (
         <SectionCard
-          title="Withdrawn Student Charges & Credit Review"
-          description="Withdrawn enrollments retain their term charge by default; submit a withdrawal credit request when a student left early with little or no recorded academic activity."
+          title="Withdrawn Student Billing Decisions"
+          description="Students withdrawn from an active term with zero recorded assessment scores are automatically waived; charges with recorded scores remain billed."
         >
-          <div className="space-y-4">
-            {withdrawnCharges.length > 0 && (
-              <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-4 py-2.5">Student</th>
-                      <th className="px-4 py-2.5">Branch / Term</th>
-                      <th className="px-4 py-2.5">Recorded Scores</th>
-                      <th className="px-4 py-2.5">Charge Status</th>
-                      <th className="px-4 py-2.5 text-right">Amount</th>
-                      <th className="px-4 py-2.5 text-right">Credit Review</th>
+          <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-4 py-2.5">Student</th>
+                  <th className="px-4 py-2.5">Branch / Term</th>
+                  <th className="px-4 py-2.5">Recorded Scores</th>
+                  <th className="px-4 py-2.5">Billing Decision</th>
+                  <th className="px-4 py-2.5 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {withdrawnCharges.map((ch) => {
+                  const scoredCount = ch.scoredSubjectsCount ?? 0;
+                  const isWaived = ch.status === "FULLY_CREDITED" || ch.status === "CREDITED";
+                  return (
+                    <tr key={ch.id}>
+                      <td className="px-4 py-2.5">
+                        <div className="font-semibold">{ch.studentName}</div>
+                        <div className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                          {ch.admissionNumber}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                        {ch.branchName} · {ch.academicTermName}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge tone={scoredCount === 0 ? "success" : "warning"}>
+                          {scoredCount} subject(s) scored
+                        </StatusBadge>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge tone={isWaived ? "success" : "info"}>
+                          {isWaived ? "AUTO-WAIVED" : "RETAINED (SCORED)"}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                        {formatMinorCurrency(ch.netAmountMinor, ch.currencyCode)}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {withdrawnCharges.map((ch) => {
-                      const existingReq = creditRequestByChargeId.get(ch.id);
-                      const scoredCount = ch.scoredSubjectsCount ?? 0;
-                      return (
-                        <tr key={ch.id}>
-                          <td className="px-4 py-2.5">
-                            <div className="font-semibold">{ch.studentName}</div>
-                            <div className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                              {ch.admissionNumber}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 text-[var(--text-muted)]">
-                            {ch.branchName} · {ch.academicTermName}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge tone={scoredCount === 0 ? "success" : "warning"}>
-                              {scoredCount} subject(s) scored
-                            </StatusBadge>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge status={ch.status}>{ch.status}</StatusBadge>
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
-                            {formatMinorCurrency(ch.netAmountMinor, ch.currencyCode)}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            {ch.status === "CREDITED" ? (
-                              <StatusBadge tone="success">Credited</StatusBadge>
-                            ) : existingReq ? (
-                              <StatusBadge status={existingReq.status}>
-                                {existingReq.status}
-                              </StatusBadge>
-                            ) : canManageSubscription ? (
-                              <SecondaryButton
-                                type="button"
-                                onClick={() => {
-                                  setCreditReqTarget({
-                                    chargeId: ch.id,
-                                    studentName: ch.studentName,
-                                    admissionNumber: ch.admissionNumber,
-                                    academicTermName: `${ch.branchName} · ${ch.academicTermName}`,
-                                    netAmountMinor: ch.netAmountMinor,
-                                    currencyCode: ch.currencyCode,
-                                    scoredSubjectsCount: scoredCount,
-                                  });
-                                  setCreditReqReason("");
-                                }}
-                                className="py-1 px-2.5 text-[11px]"
-                              >
-                                Request Credit Review
-                              </SecondaryButton>
-                            ) : (
-                              <span className="text-[var(--text-muted)]">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {billing?.creditRequests && billing.creditRequests.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold">Submitted Credit Requests</p>
-                <div className="space-y-2 text-xs">
-                  {billing.creditRequests.map((cr) => (
-                    <div
-                      key={cr.id}
-                      className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="font-semibold">
-                          {cr.studentName} ({cr.admissionNumber}) · {cr.branchName} ·{" "}
-                          {cr.academicTermName}
-                        </div>
-                        <div className="text-[var(--text-muted)]">
-                          {cr.reason} · Proof: {cr.scoredSubjectsCount} scored,{" "}
-                          {cr.publishedSubjectsCount} published
-                        </div>
-                        {cr.decisionNote && (
-                          <div className="text-[var(--text-muted)]">
-                            Platform note: {cr.decisionNote}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-tabular font-semibold">
-                          {formatMinorCurrency(cr.requestedAmountMinor, cr.currencyCode)}
-                        </span>
-                        <StatusBadge status={cr.status}>{cr.status}</StatusBadge>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </SectionCard>
       )}
@@ -1163,63 +1040,6 @@ export default function OrganizationBillingPage() {
               </PrimaryButton>
             </div>
           </div>
-        )}
-      </ModalDialog>
-
-      {/* Withdrawal Credit Request Modal */}
-      <ModalDialog
-        open={Boolean(creditReqTarget)}
-        onClose={() => setCreditReqTarget(null)}
-        title="Request Withdrawal Credit Review"
-        subtitle={
-          creditReqTarget
-            ? `${creditReqTarget.studentName} (${creditReqTarget.admissionNumber}) · ${creditReqTarget.academicTermName}`
-            : undefined
-        }
-      >
-        {creditReqTarget && (
-          <form onSubmit={handleSubmitCreditRequest} className="space-y-4 text-xs">
-            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1">
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Charge Amount</span>
-                <span className="font-mono-tabular font-semibold">
-                  {formatMinorCurrency(
-                    creditReqTarget.netAmountMinor,
-                    creditReqTarget.currencyCode,
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Recorded Subject Scores</span>
-                <span className="font-semibold">
-                  {creditReqTarget.scoredSubjectsCount} subject(s)
-                </span>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Withdrawal / Credit Justification</label>
-              <textarea
-                required
-                minLength={5}
-                rows={3}
-                value={creditReqReason}
-                onChange={(e) => setCreditReqReason(e.target.value)}
-                placeholder="Explain why this withdrawn student should receive a billing credit (e.g. transferred out in week 2 before assessments)."
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <SecondaryButton type="button" onClick={() => setCreditReqTarget(null)}>
-                Cancel
-              </SecondaryButton>
-              <PrimaryButton
-                type="submit"
-                disabled={submitting || creditReqReason.trim().length < 5}
-              >
-                {submitting ? "Submitting..." : "Submit Request"}
-              </PrimaryButton>
-            </div>
-          </form>
         )}
       </ModalDialog>
 

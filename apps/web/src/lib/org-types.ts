@@ -161,27 +161,6 @@ export interface OrgBillingOverviewDto {
     restrictedPeriodNames: string[];
     totalOutstandingMinor: number;
   };
-  creditRequests?: Array<{
-    id: string;
-    organizationBillingPeriodId: string;
-    periodDisplayName: string;
-    termEnrollmentChargeId: string;
-    requestedAmountMinor: number;
-    currencyCode: string;
-    reason: string;
-    scoredSubjectsCount: number;
-    publishedSubjectsCount: number;
-    status: "PENDING" | "APPROVED" | "DECLINED";
-    decisionNote: string | null;
-    studentName: string;
-    admissionNumber: string;
-    branchName: string;
-    academicTermName: string;
-    requestedBy: { id: string; fullName: string; username: string };
-    decidedBy: { id: string; fullName: string; username: string } | null;
-    createdAt: string;
-    decidedAt: string | null;
-  }>;
   periods: Array<{
     id: string;
     periodCode: string;

@@ -4,11 +4,9 @@ import {
   ERROR_CODES,
   type AuthAccountDto,
   type ConfirmTermPaymentDto,
-  type DecideWithdrawalCreditDto,
   type InitiateCombinedOrgPaymentDto,
   type InitiateTermPaymentDto,
   type IssueBillingCreditDto,
-  type RequestWithdrawalCreditDto,
   type SetPlatformPricingDto,
   type UpdateBillingProfileDto,
   type UpdatePeriodAccessDto,
@@ -150,10 +148,17 @@ export async function resolveApplicableUnitPricingTx(
   };
 }
 
-function buildPeriodMetaFromTerm(sessionStartDate: Date, sessionName: string, termSequence: number) {
+export function buildBillingPeriodCodeForTerm(
+  sessionStartDate: Date,
+  termSequence: number,
+): string {
   const year = sessionStartDate.getUTCFullYear();
+  return `${year}-T${termSequence}`;
+}
+
+function buildPeriodMetaFromTerm(sessionStartDate: Date, sessionName: string, termSequence: number) {
   return {
-    periodCode: `${year}-T${termSequence}`,
+    periodCode: buildBillingPeriodCodeForTerm(sessionStartDate, termSequence),
     displayName: `Term ${termSequence} · ${sessionName}`,
     termSequence,
   };
@@ -322,6 +327,11 @@ export async function getOrganizationBillingLifecycleState(
   let totalOutstandingMinor = 0n;
   const gracePeriodNames: string[] = [];
   const restrictedPeriodNames: string[] = [];
+  const blockedPeriodCodes: string[] = [];
+  const periodLockDetails: Record<
+    string,
+    { periodCode: string; displayName: string; lockType: "GRACE_PERIOD" | "RESTRICTED" }
+  > = {};
 
   for (const period of periods) {
     const ledger = await db.billingLedgerEntry.findMany({
@@ -364,9 +374,21 @@ export async function getOrganizationBillingLifecycleState(
     if (effectiveRestricted) {
       overdueOrRestrictedCount += 1;
       restrictedPeriodNames.push(period.displayName);
+      blockedPeriodCodes.push(period.periodCode);
+      periodLockDetails[period.periodCode] = {
+        periodCode: period.periodCode,
+        displayName: period.displayName,
+        lockType: "RESTRICTED",
+      };
     } else if (effectiveGrace) {
       gracePeriodsCount += 1;
       gracePeriodNames.push(period.displayName);
+      blockedPeriodCodes.push(period.periodCode);
+      periodLockDetails[period.periodCode] = {
+        periodCode: period.periodCode,
+        displayName: period.displayName,
+        lockType: "GRACE_PERIOD",
+      };
     }
   }
 
@@ -379,6 +401,7 @@ export async function getOrganizationBillingLifecycleState(
 
   return {
     organizationName: org?.name ?? "School Organization",
+    organizationSuspended: org?.status === "SUSPENDED",
     state,
     resultViewingBlocked: state === "GRACE_PERIOD" || state === "RESTRICTED",
     writeOperationsBlocked: state === "RESTRICTED",
@@ -386,28 +409,108 @@ export async function getOrganizationBillingLifecycleState(
     overdueOrRestrictedCount,
     gracePeriodNames,
     restrictedPeriodNames,
+    blockedPeriodCodes,
+    periodLockDetails,
     totalOutstandingMinor: toMinorNumber(totalOutstandingMinor),
   };
+}
+
+export interface ResultBillingScope {
+  academicTermId?: string | null;
+  academicTermIds?: string[];
+  academicSessionId?: string | null;
 }
 
 export async function assertOrganizationResultAccessAllowed(
   db: LifecycleDb,
   organizationId: string,
+  scope?: ResultBillingScope,
 ) {
   const lifecycle = await getOrganizationBillingLifecycleState(db, organizationId);
+  if (lifecycle.organizationSuspended) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.SUBSCRIPTION_SUSPENDED,
+      `Result access is suspended for ${lifecycle.organizationName}. Please contact support.`,
+    );
+  }
   if (!lifecycle.resultViewingBlocked) return;
 
-  const affected =
-    lifecycle.restrictedPeriodNames.length > 0
-      ? lifecycle.restrictedPeriodNames.join(", ")
-      : lifecycle.gracePeriodNames.join(", ");
+  const blockedSet = new Set(lifecycle.blockedPeriodCodes);
+  const candidateTermIds = [
+    ...(scope?.academicTermId ? [scope.academicTermId] : []),
+    ...(scope?.academicTermIds ?? []),
+  ];
 
+  let affectedLabels: string[] = [];
+  let hasGraceMatch = false;
+  let hasRestrictedMatch = false;
+
+  if (candidateTermIds.length > 0) {
+    const terms = await db.academicTerm.findMany({
+      where: { id: { in: [...new Set(candidateTermIds)] } },
+      select: {
+        id: true,
+        sequenceNumber: true,
+        academicSession: { select: { startDate: true } },
+      },
+    });
+    for (const t of terms) {
+      const code = buildBillingPeriodCodeForTerm(t.academicSession.startDate, t.sequenceNumber);
+      if (blockedSet.has(code)) {
+        const info = lifecycle.periodLockDetails[code];
+        if (info) {
+          affectedLabels.push(info.displayName);
+          if (info.lockType === "RESTRICTED") hasRestrictedMatch = true;
+          else hasGraceMatch = true;
+        }
+      }
+    }
+    if (affectedLabels.length === 0) {
+      return;
+    }
+  } else if (scope?.academicSessionId) {
+    const sessionTerms = await db.academicTerm.findMany({
+      where: {
+        academicSessionId: scope.academicSessionId,
+        status: { in: ["ACTIVE", "COMPLETED"] },
+      },
+      select: {
+        id: true,
+        sequenceNumber: true,
+        academicSession: { select: { startDate: true } },
+      },
+    });
+    for (const t of sessionTerms) {
+      const code = buildBillingPeriodCodeForTerm(t.academicSession.startDate, t.sequenceNumber);
+      if (blockedSet.has(code)) {
+        const info = lifecycle.periodLockDetails[code];
+        if (info) {
+          affectedLabels.push(info.displayName);
+          if (info.lockType === "RESTRICTED") hasRestrictedMatch = true;
+          else hasGraceMatch = true;
+        }
+      }
+    }
+    if (affectedLabels.length === 0) {
+      return;
+    }
+  } else {
+    affectedLabels =
+      lifecycle.restrictedPeriodNames.length > 0
+        ? lifecycle.restrictedPeriodNames
+        : lifecycle.gracePeriodNames;
+    hasRestrictedMatch = lifecycle.restrictedPeriodNames.length > 0;
+    hasGraceMatch = !hasRestrictedMatch && lifecycle.gracePeriodNames.length > 0;
+  }
+
+  const affected = [...new Set(affectedLabels)].join(", ");
   throw new ApiHttpError(
     403,
     ERROR_CODES.SUBSCRIPTION_SUSPENDED,
-    lifecycle.state === "GRACE_PERIOD"
-      ? `Result publishing, report card downloads, and student result viewing are paused for ${lifecycle.organizationName} during the billing grace period (${affected}). Please settle your balance in Organization Billing.`
-      : `Result publishing, report card downloads, and student result viewing are suspended for ${lifecycle.organizationName} due to overdue billing (${affected || "unpaid period"}). Please settle your balance in Organization Billing.`,
+    hasGraceMatch && !hasRestrictedMatch
+      ? `Result publishing, report card downloads, and result viewing for ${affected} are paused for ${lifecycle.organizationName} during the billing grace period. Previously settled terms remain accessible.`
+      : `Result publishing, report card downloads, and result viewing for ${affected || "this period"} are suspended for ${lifecycle.organizationName} due to overdue billing. Please settle the balance in Organization Billing.`,
   );
 }
 
@@ -474,9 +577,48 @@ export async function syncEnrollmentChargeForTermTx(
         academicTermId: term.id,
       },
     },
-    select: { id: true },
   });
   if (existingCharge) {
+    if (existingCharge.status === "FULLY_CREDITED") {
+      const autoCredit = await tx.billingLedgerEntry.findFirst({
+        where: {
+          termEnrollmentChargeId: existingCharge.id,
+          entryType: "BILLING_CREDIT",
+          idempotencyKey: { startsWith: "auto-withdraw-credit:" },
+        },
+        select: { id: true },
+      });
+      if (autoCredit) {
+        const priorReinstates = await tx.billingLedgerEntry.count({
+          where: {
+            termEnrollmentChargeId: existingCharge.id,
+            idempotencyKey: { startsWith: "reinstate-charge:" },
+          },
+        });
+        await tx.termEnrollmentCharge.update({
+          where: { id: existingCharge.id },
+          data: { status: "ACTIVE" },
+        });
+        await tx.billingLedgerEntry.create({
+          data: {
+            organizationId: existingCharge.organizationId,
+            branchId: existingCharge.branchId,
+            organizationBillingPeriodId: existingCharge.organizationBillingPeriodId,
+            academicTermId: existingCharge.academicTermId,
+            termEnrollmentChargeId: existingCharge.id,
+            entryType: "ADDITIONAL_ENROLLMENT_CHARGE",
+            amountMinor: existingCharge.netAmountMinor,
+            currencyCode: existingCharge.currencyCode,
+            description: `Reinstated enrollment charge for ${enrollment.student.firstName} ${enrollment.student.lastName} (${enrollment.student.admissionNumber}) · ${enrollment.branch.name} (${term.name})`,
+            sourceReference: `REINSTATE:${enrollment.id}`,
+            idempotencyKey: `reinstate-charge:${existingCharge.id}:${priorReinstates + 1}`,
+            actorAccountId,
+          },
+        });
+        await recalculatePeriodStatusTx(tx, existingCharge.organizationBillingPeriodId);
+        return { created: true, chargeId: existingCharge.id };
+      }
+    }
     return { created: false, chargeId: existingCharge.id };
   }
 
@@ -1002,7 +1144,7 @@ export async function getOrganizationBillingOverview(
       await recalculatePeriodStatusTx(tx, p.id);
     }
 
-    const [organization, billingProfile, pricing, periods, activeAgreement, creditRequests, lifecycleState] =
+    const [organization, billingProfile, pricing, periods, activeAgreement, lifecycleState] =
       await Promise.all([
         tx.schoolOrganization.findUnique({
           where: { id: organizationId },
@@ -1016,30 +1158,6 @@ export async function getOrganizationBillingOverview(
         }),
         tx.organizationPricingAgreement.findFirst({
           where: { organizationId, status: "ACTIVE" },
-        }),
-        tx.billingCreditRequest.findMany({
-          where: { organizationId },
-          include: {
-            billingPeriod: { select: { id: true, displayName: true } },
-            requestedBy: { select: { id: true, fullName: true, username: true } },
-            decidedBy: { select: { id: true, fullName: true, username: true } },
-            termEnrollmentCharge: {
-              include: {
-                branch: { select: { id: true, name: true } },
-                academicTerm: { select: { id: true, name: true } },
-                studentEnrollment: {
-                  select: {
-                    id: true,
-                    status: true,
-                    student: {
-                      select: { firstName: true, lastName: true, admissionNumber: true },
-                    },
-                  },
-                },
-              },
-            },
-          },
-          orderBy: { createdAt: "desc" },
         }),
         getOrganizationBillingLifecycleState(tx, organizationId),
       ]);
@@ -1235,27 +1353,6 @@ export async function getOrganizationBillingOverview(
       applicablePricing,
       availablePaymentProviders: listPaymentProviderAdapters(),
       lifecycleState,
-      creditRequests: creditRequests.map((cr) => ({
-        id: cr.id,
-        organizationBillingPeriodId: cr.organizationBillingPeriodId,
-        periodDisplayName: cr.billingPeriod.displayName,
-        termEnrollmentChargeId: cr.termEnrollmentChargeId,
-        requestedAmountMinor: toMinorNumber(cr.requestedAmountMinor),
-        currencyCode: cr.currencyCode,
-        reason: cr.reason,
-        scoredSubjectsCount: cr.scoredSubjectsCount,
-        publishedSubjectsCount: cr.publishedSubjectsCount,
-        status: cr.status,
-        decisionNote: cr.decisionNote,
-        studentName: `${cr.termEnrollmentCharge.studentEnrollment.student.lastName} ${cr.termEnrollmentCharge.studentEnrollment.student.firstName}`,
-        admissionNumber: cr.termEnrollmentCharge.studentEnrollment.student.admissionNumber,
-        branchName: cr.termEnrollmentCharge.branch.name,
-        academicTermName: cr.termEnrollmentCharge.academicTerm.name,
-        requestedBy: cr.requestedBy,
-        decidedBy: cr.decidedBy,
-        createdAt: cr.createdAt,
-        decidedAt: cr.decidedAt,
-      })),
       periods: detailedPeriods,
     };
   });
@@ -1529,24 +1626,33 @@ async function issueBillingCreditTx(
       );
     }
 
-    const existingCreditsAgg = await tx.billingCredit.aggregate({
+    const chargeLedgerRows = await tx.billingLedgerEntry.findMany({
       where: { termEnrollmentChargeId: charge.id },
-      _sum: { amountMinor: true },
+      select: { entryType: true, amountMinor: true },
     });
-    const alreadyCredited = existingCreditsAgg._sum.amountMinor ?? 0n;
+    let netBilledMinor = 0n;
+    for (const row of chargeLedgerRows) {
+      if (
+        row.entryType === "ENROLLMENT_CHARGE" ||
+        row.entryType === "ADDITIONAL_ENROLLMENT_CHARGE"
+      ) {
+        netBilledMinor += row.amountMinor;
+      } else if (row.entryType === "BILLING_CREDIT" || row.entryType === "CREDIT_APPLIED") {
+        netBilledMinor -= row.amountMinor;
+      }
+    }
+    const remainingCapMinor = netBilledMinor > 0n ? netBilledMinor : 0n;
     const requestedMinor = BigInt(input.amountMinor);
-    if (alreadyCredited + requestedMinor > charge.netAmountMinor) {
+    if (requestedMinor > remainingCapMinor) {
       throw new ApiHttpError(
         400,
         ERROR_CODES.VALIDATION_ERROR,
-        "Total billing credits cannot exceed the original enrollment charge amount",
+        "Total billing credits cannot exceed the remaining net enrollment charge amount",
       );
     }
 
     const nextChargeStatus =
-      alreadyCredited + requestedMinor === charge.netAmountMinor
-        ? "FULLY_CREDITED"
-        : "PARTIALLY_CREDITED";
+      requestedMinor === remainingCapMinor ? "FULLY_CREDITED" : "PARTIALLY_CREDITED";
     await tx.termEnrollmentCharge.update({
       where: { id: charge.id },
       data: { status: nextChargeStatus },
@@ -1631,149 +1737,151 @@ export async function issueBillingCredit(actor: AuthAccountDto, input: IssueBill
   return prisma.$transaction((tx) => issueBillingCreditTx(tx, actor.id, input));
 }
 
-export async function requestWithdrawalCredit(
-  actor: AuthAccountDto,
-  input: RequestWithdrawalCreditDto,
-) {
-  const prisma = getPrismaClient();
-
-  const charge = await prisma.termEnrollmentCharge.findUnique({
-    where: { id: input.termEnrollmentChargeId },
+/**
+ * Automatic billing decision when a student enrollment is withdrawn:
+ * For active term charges where zero scores (draft or submitted) and zero report cards exist
+ * for this student in that term, automatically waive the charge via an audit-safe BILLING_CREDIT.
+ * If scores/report cards already exist, or the term is already COMPLETED, keep the charge ACTIVE.
+ */
+export async function handleWithdrawalBillingDecisionTx(
+  tx: DbTx,
+  enrollmentId: string,
+  actorAccountId: string,
+): Promise<{ autoWaivedCount: number; retainedCount: number }> {
+  const activeCharges = await tx.termEnrollmentCharge.findMany({
+    where: {
+      studentEnrollmentId: enrollmentId,
+      status: "ACTIVE",
+    },
     include: {
+      branch: { select: { name: true } },
+      academicTerm: { select: { id: true, name: true, status: true } },
       studentEnrollment: {
         select: {
-          id: true,
-          status: true,
           student: { select: { firstName: true, lastName: true, admissionNumber: true } },
         },
       },
     },
   });
-  if (!charge) {
-    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student enrollment charge not found");
-  }
-  assertOrganizationAccess(actor, charge.organizationId);
 
-  if (charge.studentEnrollment.status !== "WITHDRAWN") {
-    throw new ApiHttpError(
-      409,
-      ERROR_CODES.CONFLICT,
-      "Credit requests can only be submitted for WITHDRAWN student enrollments.",
-    );
-  }
-  if (charge.status === "FULLY_CREDITED") {
-    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "This charge has already been fully credited.");
-  }
+  let autoWaivedCount = 0;
+  let retainedCount = 0;
 
-  const existingOpen = await prisma.billingCreditRequest.findFirst({
-    where: {
-      termEnrollmentChargeId: charge.id,
-      status: { in: ["PENDING", "APPROVED"] },
-    },
-  });
-  if (existingOpen) {
-    throw new ApiHttpError(
-      409,
-      ERROR_CODES.CONFLICT,
-      existingOpen.status === "PENDING"
-        ? "A credit request for this withdrawn student is already pending review."
-        : "A credit request for this withdrawn student has already been approved.",
-    );
-  }
+  for (const charge of activeCharges) {
+    if (charge.academicTerm.status !== "ACTIVE") {
+      retainedCount += 1;
+      continue;
+    }
 
-  const [scoredSubjectsCount, publishedSubjectsCount] = await Promise.all([
-    prisma.studentSubjectResult.count({
-      where: {
-        studentEnrollmentId: charge.studentEnrollmentId,
-        resultSheet: { academicTermId: charge.academicTermId },
-        subjectTermStatus: "SCORED",
-      },
-    }),
-    prisma.studentSubjectResult.count({
-      where: {
-        studentEnrollmentId: charge.studentEnrollmentId,
-        resultSheet: { academicTermId: charge.academicTermId, status: "PUBLISHED" },
-        subjectTermStatus: "SCORED",
-      },
-    }),
-  ]);
+    const [scoredResults, draftComponentScores, generatedCards] = await Promise.all([
+      tx.studentSubjectResult.count({
+        where: {
+          studentEnrollmentId: enrollmentId,
+          resultSheet: { academicTermId: charge.academicTermId },
+          OR: [{ subjectTermStatus: "SCORED" }, { totalScore: { not: null } }],
+        },
+      }),
+      tx.assessmentScore.count({
+        where: {
+          studentSubjectResult: {
+            studentEnrollmentId: enrollmentId,
+            resultSheet: { academicTermId: charge.academicTermId },
+          },
+          score: { not: null },
+        },
+      }),
+      tx.generatedReportCard.count({
+        where: {
+          studentEnrollmentId: enrollmentId,
+          academicTermId: charge.academicTermId,
+        },
+      }),
+    ]);
 
-  const created = await prisma.billingCreditRequest.create({
-    data: {
-      organizationId: charge.organizationId,
-      organizationBillingPeriodId: charge.organizationBillingPeriodId,
-      termEnrollmentChargeId: charge.id,
-      requestedAmountMinor: charge.netAmountMinor,
-      currencyCode: charge.currencyCode,
-      reason: input.reason,
-      scoredSubjectsCount,
-      publishedSubjectsCount,
-      requestedByAccountId: actor.id,
-    },
-  });
+    if (scoredResults > 0 || draftComponentScores > 0 || generatedCards > 0) {
+      retainedCount += 1;
+      continue;
+    }
 
-  return {
-    request: {
-      ...created,
-      requestedAmountMinor: toMinorNumber(created.requestedAmountMinor),
-    },
-  };
-}
-
-export async function decideWithdrawalCreditRequest(
-  actor: AuthAccountDto,
-  requestId: string,
-  input: DecideWithdrawalCreditDto,
-) {
-  assertPlatformActor(actor);
-  const prisma = getPrismaClient();
-
-  return prisma.$transaction(async (tx) => {
-    const req = await tx.billingCreditRequest.findUnique({
-      where: { id: requestId },
-      include: { termEnrollmentCharge: true },
+    const ledgerRows = await tx.billingLedgerEntry.findMany({
+      where: { termEnrollmentChargeId: charge.id },
+      select: { entryType: true, amountMinor: true },
     });
-    if (!req) {
-      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Credit request not found");
+    let netOutstandingForCharge = 0n;
+    for (const row of ledgerRows) {
+      if (
+        row.entryType === "ENROLLMENT_CHARGE" ||
+        row.entryType === "ADDITIONAL_ENROLLMENT_CHARGE"
+      ) {
+        netOutstandingForCharge += row.amountMinor;
+      } else if (row.entryType === "BILLING_CREDIT" || row.entryType === "CREDIT_APPLIED") {
+        netOutstandingForCharge -= row.amountMinor;
+      }
     }
-    if (req.status !== "PENDING") {
-      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, `Request is already ${req.status}`);
+    if (netOutstandingForCharge <= 0n) {
+      continue;
     }
 
-    const updated = await tx.billingCreditRequest.update({
-      where: { id: req.id },
+    const priorAutoCredits = await tx.billingLedgerEntry.count({
+      where: {
+        termEnrollmentChargeId: charge.id,
+        idempotencyKey: { startsWith: "auto-withdraw-credit:" },
+      },
+    });
+
+    const reason = `Automatic withdrawal waiver: ${charge.studentEnrollment.student.firstName} ${charge.studentEnrollment.student.lastName} (${charge.studentEnrollment.student.admissionNumber}) withdrawn from ${charge.academicTerm.name} with no recorded assessment scores`;
+
+    await tx.termEnrollmentCharge.update({
+      where: { id: charge.id },
+      data: { status: "FULLY_CREDITED" },
+    });
+
+    // Respect DB trigger trg_billing_credit_platform_issuer: credit row uses an active PLATFORM issuer while ledger logs the withdrawal actor.
+    const platformIssuer = await tx.userAccount.findFirst({
+      where: { scopeType: "PLATFORM", status: "ACTIVE" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+
+    const credit = platformIssuer
+      ? await tx.billingCredit.create({
+          data: {
+            organizationId: charge.organizationId,
+            branchId: charge.branchId,
+            academicTermId: charge.academicTermId,
+            organizationBillingPeriodId: charge.organizationBillingPeriodId,
+            termEnrollmentChargeId: charge.id,
+            currencyCode: charge.currencyCode,
+            amountMinor: netOutstandingForCharge,
+            reason,
+            issuedByAccountId: platformIssuer.id,
+          },
+        })
+      : null;
+
+    await tx.billingLedgerEntry.create({
       data: {
-        status: input.decision === "APPROVE" ? "APPROVED" : "DECLINED",
-        decisionNote: input.decisionNote?.trim() || null,
-        decidedByAccountId: actor.id,
-        decidedAt: new Date(),
+        organizationId: charge.organizationId,
+        branchId: charge.branchId,
+        organizationBillingPeriodId: charge.organizationBillingPeriodId,
+        academicTermId: charge.academicTermId,
+        termEnrollmentChargeId: charge.id,
+        billingCreditId: credit?.id ?? null,
+        entryType: "BILLING_CREDIT",
+        amountMinor: netOutstandingForCharge,
+        currencyCode: charge.currencyCode,
+        description: reason,
+        sourceReference: `AUTO_WITHDRAW:${enrollmentId}`,
+        idempotencyKey: `auto-withdraw-credit:${charge.id}:${priorAutoCredits + 1}`,
+        actorAccountId,
       },
     });
 
-    let issued = null;
-    if (input.decision === "APPROVE") {
-      const creditAmount = input.creditAmountMinor ?? toMinorNumber(req.requestedAmountMinor);
-      issued = await issueBillingCreditTx(tx, actor.id, {
-        organizationId: req.organizationId,
-        branchId: req.termEnrollmentCharge.branchId,
-        academicTermId: req.termEnrollmentCharge.academicTermId,
-        organizationBillingPeriodId: req.organizationBillingPeriodId,
-        termEnrollmentChargeId: req.termEnrollmentChargeId,
-        amountMinor: creditAmount,
-        reason: input.decisionNote?.trim()
-          ? `Approved withdrawal credit: ${input.decisionNote.trim()}`
-          : `Approved withdrawal credit (${req.reason})`,
-      });
-    }
+    await recalculatePeriodStatusTx(tx, charge.organizationBillingPeriodId);
+    autoWaivedCount += 1;
+  }
 
-    return {
-      request: {
-        ...updated,
-        requestedAmountMinor: toMinorNumber(updated.requestedAmountMinor),
-      },
-      issuedCredit: issued,
-    };
-  });
+  return { autoWaivedCount, retainedCount };
 }
 
 export async function initiateTermPayment(

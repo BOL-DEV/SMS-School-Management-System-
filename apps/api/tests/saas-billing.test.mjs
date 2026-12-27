@@ -316,16 +316,30 @@ test(
       assert.equal(inv1Check.data.document.studentCountSnapshot, 3);
       assert.equal(inv1Check.data.document.chargesTotalMinor, 150000);
 
-      // Withdraw Student 5 -> charge MUST NOT auto-reverse! Still 200000 charges, 50000 outstanding
+      // Withdraw Student 5 (0 scores recorded) -> automatic withdrawal credit waives charge in ACTIVE term
       const withdrawRes = await ws1.branchHeadClient.request(
         "POST",
         `/api/v1/students/enrollments/${st5Additional.data.enrollment.id}/withdraw`,
         {},
       );
       assert.equal(withdrawRes.status, 200);
+      assert.equal(withdrawRes.data.billingDecision.autoWaivedCount, 1);
       const afterWithdraw = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
       assert.equal(afterWithdraw.data.periods[0].chargesTotalMinor, 200000);
-      assert.equal(afterWithdraw.data.periods[0].outstandingBalanceMinor, 50000);
+      assert.equal(afterWithdraw.data.periods[0].creditsTotalMinor, 50000);
+      assert.equal(afterWithdraw.data.periods[0].outstandingBalanceMinor, 0);
+
+      // Reinstate Student 5 -> anti-bypass re-charges the auto-waived active term!
+      const reinstateRes = await ws1.branchHeadClient.request(
+        "POST",
+        `/api/v1/students/enrollments/${st5Additional.data.enrollment.id}/reinstate`,
+        {},
+      );
+      assert.equal(reinstateRes.status, 200);
+      const afterReinstate = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
+      assert.equal(afterReinstate.data.periods[0].chargesTotalMinor, 250000);
+      assert.equal(afterReinstate.data.periods[0].creditsTotalMinor, 50000);
+      assert.equal(afterReinstate.data.periods[0].outstandingBalanceMinor, 50000);
 
       // Org Owner CANNOT issue a manual billing credit (403)
       const orgForbiddenCredit = await ws1.orgClient.request(
@@ -353,7 +367,7 @@ test(
       );
       assert.equal(missingReasonCredit.status, 400);
 
-      // Platform Admin issues manual credit -> original charge remains, balance reduces cleanly to 0
+      // Platform Admin issues manual credit -> net balance reduces cleanly to 0
       const platDetail = await ws1.platClient.request(
         "GET",
         `/api/v1/saas/platform/organizations/${ws1.orgId}/billing`,
@@ -371,11 +385,11 @@ test(
         reason: "Verified student withdrawal credit",
       });
       assert.equal(creditOk.status, 201);
-      assert.equal(creditOk.data.periodSummary.chargesTotalMinor, 200000);
-      assert.equal(creditOk.data.periodSummary.creditsTotalMinor, 50000);
+      assert.equal(creditOk.data.periodSummary.chargesTotalMinor, 250000);
+      assert.equal(creditOk.data.periodSummary.creditsTotalMinor, 100000);
       assert.equal(creditOk.data.periodSummary.outstandingBalanceMinor, 0);
 
-      // Change standard platform pricing to NGN 750.00 -> existing historical charges stay at 200000!
+      // Change standard platform pricing to NGN 750.00 -> existing historical charges stay at 250000!
       const stdRate2 = await ws1.platClient.request(
         "POST",
         "/api/v1/saas/platform/pricing/standard",
@@ -383,7 +397,7 @@ test(
       );
       assert.equal(stdRate2.status, 201);
       const afterPriceUpdate = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
-      assert.equal(afterPriceUpdate.data.periods[0].chargesTotalMinor, 200000);
+      assert.equal(afterPriceUpdate.data.periods[0].chargesTotalMinor, 250000);
       assert.equal(afterPriceUpdate.data.applicablePricing.unitPriceMinor, 75000);
 
       // Combined multi-term payment test: activate Term 2 and Term 3 -> pay ALL outstanding fees at once
@@ -572,32 +586,36 @@ test(
         unregisterPaymentProviderAdapter("TEST_ADAPTER");
       }
 
-      // Billing Lifecycle (Grace Period vs Overdue Restriction), SIMULATED_CHECKOUT & Withdrawal Credit Requests
-      const ws2St2 = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
-        admissionNumber: `ORG2-ST2-${randomUUID().slice(0, 6)}`,
-        firstName: "Chidi",
-        lastName: "Okafor",
-        initialEnrollment: {
-          academicSessionId: sessOrg2.data.session.id,
-          schoolClassId: clsOrg2.data.schoolClass.id,
-          enrollmentDate: "2026-09-05",
+      // Term-scoped Billing Lifecycle (Paid Term 1 stays accessible while Term 2 is Grace/Overdue), SIMULATED_CHECKOUT & Auto Withdrawal Waiver
+      const termOrg2T2 = await ws2.branchHeadClient.request(
+        "POST",
+        `/api/v1/academics/sessions/${sessOrg2.data.session.id}/terms`,
+        {
+          name: "Term 2",
+          sequenceNumber: 2,
+          startDate: "2027-01-10",
+          endDate: "2027-04-10",
+          isPromotionTerm: false,
         },
-      });
-      assert.equal(ws2St2.status, 201);
+      );
+      assert.equal(termOrg2T2.status, 201);
+      const actT2Res = await ws2.branchHeadClient.request(
+        "POST",
+        `/api/v1/academics/terms/${termOrg2T2.data.term.id}/activate`,
+        { completePreviousActive: true },
+      );
+      assert.equal(actT2Res.status, 200);
 
-      const ws2AfterAdd = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
-      const ws2Period = ws2AfterAdd.data.periods[0];
-      assert.ok(ws2Period.outstandingBalanceMinor > 0);
-      assert.equal(ws2AfterAdd.data.lifecycleState.state, "OK");
+      const ws2T2Billing = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const ws2PeriodT2 = ws2T2Billing.data.periods.find((p) => p.termSequence === 2);
+      assert.ok(ws2PeriodT2);
+      assert.ok(ws2PeriodT2.outstandingBalanceMinor > 0);
+      assert.equal(ws2T2Billing.data.lifecycleState.state, "OK");
 
-      // Baseline: reports route allowed while OPEN
-      const reportsOpenRes = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
-      assert.equal(reportsOpenRes.status, 200);
-
-      // 1. Simulate GRACE_PERIOD -> report viewing blocked (403), student registration still allowed (201)
+      // 1. Simulate GRACE_PERIOD on Term 2 ONLY -> Term 1 (PAID) custom PDF NOT blocked by billing, Term 2 batch/custom PDF blocked (403), student registration allowed (201)
       const simGraceRes = await ws1.platClient.request(
         "PATCH",
-        `/api/v1/saas/platform/periods/${ws2Period.id}/access`,
+        `/api/v1/saas/platform/periods/${ws2PeriodT2.id}/access`,
         { simulationPreset: "SIMULATE_GRACE_PERIOD" },
       );
       assert.equal(simGraceRes.status, 200);
@@ -608,25 +626,43 @@ test(
       assert.equal(graceBillingCheck.data.lifecycleState.resultViewingBlocked, true);
       assert.equal(graceBillingCheck.data.lifecycleState.writeOperationsBlocked, false);
 
-      const reportsDuringGrace = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
-      assert.equal(reportsDuringGrace.status, 403);
+      // Listing report cards remains available (200) so paid historical terms stay visible
+      const reportsListDuringGrace = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
+      assert.equal(reportsListDuringGrace.status, 200);
 
-      const ws2St3DuringGrace = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
-        admissionNumber: `ORG2-GRACE-${randomUUID().slice(0, 6)}`,
-        firstName: "Amina",
-        lastName: "Bello",
+      // Generating reports specifically for Term 2 (grace locked) returns 403
+      const genT2Blocked = await ws2.branchHeadClient.request("POST", "/api/v1/reports/batches", {
+        reportScope: "TERM",
+        academicTermId: termOrg2T2.data.term.id,
+        schoolClassId: clsOrg2.data.schoolClass.id,
+      });
+      assert.equal(genT2Blocked.status, 403);
+
+      // Generating for Term 1 (already PAID) is NOT blocked by billing (422 only because no subjects created in clsOrg2)
+      const genT1Allowed = await ws2.branchHeadClient.request("POST", "/api/v1/reports/batches", {
+        reportScope: "TERM",
+        academicTermId: termOrg2.data.term.id,
+        schoolClassId: clsOrg2.data.schoolClass.id,
+      });
+      assert.notEqual(genT1Allowed.status, 403);
+
+      // New student registration stays OPEN during GRACE_PERIOD
+      const ws2St2 = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
+        admissionNumber: `ORG2-ST2-${randomUUID().slice(0, 6)}`,
+        firstName: "Chidi",
+        lastName: "Okafor",
         initialEnrollment: {
           academicSessionId: sessOrg2.data.session.id,
           schoolClassId: clsOrg2.data.schoolClass.id,
-          enrollmentDate: "2026-09-06",
+          enrollmentDate: "2027-01-12",
         },
       });
-      assert.equal(ws2St3DuringGrace.status, 201);
+      assert.equal(ws2St2.status, 201);
 
-      // 2. Simulate OVERDUE & RESTRICTED -> both report viewing (403) AND student admissions (403) blocked
+      // 2. Simulate OVERDUE & RESTRICTED on Term 2 -> student admissions blocked (403)
       const simOverdueRes = await ws1.platClient.request(
         "PATCH",
-        `/api/v1/saas/platform/periods/${ws2Period.id}/access`,
+        `/api/v1/saas/platform/periods/${ws2PeriodT2.id}/access`,
         { simulationPreset: "SIMULATE_OVERDUE_RESTRICT" },
       );
       assert.equal(simOverdueRes.status, 200);
@@ -639,55 +675,37 @@ test(
         initialEnrollment: {
           academicSessionId: sessOrg2.data.session.id,
           schoolClassId: clsOrg2.data.schoolClass.id,
-          enrollmentDate: "2026-09-07",
+          enrollmentDate: "2027-01-13",
         },
       });
       assert.equal(overdueAdmissionAttempt.status, 403);
 
-      // 3. Withdrawal Credit Review workflow on withdrawn student ws2St2
+      // 3. Auto withdrawal decision: withdrawing ws2St2 (0 inputted scores) in active Term 2 auto-waives Term 2 charge without manual review
       const withdrawSt2Res = await ws2.branchHeadClient.request(
         "POST",
         `/api/v1/students/enrollments/${ws2St2.data.enrollment.id}/withdraw`,
         {},
       );
       assert.equal(withdrawSt2Res.status, 200);
+      assert.equal(withdrawSt2Res.data.billingDecision.autoWaivedCount, 1);
 
-      const ws2WithdrawnBilling = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
-      const st2Charge = ws2WithdrawnBilling.data.periods[0].charges.find(
+      const ws2AfterAutoWaive = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const t2AfterWaive = ws2AfterAutoWaive.data.periods.find((p) => p.id === ws2PeriodT2.id);
+      const st2T2Charge = t2AfterWaive.charges.find(
         (c) => c.studentEnrollmentId === ws2St2.data.enrollment.id,
       );
-      assert.ok(st2Charge);
-      assert.equal(st2Charge.scoredSubjectsCount, 0);
+      assert.ok(st2T2Charge);
+      assert.equal(st2T2Charge.status, "FULLY_CREDITED");
 
-      const creditReqRes = await ws2.orgClient.request(
-        "POST",
-        "/api/v1/saas/org/billing/credit-requests",
-        {
-          termEnrollmentChargeId: st2Charge.id,
-          reason: "Transferred out during week 1 with zero assessment records",
-        },
-      );
-      assert.equal(creditReqRes.status, 201);
-      assert.equal(creditReqRes.data.request.scoredSubjectsCount, 0);
-
-      const approveCreditRes = await ws1.platClient.request(
-        "POST",
-        `/api/v1/saas/platform/credit-requests/${creditReqRes.data.request.id}/decide`,
-        { decision: "APPROVE", decisionNote: "Zero subject scores verified" },
-      );
-      assert.equal(approveCreditRes.status, 200);
-      assert.equal(approveCreditRes.data.request.status, "APPROVED");
-
-      // 4. Settle remaining balance using built-in SIMULATED_CHECKOUT -> automatically clears restriction & unlocks operations!
-      const ws2RemainingBilling = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
-      const remainingMinor = ws2RemainingBilling.data.periods[0].outstandingBalanceMinor;
+      // 4. Settle remaining Term 2 balance using SIMULATED_CHECKOUT -> automatically clears restriction & unlocks Term 2 reports!
+      const remainingMinor = t2AfterWaive.outstandingBalanceMinor;
       assert.ok(remainingMinor > 0);
 
       const simInitRes = await ws2.orgClient.request(
         "POST",
         "/api/v1/saas/org/billing/payments/initiate",
         {
-          periodIds: [ws2Period.id],
+          periodIds: [ws2PeriodT2.id],
           amountMinor: remainingMinor,
           providerCode: "SIMULATED_CHECKOUT",
         },
@@ -707,13 +725,18 @@ test(
       assert.equal(simWebhookRes.status, 200);
 
       const ws2Unlocked = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
-      assert.equal(ws2Unlocked.data.periods[0].outstandingBalanceMinor, 0);
-      assert.equal(ws2Unlocked.data.periods[0].status, "PAID");
-      assert.equal(ws2Unlocked.data.periods[0].accessRestrictedAt, null);
+      const t2Unlocked = ws2Unlocked.data.periods.find((p) => p.id === ws2PeriodT2.id);
+      assert.equal(t2Unlocked.outstandingBalanceMinor, 0);
+      assert.equal(t2Unlocked.status, "PAID");
+      assert.equal(t2Unlocked.accessRestrictedAt, null);
       assert.equal(ws2Unlocked.data.lifecycleState.state, "OK");
 
-      const reportsAfterUnlock = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
-      assert.equal(reportsAfterUnlock.status, 200);
+      const genT2AfterUnlock = await ws2.branchHeadClient.request("POST", "/api/v1/reports/batches", {
+        reportScope: "TERM",
+        academicTermId: termOrg2T2.data.term.id,
+        schoolClassId: clsOrg2.data.schoolClass.id,
+      });
+      assert.notEqual(genT2AfterUnlock.status, 403);
     } finally {
       await disconnectPrisma();
       server.close();

@@ -1,14 +1,12 @@
 import { Router } from "express";
 import {
   confirmTermPaymentSchema,
-  decideWithdrawalCreditSchema,
   endPricingAgreementSchema,
   failTermPaymentSchema,
   initiateCombinedOrgPaymentSchema,
   initiateTermPaymentSchema,
   issueBillingCreditSchema,
   PERMISSIONS,
-  requestWithdrawalCreditSchema,
   setPlatformPricingSchema,
   updateBillingProfileSchema,
   updatePeriodAccessSchema,
@@ -24,7 +22,6 @@ import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js"
 import { webhookRateLimiter } from "../../security/rate-limit.js";
 import {
   confirmTermPayment,
-  decideWithdrawalCreditRequest,
   endOrganizationPricingAgreement,
   failTermPayment,
   getBillingDocumentById,
@@ -36,7 +33,6 @@ import {
   issueBillingCredit,
   listPlatformOrganizationsBilling,
   processGatewayWebhook,
-  requestWithdrawalCredit,
   setStandardPlatformPricing,
   updatePeriodAccessSettings,
   upsertOrganizationBillingProfile,
@@ -317,54 +313,6 @@ router.patch(
         ipAddress: req.ip,
       });
       res.status(200).json(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-router.post(
-  "/platform/credit-requests/:requestId/decide",
-  requirePermission(PERMISSIONS.PLATFORM_BILLING_MANAGE),
-  async (req, res, next) => {
-    try {
-      const authReq = req as AuthenticatedRequest;
-      const input = decideWithdrawalCreditSchema.parse(req.body);
-      const result = await decideWithdrawalCreditRequest(
-        authReq.auth!.account,
-        String(req.params.requestId),
-        input,
-      );
-      await recordPlatformAudit({
-        actorAccountId: authReq.auth!.account.id,
-        actorUsername: authReq.auth!.account.username,
-        organizationId: result.request.organizationId,
-        actionType:
-          input.decision === "APPROVE"
-            ? "WITHDRAWAL_CREDIT_APPROVED"
-            : "WITHDRAWAL_CREDIT_DECLINED",
-        severity: "INFO",
-        targetType: "BILLING_CREDIT_REQUEST",
-        targetId: result.request.id,
-        summary: `${input.decision === "APPROVE" ? "Approved" : "Declined"} withdrawal credit request (${result.request.decisionNote ?? result.request.reason})`,
-        ipAddress: req.ip,
-      });
-      res.status(200).json(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-router.post(
-  "/org/billing/credit-requests",
-  requirePermission(PERMISSIONS.SUBSCRIPTION_MANAGE, PERMISSIONS.PLATFORM_BILLING_MANAGE),
-  async (req, res, next) => {
-    try {
-      const authReq = req as AuthenticatedRequest;
-      const input = requestWithdrawalCreditSchema.parse(req.body);
-      const result = await requestWithdrawalCredit(authReq.auth!.account, input);
-      res.status(201).json(result);
     } catch (error) {
       next(error);
     }

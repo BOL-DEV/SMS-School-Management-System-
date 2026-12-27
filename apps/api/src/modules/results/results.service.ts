@@ -181,7 +181,9 @@ export async function publishSheetVersionAtomic(
     where: { id: fullSheet.branchId },
     select: { organizationId: true },
   });
-  await assertOrganizationResultAccessAllowed(tx, branchRecord.organizationId);
+  await assertOrganizationResultAccessAllowed(tx, branchRecord.organizationId, {
+    academicTermId: fullSheet.academicTermId,
+  });
 
   const nextVersion = fullSheet.currentVersion + 1;
   const publishedAt = new Date();

@@ -75,6 +75,7 @@ interface StudentEnrollmentOverview {
   enrollmentId: string;
   enrollmentStatus?: string;
   academicSession: { id: string; name: string; status: string };
+  lockedTermNames?: string[];
   currentClass: string | null;
   offeredSubjects?: OfferedSubjectRow[];
   publishedTermResults: PublishedTermResultRow[];
@@ -87,6 +88,10 @@ interface StudentOverviewDto {
     showClassPosition: boolean;
   };
   gradingBands?: GradingBandInput[];
+  billingLocks?: {
+    hasLockedTerms: boolean;
+    lockedPeriodNames: string[];
+  };
   student: {
     id: string;
     admissionNumber: string;
@@ -545,6 +550,16 @@ function StudentPortalContent() {
         />
       ) : (
         <div className="space-y-4 sm:space-y-6">
+          {((activeEnrollment?.lockedTermNames?.length ?? 0) > 0 ||
+            overview.billingLocks?.hasLockedTerms) && (
+            <div className="rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning)] px-4 py-3 text-xs">
+              <strong className="font-semibold">Term Results Paused: </strong>
+              {(activeEnrollment?.lockedTermNames?.length ?? 0) > 0
+                ? `${activeEnrollment!.lockedTermNames!.join(", ")} in ${activeEnrollment!.academicSession.name} ${activeEnrollment!.lockedTermNames!.length === 1 ? "is" : "are"} currently paused pending school billing settlement. Earlier settled terms remain accessible below.`
+                : `One or more unpaid active billing period(s) (${overview.billingLocks?.lockedPeriodNames.join(", ")}) are currently paused pending school settlement. Previously settled terms remain available.`}
+            </div>
+          )}
+
           {/* Student Identity Hero Card (Overview only) */}
           {activeTab === "overview" && (
             <section className="rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4 print:hidden">

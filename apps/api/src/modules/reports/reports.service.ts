@@ -36,7 +36,12 @@ import {
   finalizeAnnualResultForEnrollmentTx,
   resolveGradingBandsForSession,
 } from "../results/cumulative.service.js";
-import { assertOrganizationResultAccessAllowed } from "../saas/billing.service.js";
+import {
+  assertOrganizationResultAccessAllowed,
+  buildBillingPeriodCodeForTerm,
+  getOrganizationBillingLifecycleState,
+  type ResultBillingScope,
+} from "../saas/billing.service.js";
 import {
   createSignedReportDownloadPath,
   readReportPdfArtifact,
@@ -1312,13 +1317,14 @@ async function resolveOrProvisionActiveTemplateVersionTx(
 async function assertBranchResultBillingAllowed(
   db: Parameters<typeof assertOrganizationResultAccessAllowed>[0],
   branchId: string,
+  scope?: ResultBillingScope,
 ) {
   const b = await db.branch.findUnique({
     where: { id: branchId },
     select: { organizationId: true },
   });
   if (b) {
-    await assertOrganizationResultAccessAllowed(db, b.organizationId);
+    await assertOrganizationResultAccessAllowed(db, b.organizationId, scope);
   }
 }
 
@@ -1329,7 +1335,10 @@ export async function generateReportBatch(
 ) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
-  await assertBranchResultBillingAllowed(prisma, branchId);
+  await assertBranchResultBillingAllowed(prisma, branchId, {
+    academicTermId: input.academicTermId,
+    academicSessionId: input.academicSessionId,
+  });
 
   const shouldPublish =
     Boolean(options?.forcePublish) ||
@@ -2000,31 +2009,70 @@ export async function tryAutoReleaseClassTermReports(
 export async function listReportCards(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
-  await assertBranchResultBillingAllowed(prisma, branchId);
+  const branchRow = await prisma.branch.findUnique({
+    where: { id: branchId },
+    select: { organizationId: true },
+  });
+  const lifecycle = branchRow
+    ? await getOrganizationBillingLifecycleState(prisma, branchRow.organizationId)
+    : null;
+  const blockedPeriodCodes = new Set(lifecycle?.blockedPeriodCodes ?? []);
 
-  const cards = await prisma.generatedReportCard.findMany({
-    where: { branchId },
-    include: {
-      studentEnrollment: {
-        include: {
-          student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
-          classPlacements: {
-            where: { effectiveTo: null },
-            include: { schoolClass: { select: { id: true, name: true } } },
-            take: 1,
+  const [cards, sessionLockedMap] = await Promise.all([
+    prisma.generatedReportCard.findMany({
+      where: { branchId },
+      include: {
+        studentEnrollment: {
+          include: {
+            student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
+            classPlacements: {
+              where: { effectiveTo: null },
+              include: { schoolClass: { select: { id: true, name: true } } },
+              take: 1,
+            },
           },
         },
+        academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
+        academicSession: { select: { id: true, name: true, startDate: true } },
       },
-      academicTerm: { select: { id: true, name: true } },
-      academicSession: { select: { id: true, name: true } },
-    },
-    orderBy: { generatedAt: "desc" },
-  });
+      orderBy: { generatedAt: "desc" },
+    }),
+    (async () => {
+      const lockedSessions = new Set<string>();
+      if (blockedPeriodCodes.size === 0) return lockedSessions;
+      const terms = await prisma.academicTerm.findMany({
+        where: { branchId, status: { in: ["ACTIVE", "COMPLETED"] } },
+        select: {
+          academicSessionId: true,
+          sequenceNumber: true,
+          academicSession: { select: { startDate: true } },
+        },
+      });
+      for (const t of terms) {
+        const code = buildBillingPeriodCodeForTerm(t.academicSession.startDate, t.sequenceNumber);
+        if (blockedPeriodCodes.has(code)) {
+          lockedSessions.add(t.academicSessionId);
+        }
+      }
+      return lockedSessions;
+    })(),
+  ]);
 
-  return cards.map((c) => ({
-    ...c,
-    fileSizeBytes: c.fileSizeBytes !== null ? Number(c.fileSizeBytes) : null,
-  }));
+  return cards.map((c) => {
+    const isLocked =
+      Boolean(lifecycle?.organizationSuspended) ||
+      (c.reportScope === "TERM" && c.academicTerm && c.academicSession
+        ? blockedPeriodCodes.has(
+            buildBillingPeriodCodeForTerm(c.academicSession.startDate, c.academicTerm.sequenceNumber),
+          )
+        : Boolean(c.academicSessionId && sessionLockedMap.has(c.academicSessionId)));
+
+    return {
+      ...c,
+      billingLocked: isLocked,
+      fileSizeBytes: c.fileSizeBytes !== null ? Number(c.fileSizeBytes) : null,
+    };
+  });
 }
 
 export async function publishReportCard(
@@ -2034,7 +2082,17 @@ export async function publishReportCard(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
-  await assertBranchResultBillingAllowed(prisma, branchId);
+
+  const targetMeta = await prisma.generatedReportCard.findFirst({
+    where: { id: cardId, branchId },
+    select: { academicTermId: true, academicSessionId: true },
+  });
+  if (targetMeta) {
+    await assertBranchResultBillingAllowed(prisma, branchId, {
+      academicTermId: targetMeta.academicTermId,
+      academicSessionId: targetMeta.academicSessionId,
+    });
+  }
 
   const card = await prisma.$transaction(async (tx) => {
     const existing = await tx.generatedReportCard.findFirst({
@@ -2539,7 +2597,9 @@ export async function generateCustomStudentReportPdf(
   input: GenerateCustomStudentReportPdfDto,
 ): Promise<{ buffer: Buffer; fileName: string }> {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
-  await assertBranchResultBillingAllowed(getPrismaClient(), branchId);
+  await assertBranchResultBillingAllowed(getPrismaClient(), branchId, {
+    academicTermIds: input.academicTermIds,
+  });
   return buildCustomStudentReportPdfForEnrollment({
     branchId,
     studentEnrollmentId: input.studentEnrollmentId,
@@ -2557,7 +2617,6 @@ export async function getAdminReportCardDownloadUrl(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
-  await assertBranchResultBillingAllowed(prisma, branchId);
 
   const card = await prisma.generatedReportCard.findFirst({
     where: { id: cardId, branchId },
@@ -2566,6 +2625,8 @@ export async function getAdminReportCardDownloadUrl(
       fileStorageKey: true,
       fileName: true,
       reportScope: true,
+      academicTermId: true,
+      academicSessionId: true,
       contentSnapshot: true,
       academicTerm: { select: { name: true } },
       academicSession: { select: { name: true } },
@@ -2587,6 +2648,10 @@ export async function getAdminReportCardDownloadUrl(
   if (!card || !card.fileStorageKey) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF not available");
   }
+  await assertBranchResultBillingAllowed(prisma, branchId, {
+    academicTermId: card.academicTermId,
+    academicSessionId: card.academicSessionId,
+  });
 
   return {
     ...createSignedReportDownloadPath(card.id),
@@ -2648,7 +2713,10 @@ export async function streamSignedReportPdf(
   if (!card || !card.fileStorageKey || card.status === "REVOKED") {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF unavailable");
   }
-  await assertOrganizationResultAccessAllowed(prisma, card.branch.organizationId);
+  await assertOrganizationResultAccessAllowed(prisma, card.branch.organizationId, {
+    academicTermId: card.academicTermId,
+    academicSessionId: card.academicSessionId,
+  });
 
   // Always render live published subject/assessment breakdown for TERM cards so downloaded cards match portal & custom PDFs
   if (card.reportScope === "TERM" && card.academicTermId) {

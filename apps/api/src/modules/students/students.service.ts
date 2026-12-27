@@ -15,6 +15,7 @@ import { parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import {
   assertOrganizationWriteOperationsAllowed,
+  handleWithdrawalBillingDecisionTx,
   syncAllActiveTermsForEnrollmentTx,
 } from "../saas/billing.service.js";
 
@@ -600,9 +601,8 @@ export async function withdrawStudentEnrollment(
       });
     }
 
-    // Policy: Previously recorded TermEnrollmentCharge & BillingLedgerEntry rows are NOT auto-reversed.
-    // Authorized Platform Admins issue manual BillingCredits when warranted.
-    return { enrollment: updated, alreadyWithdrawn: false };
+    const billingDecision = await handleWithdrawalBillingDecisionTx(tx, enrollment.id, actor.id);
+    return { enrollment: updated, alreadyWithdrawn: false, billingDecision };
   });
 
   if (!result.alreadyWithdrawn) {
@@ -611,11 +611,11 @@ export async function withdrawStudentEnrollment(
       severity: "WARNING",
       targetType: "STUDENT_ENROLLMENT",
       targetId: result.enrollment.id,
-      summary: `Withdrew ${result.enrollment.student.firstName} ${result.enrollment.student.lastName} (${result.enrollment.student.admissionNumber}) from ${result.enrollment.academicSession.name}`,
+      summary: `Withdrew ${result.enrollment.student.firstName} ${result.enrollment.student.lastName} (${result.enrollment.student.admissionNumber}) from ${result.enrollment.academicSession.name}${result.billingDecision?.autoWaivedCount ? " · Auto-waived charge (0 scores recorded)" : ""}`,
     });
   }
 
-  return { enrollment: result.enrollment };
+  return { enrollment: result.enrollment, billingDecision: result.billingDecision };
 }
 
 export async function reinstateStudentEnrollment(

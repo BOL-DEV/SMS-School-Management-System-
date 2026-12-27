@@ -25,7 +25,11 @@ import {
 } from "../results/cumulative.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import { assertCanManageBranchStudent } from "../students/students.service.js";
-import { assertOrganizationResultAccessAllowed } from "../saas/billing.service.js";
+import {
+  assertOrganizationResultAccessAllowed,
+  buildBillingPeriodCodeForTerm,
+  getOrganizationBillingLifecycleState,
+} from "../saas/billing.service.js";
 
 export async function getPortalSettings(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -332,18 +336,33 @@ async function resolveOwnStudentPortalContext(actor: AuthAccountDto) {
     where: { id: actor.branchId },
     select: { organizationId: true },
   });
-  if (branch) {
-    await assertOrganizationResultAccessAllowed(prisma, branch.organizationId);
+  const lifecycle = branch
+    ? await getOrganizationBillingLifecycleState(prisma, branch.organizationId)
+    : null;
+  if (lifecycle?.organizationSuspended) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      `Portal access is suspended for ${lifecycle.organizationName}.`,
+    );
   }
 
-  return { portalAccount, portalSettings, branchSettings };
+  return {
+    portalAccount,
+    portalSettings,
+    branchSettings,
+    organizationId: branch?.organizationId ?? null,
+    lifecycle,
+  };
 }
 
 export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
-  const { portalAccount, portalSettings, branchSettings } = await resolveOwnStudentPortalContext(actor);
+  const { portalAccount, portalSettings, branchSettings, lifecycle } =
+    await resolveOwnStudentPortalContext(actor);
   const prisma = getPrismaClient();
   const studentId = portalAccount.studentId;
   const branchId = portalAccount.branchId;
+  const blockedCodes = new Set(lifecycle?.blockedPeriodCodes ?? []);
 
   const enrollments = await prisma.studentEnrollment.findMany({
     where: {
@@ -352,7 +371,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       ...(portalSettings.showHistoricalRecords ? {} : { status: "ACTIVE" }),
     },
     include: {
-      academicSession: { select: { id: true, name: true, status: true } },
+      academicSession: { select: { id: true, name: true, status: true, startDate: true } },
       classPlacements: {
         include: {
           schoolClass: { select: { id: true, name: true } },
@@ -368,7 +387,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
   const enrollmentOverviews = [];
 
   for (const enroll of enrollments) {
-    const publishedTermResults = portalSettings.showPublishedResults
+    const rawPublishedTermResults = portalSettings.showPublishedResults
       ? await prisma.studentSubjectResult.findMany({
           where: {
             branchId,
@@ -396,11 +415,40 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         })
       : [];
 
+    const sessionTerms = await prisma.academicTerm.findMany({
+      where: {
+        branchId,
+        academicSessionId: enroll.academicSessionId,
+        status: { in: ["ACTIVE", "COMPLETED"] },
+      },
+      select: { id: true, name: true, sequenceNumber: true },
+    });
+    const lockedSessionTermNames: string[] = [];
+    for (const st of sessionTerms) {
+      const code = buildBillingPeriodCodeForTerm(enroll.academicSession.startDate, st.sequenceNumber);
+      if (blockedCodes.has(code)) {
+        lockedSessionTermNames.push(st.name);
+      }
+    }
+    const sessionHasLockedTerm = lockedSessionTermNames.length > 0;
+
+    const publishedTermResults = rawPublishedTermResults.filter((r) => {
+      const code = buildBillingPeriodCodeForTerm(
+        enroll.academicSession.startDate,
+        r.resultSheet.academicTerm.sequenceNumber,
+      );
+      return !blockedCodes.has(code);
+    });
+
     const visibilityMode =
       branchSettings?.cumulativeVisibilityMode ?? "AFTER_EACH_TERM_PUBLICATION";
 
     let cumulativeSummary: Record<string, unknown> | null = null;
-    if (portalSettings.showPublishedResults && visibilityMode === "AFTER_EACH_TERM_PUBLICATION") {
+    if (
+      !sessionHasLockedTerm &&
+      portalSettings.showPublishedResults &&
+      visibilityMode === "AFTER_EACH_TERM_PUBLICATION"
+    ) {
       const cum = await prisma.$transaction((tx) =>
         computeCumulativeForEnrollment(tx, branchId, enroll.id),
       );
@@ -411,7 +459,11 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         gradeLabel: cum.calculation.gradeLabel,
         subjects: cum.calculation.subjects,
       };
-    } else if (portalSettings.showPublishedResults && visibilityMode === "MANUAL_RELEASE") {
+    } else if (
+      !sessionHasLockedTerm &&
+      portalSettings.showPublishedResults &&
+      visibilityMode === "MANUAL_RELEASE"
+    ) {
       const latestReleased = await prisma.cumulativeResultSnapshot.findFirst({
         where: { branchId, studentEnrollmentId: enroll.id, releasedAt: { not: null } },
         orderBy: [{ throughTermSequence: "desc" }, { versionNumber: "desc" }],
@@ -430,14 +482,15 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         : null;
     }
 
-    const annualResult = portalSettings.showPublishedResults
-      ? await prisma.annualResult.findFirst({
-          where: { branchId, studentEnrollmentId: enroll.id, status: "FINALIZED" },
-          include: { subjects: true },
-        })
-      : null;
+    const annualResult =
+      !sessionHasLockedTerm && portalSettings.showPublishedResults
+        ? await prisma.annualResult.findFirst({
+            where: { branchId, studentEnrollmentId: enroll.id, status: "FINALIZED" },
+            include: { subjects: true },
+          })
+        : null;
 
-    const publishedReportCards = portalSettings.showPublishedReportCards
+    const rawPublishedReportCards = portalSettings.showPublishedReportCards
       ? await prisma.generatedReportCard.findMany({
           where: { branchId, studentEnrollmentId: enroll.id, status: "PUBLISHED" },
           select: {
@@ -446,12 +499,23 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
             versionNumber: true,
             fileName: true,
             publishedAt: true,
-            academicTerm: { select: { id: true, name: true } },
+            academicTerm: { select: { id: true, name: true, sequenceNumber: true } },
             academicSession: { select: { id: true, name: true } },
           },
           orderBy: { publishedAt: "desc" },
         })
       : [];
+
+    const publishedReportCards = rawPublishedReportCards.filter((card) => {
+      if (card.reportScope === "TERM" && card.academicTerm) {
+        const code = buildBillingPeriodCodeForTerm(
+          enroll.academicSession.startDate,
+          card.academicTerm.sequenceNumber,
+        );
+        return !blockedCodes.has(code);
+      }
+      return !sessionHasLockedTerm;
+    });
 
     const offeredSubjects =
       enroll.classPlacements[0] && enroll.status !== "WITHDRAWN"
@@ -473,6 +537,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       enrollmentId: enroll.id,
       enrollmentStatus: enroll.status,
       academicSession: enroll.academicSession,
+      lockedTermNames: lockedSessionTermNames,
       currentClass: enroll.classPlacements[0]
         ? `${enroll.classPlacements[0].schoolClass.name}${
             enroll.classPlacements[0].classArm ? ` (${enroll.classPlacements[0].classArm.name})` : ""
@@ -559,6 +624,13 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       showClassPosition: Boolean(branchSettings?.showClassPosition),
     },
     gradingBands: resolvedGrading.bands,
+    billingLocks: {
+      hasLockedTerms: (lifecycle?.blockedPeriodCodes.length ?? 0) > 0,
+      lockedPeriodNames: [
+        ...(lifecycle?.restrictedPeriodNames ?? []),
+        ...(lifecycle?.gracePeriodNames ?? []),
+      ],
+    },
     enrollments: enrollmentOverviews,
   };
 }
@@ -567,7 +639,13 @@ export async function getOwnStudentPositions(
   actor: AuthAccountDto,
   input: GenerateCustomStudentReportPdfDto,
 ) {
-  const { portalAccount, portalSettings, branchSettings } = await resolveOwnStudentPortalContext(actor);
+  const { portalAccount, portalSettings, branchSettings, organizationId } =
+    await resolveOwnStudentPortalContext(actor);
+  if (organizationId) {
+    await assertOrganizationResultAccessAllowed(getPrismaClient(), organizationId, {
+      academicTermIds: input.academicTermIds,
+    });
+  }
   if (!portalSettings.showPublishedResults) {
     return { classPosition: null, subjectPositions: {} as Record<string, string> };
   }
@@ -628,13 +706,19 @@ export async function downloadOwnCustomReportPdf(
   actor: AuthAccountDto,
   input: GenerateCustomStudentReportPdfDto,
 ): Promise<{ buffer: Buffer; fileName: string }> {
-  const { portalAccount, portalSettings, branchSettings } = await resolveOwnStudentPortalContext(actor);
+  const { portalAccount, portalSettings, branchSettings, organizationId } =
+    await resolveOwnStudentPortalContext(actor);
   if (!portalSettings.showPublishedReportCards) {
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
       "Report card downloads are currently disabled on the student portal",
     );
+  }
+  if (organizationId) {
+    await assertOrganizationResultAccessAllowed(getPrismaClient(), organizationId, {
+      academicTermIds: input.academicTermIds,
+    });
   }
   return buildCustomStudentReportPdfForEnrollment({
     branchId: portalAccount.branchId,
@@ -647,7 +731,8 @@ export async function downloadOwnCustomReportPdf(
 }
 
 export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId: string) {
-  const { portalAccount, portalSettings } = await resolveOwnStudentPortalContext(actor);
+  const { portalAccount, portalSettings, organizationId } =
+    await resolveOwnStudentPortalContext(actor);
   if (!portalSettings.showPublishedReportCards) {
     throw new ApiHttpError(
       403,
@@ -669,6 +754,8 @@ export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId:
       fileName: true,
       fileStorageKey: true,
       reportScope: true,
+      academicTermId: true,
+      academicSessionId: true,
       contentSnapshot: true,
       academicTerm: { select: { name: true } },
       academicSession: { select: { name: true } },
@@ -694,6 +781,12 @@ export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId:
       ERROR_CODES.FORBIDDEN,
       "Published report card does not belong to your student record",
     );
+  }
+  if (organizationId) {
+    await assertOrganizationResultAccessAllowed(prisma, organizationId, {
+      academicTermId: card.academicTermId,
+      academicSessionId: card.academicSessionId,
+    });
   }
 
   return {
