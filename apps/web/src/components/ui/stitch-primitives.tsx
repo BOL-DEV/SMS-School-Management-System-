@@ -29,6 +29,7 @@ export function toneForStatus(status?: string | null): BadgeTone {
     s === "SCORED" ||
     s === "ENROLLED" ||
     s === "COMPLETED" ||
+    s === "GRADUATED" ||
     s === "FINALIZED" ||
     s === "GRANTED" ||
     s === "PROMOTED"
@@ -43,7 +44,8 @@ export function toneForStatus(status?: string | null): BadgeTone {
     s === "MISSING" ||
     s === "ABSENT" ||
     s === "REOPENED" ||
-    s === "OPEN_CORRECTION"
+    s === "OPEN_CORRECTION" ||
+    s === "WITHDRAWN"
   ) {
     return "warning";
   }

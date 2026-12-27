@@ -412,14 +412,18 @@ export default function BranchStudentsPage() {
   );
 
   const filteredStudents = students.filter((st) => {
-    const activePlacement = st.enrollments[0]?.classPlacements.find((p) => p.effectiveTo === null);
+    const latest = st.enrollments[0];
+    const displayPlacement =
+      latest?.classPlacements.find((p) => p.effectiveTo === null) ??
+      latest?.classPlacements[0] ??
+      null;
     const fullName = `${st.firstName} ${st.lastName}`.toLowerCase();
     const matchesSearch =
       !search ||
       fullName.includes(search.toLowerCase()) ||
       st.admissionNumber.toLowerCase().includes(search.toLowerCase());
     const matchesClass =
-      classFilter === "ALL" || activePlacement?.schoolClass.id === classFilter;
+      classFilter === "ALL" || displayPlacement?.schoolClass.id === classFilter;
     return matchesSearch && matchesClass;
   });
 
@@ -672,11 +676,19 @@ export default function BranchStudentsPage() {
                   const activePlacement = latestEnrollment?.classPlacements.find(
                     (p) => p.effectiveTo === null,
                   );
+                  const displayPlacement =
+                    activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
                   const selectableEnrollmentId =
                     latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
                   const isChecked = selectableEnrollmentId
                     ? selectedEnrollmentIds.includes(selectableEnrollmentId)
                     : false;
+                  const effectiveStatus =
+                    st.status !== "ACTIVE"
+                      ? st.status
+                      : latestEnrollment && latestEnrollment.status !== "ACTIVE"
+                        ? latestEnrollment.status
+                        : st.status;
                   return (
                     <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
                       {canReassignClass && (
@@ -708,9 +720,11 @@ export default function BranchStudentsPage() {
                         {latestEnrollment?.academicSession.name ?? "—"}
                       </td>
                       <td className="px-5 py-3.5 text-xs">
-                        {activePlacement
-                          ? `${activePlacement.schoolClass.name}${
-                              activePlacement.classArm ? ` · ${activePlacement.classArm.name}` : ""
+                        {displayPlacement
+                          ? `${displayPlacement.schoolClass.name}${
+                              displayPlacement.classArm
+                                ? ` · ${displayPlacement.classArm.name}`
+                                : ""
                             }`
                           : "Unplaced"}
                       </td>
@@ -724,17 +738,9 @@ export default function BranchStudentsPage() {
                         )}
                       </td>
                       <td className="px-5 py-3.5">
-                        {(() => {
-                          const effectiveStatus =
-                            latestEnrollment && latestEnrollment.status !== "ACTIVE"
-                              ? latestEnrollment.status
-                              : st.status;
-                          return (
-                            <StatusBadge status={effectiveStatus} dot>
-                              {effectiveStatus}
-                            </StatusBadge>
-                          );
-                        })()}
+                        <StatusBadge status={effectiveStatus} dot>
+                          {effectiveStatus}
+                        </StatusBadge>
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
