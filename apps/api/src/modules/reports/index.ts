@@ -10,6 +10,7 @@ import {
   revokeReportCardSchema,
   upsertBranchReportTemplateSchema,
   upsertOrganizationReportTemplateSchema,
+  upsertPrincipalCommentRulesSchema,
   upsertReportCommentSchema,
 } from "@bolxolve/contracts";
 import {
@@ -30,6 +31,7 @@ import {
   getActiveBranchTemplate,
   getAdminReportCardDownloadUrl,
   getOrganizationDefaultTemplate,
+  getPrincipalCommentRules,
   listReportCards,
   listReportComments,
   listReportTemplates,
@@ -40,6 +42,7 @@ import {
   triggerClassPartialReportRelease,
   upsertAndActivateBranchTemplate,
   upsertOrganizationDefaultTemplate,
+  upsertPrincipalCommentRules,
   upsertReportComment,
 } from "./reports.service.js";
 
@@ -298,6 +301,47 @@ router.put(
       const input = upsertReportCommentSchema.parse(req.body);
       const comment = await upsertReportComment(authReq.auth!.account, input);
       res.status(200).json({ comment });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/principal-comment-rules",
+  requirePermission(
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.REPORTS_COMMENTS_MANAGE,
+    PERMISSIONS.BRANCH_SETTINGS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await getPrincipalCommentRules(authReq.auth!.account, branchId);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/principal-comment-rules",
+  requirePermission(
+    PERMISSIONS.REPORTS_COMMENTS_MANAGE,
+    PERMISSIONS.REPORTS_GENERATE,
+    PERMISSIONS.REPORTS_PUBLISH,
+    PERMISSIONS.BRANCH_SETTINGS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = upsertPrincipalCommentRulesSchema.parse(req.body);
+      const result = await upsertPrincipalCommentRules(authReq.auth!.account, input);
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

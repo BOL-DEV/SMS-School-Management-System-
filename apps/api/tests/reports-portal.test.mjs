@@ -242,6 +242,30 @@ test(
       );
 
       // Also generate ANNUAL report cards (auto-finalizes AnnualResult under the hood)
+      // First configure Principal ranged comment rules aligned with the active JSS grading scale
+      const rulesGetRes = await head.request("GET", "/api/v1/reports/principal-comment-rules");
+      assert.equal(rulesGetRes.status, 200);
+      assert.equal(rulesGetRes.data.activeGradingScale.bands.length, 2);
+
+      const rulesPutRes = await head.request("PUT", "/api/v1/reports/principal-comment-rules", {
+        rules: [
+          {
+            gradeLabel: "A",
+            minPercentage: 75,
+            maxPercentage: 100,
+            comment: "Excellent result from the Principal range rule!",
+          },
+          {
+            gradeLabel: "B",
+            minPercentage: 0,
+            maxPercentage: 74.99,
+            comment: "Good effort, aim even higher next term.",
+          },
+        ],
+      });
+      assert.equal(rulesPutRes.status, 200);
+      assert.equal(rulesPutRes.data.rules.length, 2);
+
       const annualBatch = await head.request("POST", "/api/v1/reports/batches", {
         reportScope: "ANNUAL",
         academicSessionId: s1.id,
@@ -250,6 +274,24 @@ test(
       });
       assert.equal(annualBatch.status, 201);
       assert.equal(annualBatch.data.cards.length, 2);
+      const stuAAnnualCard = annualBatch.data.cards.find((c) => c.studentEnrollmentId === enrollAId);
+      assert.ok(stuAAnnualCard);
+      assert.ok(
+        stuAAnnualCard.contentSnapshot.comments.some(
+          (c) =>
+            c.type === "BRANCH_HEAD" &&
+            c.body === "Excellent result from the Principal range rule!",
+        ),
+      );
+      const stuBAnnualCard = annualBatch.data.cards.find((c) => c.studentEnrollmentId !== enrollAId);
+      assert.ok(stuBAnnualCard);
+      assert.ok(
+        stuBAnnualCard.contentSnapshot.comments.some(
+          (c) =>
+            c.type === "BRANCH_HEAD" &&
+            c.body === "Good effort, aim even higher next term.",
+        ),
+      );
       const termCardsList = (await head.request("GET", "/api/v1/reports/cards")).data.cards;
       const stuBCard = termCardsList.find(
         (c) => c.studentEnrollmentId !== enrollAId && c.reportScope === "TERM" && c.status === "PUBLISHED",

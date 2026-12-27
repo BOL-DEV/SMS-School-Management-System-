@@ -79,6 +79,24 @@ export const upsertReportCommentSchema = z.object({
 });
 export type UpsertReportCommentDto = z.infer<typeof upsertReportCommentSchema>;
 
+export const principalCommentRuleSchema = z
+  .object({
+    gradeLabel: z.string().trim().max(20).nullable().optional(),
+    minPercentage: z.number().min(0).max(100),
+    maxPercentage: z.number().min(0).max(100),
+    comment: z.string().trim().min(1).max(1000),
+  })
+  .refine((val) => val.minPercentage <= val.maxPercentage, {
+    message: "Minimum percentage cannot exceed maximum percentage",
+  });
+export type PrincipalCommentRuleDto = z.infer<typeof principalCommentRuleSchema>;
+
+export const upsertPrincipalCommentRulesSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  rules: z.array(principalCommentRuleSchema).max(30),
+});
+export type UpsertPrincipalCommentRulesDto = z.infer<typeof upsertPrincipalCommentRulesSchema>;
+
 export const generateReportBatchSchema = z
   .object({
     branchId: z.string().uuid().optional(),

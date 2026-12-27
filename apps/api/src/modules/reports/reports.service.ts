@@ -9,9 +9,11 @@ import {
   type GenerateReportBatchDto,
   type PreviewOrganizationSampleTemplateDto,
   type PreviewSampleTemplateDto,
+  type PrincipalCommentRuleDto,
   type ReportTemplateDefinitionDto,
   type UpsertBranchReportTemplateDto,
   type UpsertOrganizationReportTemplateDto,
+  type UpsertPrincipalCommentRulesDto,
   type UpsertReportCommentDto,
 } from "@bolxolve/contracts";
 import {
@@ -40,6 +42,70 @@ import {
   storeReportPdfArtifact,
   verifySignedReportDownload,
 } from "./pdf-storage.js";
+
+function parsePrincipalCommentRules(raw: unknown): PrincipalCommentRuleDto[] {
+  if (!Array.isArray(raw)) return [];
+  const rules: PrincipalCommentRuleDto[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const min = Number(rec.minPercentage);
+    const max = Number(rec.maxPercentage);
+    const comment = typeof rec.comment === "string" ? rec.comment.trim() : "";
+    if (!Number.isFinite(min) || !Number.isFinite(max) || !comment) continue;
+    rules.push({
+      gradeLabel:
+        typeof rec.gradeLabel === "string" && rec.gradeLabel.trim()
+          ? rec.gradeLabel.trim()
+          : null,
+      minPercentage: min,
+      maxPercentage: max,
+      comment,
+    });
+  }
+  return rules;
+}
+
+function matchPrincipalCommentRule(
+  overallAverage: number | null | undefined,
+  rules: PrincipalCommentRuleDto[],
+): string | null {
+  if (overallAverage === null || overallAverage === undefined || !Number.isFinite(overallAverage)) {
+    return null;
+  }
+  if (rules.length === 0) return null;
+  const sorted = [...rules].sort(
+    (a, b) => b.minPercentage - a.minPercentage || b.maxPercentage - a.maxPercentage,
+  );
+  const rounded = roundHalfUp2dp(overallAverage);
+  const exactMatch = sorted.find(
+    (r) =>
+      (overallAverage >= r.minPercentage && overallAverage <= r.maxPercentage) ||
+      (rounded >= r.minPercentage && rounded <= r.maxPercentage),
+  );
+  if (exactMatch) return exactMatch.comment;
+  // Contiguous descending minPercentage fallback matches evaluateGradingScale so 69.996% hits 69.99/70 boundary cleanly
+  const contiguousMatch = sorted.find((r) => overallAverage >= r.minPercentage);
+  return contiguousMatch ? contiguousMatch.comment : null;
+}
+
+function mergeCommentsWithPrincipalRule(
+  existingComments: Array<{ type: string; body: string }>,
+  overallAverage: number | null | undefined,
+  rules: PrincipalCommentRuleDto[],
+): Array<{ type: string; body: string }> {
+  const hasManualBranchHead = existingComments.some(
+    (c) => c.type === "BRANCH_HEAD" && c.body.trim().length > 0,
+  );
+  if (hasManualBranchHead) {
+    return existingComments;
+  }
+  const matched = matchPrincipalCommentRule(overallAverage, rules);
+  if (!matched) {
+    return existingComments;
+  }
+  return [...existingComments, { type: "BRANCH_HEAD", body: matched }];
+}
 
 function sanitizeFilenamePart(value: string): string {
   return value
@@ -734,6 +800,7 @@ export async function generateSampleReportPdf(
         showSubjectPosition: true,
         showClassPosition: true,
         principalSignatoryAccountId: true,
+        principalCommentRules: true,
       },
     }),
     resolveEffectiveBranchTemplate(prisma, branchId),
@@ -1018,6 +1085,85 @@ export async function upsertReportComment(actor: AuthAccountDto, input: UpsertRe
   });
 }
 
+export async function getPrincipalCommentRules(actor: AuthAccountDto, requestedBranchId?: string) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const [settings, activeScale] = await Promise.all([
+    prisma.branchSettings.findUnique({
+      where: { branchId },
+      select: { principalCommentRules: true },
+    }),
+    prisma.gradingScale.findFirst({
+      where: { branchId, status: "ACTIVE" },
+      include: { bands: { orderBy: { displayOrder: "asc" } } },
+    }),
+  ]);
+
+  return {
+    rules: parsePrincipalCommentRules(settings?.principalCommentRules),
+    activeGradingScale: activeScale
+      ? {
+          id: activeScale.id,
+          name: activeScale.name,
+          version: activeScale.version,
+          bands: activeScale.bands.map((b) => ({
+            gradeLabel: b.gradeLabel,
+            minPercentage: Number(b.minPercentage),
+            maxPercentage: Number(b.maxPercentage),
+            remark: b.remark,
+          })),
+        }
+      : null,
+  };
+}
+
+export async function upsertPrincipalCommentRules(
+  actor: AuthAccountDto,
+  input: UpsertPrincipalCommentRulesDto,
+) {
+  const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  const prisma = getPrismaClient();
+
+  const branch = await prisma.branch.findUnique({
+    where: { id: branchId },
+    select: { id: true, name: true, organizationId: true },
+  });
+  if (!branch) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Branch not found");
+  }
+
+  const normalizedRules = [...input.rules]
+    .map((r) => ({
+      gradeLabel: r.gradeLabel?.trim() || null,
+      minPercentage: Number(r.minPercentage),
+      maxPercentage: Number(r.maxPercentage),
+      comment: r.comment.trim(),
+    }))
+    .sort((a, b) => b.minPercentage - a.minPercentage || b.maxPercentage - a.maxPercentage);
+
+  await prisma.branchSettings.update({
+    where: { branchId },
+    data: {
+      principalCommentRules: normalizedRules as Prisma.InputJsonValue,
+    },
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: branch.organizationId,
+    branchId: branch.id,
+    actionType: "REPORT_COMMENT_RULES_UPDATED",
+    severity: "INFO",
+    targetType: "BRANCH_SETTINGS",
+    targetId: branch.id,
+    summary: `Configured ${normalizedRules.length} ranged Principal comment rule(s) for ${branch.name}`,
+  });
+
+  return { rules: normalizedRules };
+}
+
 async function publishCardTx(
   tx: Prisma.TransactionClient,
   cardId: string,
@@ -1188,6 +1334,7 @@ export async function generateReportBatch(
           showSubjectPosition: true,
           showClassPosition: true,
           principalSignatoryAccountId: true,
+          principalCommentRules: true,
         },
       }),
       resolveGradingBandsForSession(tx, branchId).catch(() => ({ bands: [] })),
@@ -1307,6 +1454,7 @@ export async function generateReportBatch(
       pdfPayload: ReportPdfPayload;
     }> = [];
 
+    const principalRules = parsePrincipalCommentRules(branchSettings?.principalCommentRules);
     const showSubjectPos = Boolean(branchSettings?.showSubjectPosition);
     const showClassPos = Boolean(branchSettings?.showClassPosition);
     const positionData =
@@ -1416,7 +1564,11 @@ export async function generateReportBatch(
             termOverallUnrounded !== null ? roundHalfUp2dp(termOverallUnrounded) : null,
           cumulativeToDateDisplay: cum.calculation.overallAverageDisplay,
           cumulativeStatus: cum.calculation.status,
-          comments: comments.map((c) => ({ type: c.commentType, body: c.body })),
+          comments: mergeCommentsWithPrincipalRule(
+            comments.map((c) => ({ type: c.commentType, body: c.body })),
+            termOverallUnrounded,
+            principalRules,
+          ),
         };
 
         const storageKey = `school-platform/organizations/${branch.organizationId}/branches/${branch.id}/reports/term-${enrollment.id}-v${nextVer}.pdf`;
@@ -1557,6 +1709,10 @@ export async function generateReportBatch(
         });
         const nextVer = (latestCard?.versionNumber ?? 0) + 1;
 
+        const annualAverage =
+          annual.overallAverageDisplay !== null ? Number(annual.overallAverageDisplay) : null;
+        const annualComments = mergeCommentsWithPrincipalRule([], annualAverage, principalRules);
+
         const snapshot = {
           scope: "ANNUAL",
           calculationPolicyVersion: annual.calculationPolicyVersion,
@@ -1568,9 +1724,10 @@ export async function generateReportBatch(
             fullName: `${student.lastName} ${student.firstName}`,
           },
           className: `${placement.schoolClass.name}${placement.classArm ? ` (${placement.classArm.name})` : ""}`,
-          overallAverageDisplay: Number(annual.overallAverageDisplay),
+          overallAverageDisplay: annualAverage,
           gradeLabel: annual.gradeLabel,
           gradeRemark: annual.gradeRemark,
+          comments: annualComments,
           subjects: annual.subjects.map((s) => ({
             subjectName: s.subjectNameSnapshot,
             subjectCode: s.subjectCodeSnapshot,
@@ -1642,6 +1799,7 @@ export async function generateReportBatch(
               gradeRemark: s.gradeRemark,
             }))
             .sort((a, b) => a.name.localeCompare(b.name)),
+          comments: annualComments,
           gradingBands: resolvedGrading.bands.map((b) => ({
             gradeLabel: b.gradeLabel,
             minScore: b.minPercentage,
@@ -2071,6 +2229,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
         showSubjectPosition: true,
         showClassPosition: true,
         principalSignatoryAccountId: true,
+        principalCommentRules: true,
       },
     }),
     resolveEffectiveBranchTemplate(prisma, branchId),
@@ -2262,17 +2421,23 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
     });
   }
 
-  const overallDisplay =
+  const rawOverallUnrounded =
     subjectRowsPayload.length > 0
-      ? roundHalfUp2dp(
-          subjectRowsPayload.reduce((sum, s) => sum + (s.percentageDisplay ?? 0), 0) /
-            subjectRowsPayload.length,
-        )
+      ? subjectRowsPayload.reduce((sum, s) => sum + (s.percentageDisplay ?? 0), 0) /
+        subjectRowsPayload.length
       : null;
+  const overallDisplay =
+    rawOverallUnrounded !== null ? roundHalfUp2dp(rawOverallUnrounded) : null;
   const overallGrade =
     overallDisplay !== null && bands.length > 0
       ? evaluateGradingScale(overallDisplay, bands)
       : null;
+  const principalRules = parsePrincipalCommentRules(branchSettings?.principalCommentRules);
+  const resolvedComments = mergeCommentsWithPrincipalRule(
+    [...uniqueCommentsByType.values()],
+    rawOverallUnrounded,
+    principalRules,
+  );
 
   const periodLabel = selectedTerms.map((t) => t.name).join(" + ");
 
@@ -2330,7 +2495,7 @@ export async function buildCustomStudentReportPdfForEnrollment(params: {
       maxScore: Number(c.maxScore),
     })),
     subjects: subjectRowsPayload,
-    comments: [...uniqueCommentsByType.values()],
+    comments: resolvedComments,
     gradingBands: bands.map((b) => ({
       gradeLabel: b.gradeLabel,
       minScore: b.minPercentage,
@@ -2492,6 +2657,7 @@ export async function streamSignedReportPdf(
           showSubjectPosition: true,
           showClassPosition: true,
           principalSignatoryAccountId: true,
+          principalCommentRules: true,
         },
       }),
       resolveGradingBandsForSession(prisma, card.branchId).catch(() => ({ bands: [] })),
@@ -2502,6 +2668,7 @@ export async function streamSignedReportPdf(
       }),
     ]);
 
+    const principalRules = parsePrincipalCommentRules(branchSettings?.principalCommentRules);
     const showSubjectPos = Boolean(branchSettings?.showSubjectPosition);
     const showClassPos = Boolean(branchSettings?.showClassPosition);
     let subjectPositions: Map<string, RankedPosition> | undefined;
@@ -2631,7 +2798,11 @@ export async function streamSignedReportPdf(
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-      comments: snapComments,
+      comments: mergeCommentsWithPrincipalRule(
+        snapComments,
+        overallVal,
+        parsePrincipalCommentRules(branchSettings?.principalCommentRules),
+      ),
       gradingBands: resolvedGrading.bands.map((b) => ({
         gradeLabel: b.gradeLabel,
         minScore: b.minPercentage,

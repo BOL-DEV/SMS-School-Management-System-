@@ -56,6 +56,7 @@ export default function TeacherReportsPage() {
     enrollmentId: string;
     studentName: string;
     termId: string;
+    overallAvg: number | null;
   } | null>(null);
   const [noteBody, setNoteBody] = useState("");
   const [loadingNote, setLoadingNote] = useState(false);
@@ -63,13 +64,17 @@ export default function TeacherReportsPage() {
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
-  const handleOpenNote = async (enrollmentId: string, studentName: string) => {
+  const handleOpenNote = async (
+    enrollmentId: string,
+    studentName: string,
+    overallAvg: number | null,
+  ) => {
     const termId = selectedTermIds[0] ?? workspace?.activeTerm?.id ?? "";
     if (!termId) {
       setError("Select an academic term first before writing a student note.");
       return;
     }
-    setNoteTarget({ enrollmentId, studentName, termId });
+    setNoteTarget({ enrollmentId, studentName, termId, overallAvg });
     setNoteBody("");
     setLoadingNote(true);
     try {
@@ -532,7 +537,9 @@ export default function TeacherReportsPage() {
                                   type="button"
                                   disabled={selectedTermIds.length === 0 && !workspace?.activeTerm?.id}
                                   disabledReason="Create and activate an academic session and term first."
-                                  onClick={() => void handleOpenNote(st.enrollmentId, st.fullName)}
+                                  onClick={() =>
+                                    void handleOpenNote(st.enrollmentId, st.fullName, overallAvg)
+                                  }
                                   className="py-1 px-2.5 text-xs"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
@@ -594,19 +601,75 @@ export default function TeacherReportsPage() {
           {loadingNote ? (
             <InlineLoadingState label="Loading existing note..." />
           ) : (
-            <div className="space-y-1.5">
-              <label className="font-semibold block">
-                Observation / Comment (Shown on Official PDF Report Card)
-              </label>
-              <textarea
-                required
-                rows={4}
-                maxLength={1000}
-                value={noteBody}
-                onChange={(e) => setNoteBody(e.target.value)}
-                placeholder="e.g. Shows strong analytical curiosity in mathematics and works well with peers."
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="font-semibold block">
+                  Observation / Comment (Shown on Official PDF Report Card)
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  maxLength={1000}
+                  value={noteBody}
+                  onChange={(e) => setNoteBody(e.target.value)}
+                  placeholder="e.g. Shows strong analytical curiosity in mathematics and works well with peers."
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              </div>
+              {(() => {
+                const avg = noteTarget?.overallAvg ?? null;
+                const presets =
+                  avg === null
+                    ? [
+                        "Polite, cooperative, and attentive in class activities.",
+                        "Encouraged to keep up steady daily study habits.",
+                        "Participates constructively with classmates and teachers.",
+                      ]
+                    : avg >= 75
+                      ? [
+                          "An outstanding and consistent performance this term. Keep up the dedication!",
+                          "Shows strong analytical curiosity and works very well with peers.",
+                          "Excellent discipline, neatness, and active participation across subjects.",
+                        ]
+                      : avg >= 60
+                        ? [
+                            "A commendable performance. A little more consistency will put you at the very top.",
+                            "Active in class discussions and completes assignments diligently.",
+                            "Steady progress shown this term; keep aiming higher.",
+                          ]
+                        : avg >= 45
+                          ? [
+                              "Fair effort this term. Extra revision in challenging subjects will lift your grades.",
+                              "Capable of much stronger results with regular practice and focus.",
+                              "Attentive in class, though more homework consistency is encouraged.",
+                            ]
+                          : [
+                              "Needs closer guidance, consistent revision, and regular study habits next term.",
+                              "Encouraged to ask questions early in class and practice daily.",
+                              "Polite in conduct; focus on strengthening core subject foundations.",
+                            ];
+                return (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                      Quick Suggestions
+                      {avg !== null ? ` (Matched to ${avg.toFixed(1)}% average)` : ""} — click to
+                      fill &amp; personalize:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {presets.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setNoteBody(preset)}
+                          className="text-left px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--brand-primary)] transition-colors"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
           <div className="flex justify-end gap-2 pt-2">
