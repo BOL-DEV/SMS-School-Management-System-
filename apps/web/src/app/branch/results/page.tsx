@@ -37,7 +37,12 @@ interface SheetSummary {
   currentVersion: number;
   teacherName?: string | null;
   classSubject: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm: { id: string; name: string; status?: string };
+  academicTerm: {
+    id: string;
+    name: string;
+    status?: string;
+    academicSession?: { id: string; name: string; status: string };
+  };
 }
 
 interface SheetDetail {
@@ -48,7 +53,12 @@ interface SheetDetail {
   resultEntryModeSnapshot?: string;
   approvalModeSnapshot?: string;
   classSubject?: { schoolClass: { name: string }; subject: { name: string; code: string } };
-  academicTerm?: { id: string; name: string; status?: string };
+  academicTerm?: {
+    id: string;
+    name: string;
+    status?: string;
+    academicSession?: { id: string; name: string; status: string };
+  };
   assessmentStructure: {
     components: Array<{ id: string; code: string; name: string; maxScore: string }>;
   };
@@ -96,6 +106,7 @@ export default function ResultsConsolePage() {
   const [sheets, setSheets] = useState<SheetSummary[]>([]);
   const [selected, setSelected] = useState<SheetDetail | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [sessionFilter, setSessionFilter] = useState("ALL");
   const [termFilter, setTermFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [returnNote, setReturnNote] = useState("");
@@ -112,6 +123,9 @@ export default function ResultsConsolePage() {
     if (!initializedTermRef.current) {
       initializedTermRef.current = true;
       if (activeTermSheet) {
+        if (activeTermSheet.academicTerm.academicSession?.id) {
+          setSessionFilter(activeTermSheet.academicTerm.academicSession.id);
+        }
         setTermFilter(activeTermSheet.academicTerm.id);
       }
     }
@@ -164,11 +178,30 @@ export default function ResultsConsolePage() {
     }
   };
 
-  const draftCount = sheets.filter(
+  const uniqueSessions = Array.from(
+    new Map(
+      sheets
+        .filter((s) => s.academicTerm.academicSession)
+        .map((s) => [
+          s.academicTerm.academicSession!.id,
+          s.academicTerm.academicSession!,
+        ]),
+    ).values(),
+  );
+
+  const sessionScopedSheets = sheets.filter(
+    (s) =>
+      sessionFilter === "ALL" ||
+      s.academicTerm.academicSession?.id === sessionFilter,
+  );
+
+  const draftCount = sessionScopedSheets.filter(
     (s) => s.status === "DRAFT" || s.status === "RETURNED_FOR_CORRECTION",
   ).length;
-  const branchApprovalCount = sheets.filter((s) => s.status === "UNDER_BRANCH_REVIEW").length;
-  const publishedCount = sheets.filter((s) => s.status === "PUBLISHED").length;
+  const branchApprovalCount = sessionScopedSheets.filter(
+    (s) => s.status === "UNDER_BRANCH_REVIEW",
+  ).length;
+  const publishedCount = sessionScopedSheets.filter((s) => s.status === "PUBLISHED").length;
 
   const canApproveResults = Boolean(
     account?.permissions.includes("results.approve") ||
@@ -185,10 +218,17 @@ export default function ResultsConsolePage() {
   );
 
   const uniqueTerms = Array.from(
-    new Map(sheets.map((s) => [s.academicTerm.id, s.academicTerm.name])).entries(),
+    new Map(
+      sessionScopedSheets.map((s) => [
+        s.academicTerm.id,
+        s.academicTerm.academicSession
+          ? `${s.academicTerm.academicSession.name} · ${s.academicTerm.name}`
+          : s.academicTerm.name,
+      ]),
+    ).entries(),
   );
 
-  const visibleSheets = sheets.filter((s) => {
+  const visibleSheets = sessionScopedSheets.filter((s) => {
     const matchesStatus = statusFilter === "ALL" || s.status === statusFilter;
     const matchesTerm = termFilter === "ALL" || s.academicTerm.id === termFilter;
     const q = search.trim().toLowerCase();
@@ -214,8 +254,12 @@ export default function ResultsConsolePage() {
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Total Sheets"
-          value={sheets.length}
-          subtext="Across terms"
+          value={sessionScopedSheets.length}
+          subtext={
+            sessionFilter === "ALL"
+              ? "Across all sessions"
+              : uniqueSessions.find((s) => s.id === sessionFilter)?.name ?? "Selected session"
+          }
           icon={<Calculator className="w-4 h-4" />}
         />
         <KpiCard
@@ -256,8 +300,27 @@ export default function ResultsConsolePage() {
             noPadding
             actions={
               <div className="flex flex-wrap items-center gap-1.5">
+                {uniqueSessions.length > 0 && (
+                  <select
+                    aria-label="Filter by session"
+                    value={sessionFilter}
+                    onChange={(e) => {
+                      setSessionFilter(e.target.value);
+                      setTermFilter("ALL");
+                    }}
+                    className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium"
+                  >
+                    <option value="ALL">Session: All</option>
+                    {uniqueSessions.map((ses) => (
+                      <option key={ses.id} value={ses.id}>
+                        {ses.name} ({ses.status})
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {uniqueTerms.length > 1 && (
                   <select
+                    aria-label="Filter by term"
                     value={termFilter}
                     onChange={(e) => setTermFilter(e.target.value)}
                     className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium"
@@ -315,6 +378,9 @@ export default function ResultsConsolePage() {
                     <StatusBadge status={s.status}>{statusLabel(s.status)}</StatusBadge>
                   </div>
                   <p className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                    {s.academicTerm.academicSession
+                      ? `${s.academicTerm.academicSession.name} · `
+                      : ""}
                     {s.academicTerm.name} · {s.teacherName ?? "Unassigned"}
                   </p>
                 </button>

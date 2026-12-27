@@ -293,6 +293,7 @@ export interface OrgBranchControlDetailDto {
     };
     classTeacherAssignments: Array<{
       id: string;
+      academicSession?: { id: string; name: string; status: string };
       schoolClass: { id: string; name: string };
       classArm: { id: string; name: string } | null;
     }>;
@@ -300,6 +301,7 @@ export interface OrgBranchControlDetailDto {
       id: string;
       classArm: { id: string; name: string } | null;
       classSubject: {
+        academicSession?: { id: string; name: string; status: string };
         schoolClass: { id: string; name: string };
         subject: { id: string; name: string; code: string };
       };
@@ -325,7 +327,7 @@ export interface OrgBranchControlDetailDto {
     enrollments: Array<{
       id: string;
       status: string;
-      academicSession: { id: string; name: string };
+      academicSession: { id: string; name: string; status?: string };
       classPlacements: Array<{
         schoolClass: { id: string; name: string };
         classArm: { id: string; name: string } | null;
@@ -352,6 +354,7 @@ export interface OrgBranchControlDetailDto {
     }>;
   }>;
   resultManagementOverview: Array<{
+    academicSessionId?: string | null;
     academicTermId: string;
     termLabel: string;
     status: string;

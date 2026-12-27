@@ -327,7 +327,15 @@ export async function listResultSheets(
           },
         },
       },
-      academicTerm: { select: { id: true, name: true, sequenceNumber: true, status: true } },
+      academicTerm: {
+        select: {
+          id: true,
+          name: true,
+          sequenceNumber: true,
+          status: true,
+          academicSession: { select: { id: true, name: true, status: true } },
+        },
+      },
       classArm: { select: { id: true, name: true } },
       _count: { select: { studentSubjectResults: true, versions: true } },
     },

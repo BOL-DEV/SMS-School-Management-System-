@@ -659,6 +659,7 @@ export async function getOrganizationBranchControlDetail(
         classTeacherAssignments: {
           where: { status: "ACTIVE", effectiveTo: null },
           include: {
+            academicSession: { select: { id: true, name: true, status: true } },
             schoolClass: { select: { id: true, name: true } },
             classArm: { select: { id: true, name: true } },
           },
@@ -669,6 +670,7 @@ export async function getOrganizationBranchControlDetail(
             classArm: { select: { id: true, name: true } },
             classSubject: {
               include: {
+                academicSession: { select: { id: true, name: true, status: true } },
                 schoolClass: { select: { id: true, name: true } },
                 subject: { select: { id: true, name: true, code: true } },
               },
@@ -694,9 +696,8 @@ export async function getOrganizationBranchControlDetail(
         },
         enrollments: {
           orderBy: { createdAt: "desc" },
-          take: 1,
           include: {
-            academicSession: { select: { id: true, name: true } },
+            academicSession: { select: { id: true, name: true, status: true } },
             classPlacements: {
               where: { effectiveTo: null },
               include: {
@@ -780,13 +781,16 @@ export async function getOrganizationBranchControlDetail(
   ]);
 
   const termMap = new Map<string, string>();
+  const termSessionMap = new Map<string, string>();
   for (const s of academicSessions) {
     for (const t of s.terms) {
       termMap.set(t.id, `${s.name} · ${t.name}`);
+      termSessionMap.set(t.id, s.id);
     }
   }
 
   const resultManagementOverview = resultSheets.map((r) => ({
+    academicSessionId: termSessionMap.get(r.academicTermId) ?? null,
     academicTermId: r.academicTermId,
     termLabel: termMap.get(r.academicTermId) ?? r.academicTermId,
     status: r.status,

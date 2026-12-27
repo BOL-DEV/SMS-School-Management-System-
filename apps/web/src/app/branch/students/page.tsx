@@ -117,6 +117,7 @@ export default function BranchStudentsPage() {
   const { setError, setNotice } = useFeedback();
 
   const [search, setSearch] = useState("");
+  const [sessionFilter, setSessionFilter] = useState("ALL");
   const [classFilter, setClassFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [admitModalOpen, setAdmitModalOpen] = useState(false);
@@ -407,8 +408,15 @@ export default function BranchStudentsPage() {
     }
   };
 
+  const resolveEnrollmentForView = (st: StudentRow) => {
+    if (sessionFilter === "ALL") {
+      return st.enrollments[0];
+    }
+    return st.enrollments.find((enr) => enr.academicSession.id === sessionFilter);
+  };
+
   const resolveStudentEffectiveStatus = (st: StudentRow): string => {
-    const latestEnrollment = st.enrollments[0];
+    const viewEnrollment = resolveEnrollmentForView(st);
     if (st.status !== "ACTIVE") {
       return st.status;
     }
@@ -419,8 +427,8 @@ export default function BranchStudentsPage() {
     ) {
       return "SUSPENDED";
     }
-    if (latestEnrollment && latestEnrollment.status !== "ACTIVE") {
-      return latestEnrollment.status;
+    if (viewEnrollment && viewEnrollment.status !== "ACTIVE") {
+      return viewEnrollment.status;
     }
     return st.status;
   };
@@ -503,10 +511,13 @@ export default function BranchStudentsPage() {
   );
 
   const filteredStudents = students.filter((st) => {
-    const latest = st.enrollments[0];
+    const viewEnrollment = resolveEnrollmentForView(st);
+    if (sessionFilter !== "ALL" && !viewEnrollment) {
+      return false;
+    }
     const displayPlacement =
-      latest?.classPlacements.find((p) => p.effectiveTo === null) ??
-      latest?.classPlacements[0] ??
+      viewEnrollment?.classPlacements.find((p) => p.effectiveTo === null) ??
+      viewEnrollment?.classPlacements[0] ??
       null;
     const fullName = `${st.firstName} ${st.lastName}`.toLowerCase();
     const matchesSearch =
@@ -521,8 +532,10 @@ export default function BranchStudentsPage() {
   });
 
   const buildStudentRowActions = (st: StudentRow): RowActionItem[] => {
-    const latestEnrollment = st.enrollments[0];
-    const activePlacement = latestEnrollment?.classPlacements.find(
+    const viewEnrollment = resolveEnrollmentForView(st);
+    const isHistoricalSessionView =
+      viewEnrollment?.academicSession.status === "COMPLETED";
+    const activePlacement = viewEnrollment?.classPlacements.find(
       (p) => p.effectiveTo === null,
     );
     const studentName = `${st.lastName} ${st.firstName}`;
@@ -591,13 +604,18 @@ export default function BranchStudentsPage() {
       });
     }
 
-    if (latestEnrollment && latestEnrollment.status === "ACTIVE" && canReassignClass) {
+    if (
+      !isHistoricalSessionView &&
+      viewEnrollment &&
+      viewEnrollment.status === "ACTIVE" &&
+      canReassignClass
+    ) {
       items.push({
         label: activePlacement ? "Reassign Class" : "Assign Class",
         icon: <ArrowLeftRight className="w-3.5 h-3.5" />,
         onClick: () => {
           setReassignTarget({
-            enrollmentId: latestEnrollment.id,
+            enrollmentId: viewEnrollment.id,
             studentName,
             admissionNumber: st.admissionNumber,
             currentClassId: activePlacement?.schoolClass.id ?? null,
@@ -608,26 +626,26 @@ export default function BranchStudentsPage() {
       });
     }
 
-    if (latestEnrollment && latestEnrollment.status === "ACTIVE") {
+    if (!isHistoricalSessionView && viewEnrollment && viewEnrollment.status === "ACTIVE") {
       items.push({
         label: "Withdraw",
         icon: <PauseCircle className="w-3.5 h-3.5" />,
         tone: "danger",
         onClick: () =>
           setWithdrawTarget({
-            enrollmentId: latestEnrollment.id,
+            enrollmentId: viewEnrollment.id,
             studentName,
             admissionNumber: st.admissionNumber,
-            sessionName: latestEnrollment.academicSession.name,
+            sessionName: viewEnrollment.academicSession.name,
           }),
       });
     }
 
-    if (latestEnrollment && latestEnrollment.status === "WITHDRAWN") {
+    if (!isHistoricalSessionView && viewEnrollment && viewEnrollment.status === "WITHDRAWN") {
       items.push({
         label: "Undo Withdraw",
         icon: <RotateCcw className="w-3.5 h-3.5" />,
-        onClick: () => void handleReinstateEnrollment(latestEnrollment.id, studentName),
+        onClick: () => void handleReinstateEnrollment(viewEnrollment.id, studentName),
       });
     }
 
@@ -638,8 +656,11 @@ export default function BranchStudentsPage() {
 
   const pageActiveEnrollmentIds = studentsPagination.paginatedItems
     .map((st) => {
-      const latest = st.enrollments[0];
-      return latest?.status === "ACTIVE" ? latest.id : null;
+      const viewEnrollment = resolveEnrollmentForView(st);
+      return viewEnrollment?.status === "ACTIVE" &&
+        viewEnrollment.academicSession.status !== "COMPLETED"
+        ? viewEnrollment.id
+        : null;
     })
     .filter((id): id is string => Boolean(id));
 
@@ -799,6 +820,21 @@ export default function BranchStudentsPage() {
                 className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
               />
             </div>
+            {sessions.length > 0 && (
+              <select
+                aria-label="Filter by session"
+                value={sessionFilter}
+                onChange={(e) => setSessionFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+              >
+                <option value="ALL">Session: All</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.status})
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Filter by class"
               value={classFilter}
@@ -880,14 +916,17 @@ export default function BranchStudentsPage() {
                 </label>
               )}
               {studentsPagination.paginatedItems.map((st) => {
-                const latestEnrollment = st.enrollments[0];
-                const activePlacement = latestEnrollment?.classPlacements.find(
+                const viewEnrollment = resolveEnrollmentForView(st);
+                const activePlacement = viewEnrollment?.classPlacements.find(
                   (p) => p.effectiveTo === null,
                 );
                 const displayPlacement =
-                  activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
+                  activePlacement ?? viewEnrollment?.classPlacements[0] ?? null;
                 const selectableEnrollmentId =
-                  latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
+                  viewEnrollment?.status === "ACTIVE" &&
+                  viewEnrollment.academicSession.status !== "COMPLETED"
+                    ? viewEnrollment.id
+                    : null;
                 const isChecked = selectableEnrollmentId
                   ? selectedEnrollmentIds.includes(selectableEnrollmentId)
                   : false;
@@ -928,8 +967,8 @@ export default function BranchStudentsPage() {
                                     : ""
                                 }`
                               : "Unplaced"}
-                            {latestEnrollment?.academicSession.name
-                              ? ` · ${latestEnrollment.academicSession.name}`
+                            {viewEnrollment?.academicSession.name
+                              ? ` · ${viewEnrollment.academicSession.name}`
                               : ""}
                           </p>
                         </div>
@@ -1006,14 +1045,17 @@ export default function BranchStudentsPage() {
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {studentsPagination.paginatedItems.map((st) => {
-                    const latestEnrollment = st.enrollments[0];
-                    const activePlacement = latestEnrollment?.classPlacements.find(
+                    const viewEnrollment = resolveEnrollmentForView(st);
+                    const activePlacement = viewEnrollment?.classPlacements.find(
                       (p) => p.effectiveTo === null,
                     );
                     const displayPlacement =
-                      activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
+                      activePlacement ?? viewEnrollment?.classPlacements[0] ?? null;
                     const selectableEnrollmentId =
-                      latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
+                      viewEnrollment?.status === "ACTIVE" &&
+                      viewEnrollment.academicSession.status !== "COMPLETED"
+                        ? viewEnrollment.id
+                        : null;
                     const isChecked = selectableEnrollmentId
                       ? selectedEnrollmentIds.includes(selectableEnrollmentId)
                       : false;
@@ -1047,7 +1089,7 @@ export default function BranchStudentsPage() {
                           {st.lastName} {st.firstName}
                         </td>
                         <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
-                          {latestEnrollment?.academicSession.name ?? "—"}
+                          {viewEnrollment?.academicSession.name ?? "—"}
                         </td>
                         <td className="px-5 py-3.5 text-xs">
                           {displayPlacement

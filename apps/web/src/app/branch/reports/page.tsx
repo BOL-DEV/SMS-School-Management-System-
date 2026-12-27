@@ -34,17 +34,25 @@ interface ReportCardRow {
   id: string;
   studentEnrollmentId: string;
   academicTermId: string | null;
+  academicSessionId?: string | null;
   reportScope: "TERM" | "ANNUAL";
   status: string;
   fileName: string | null;
   academicTerm?: { id: string; name: string } | null;
-  academicSession?: { id: string; name: string } | null;
+  academicSession?: { id: string; name: string; status?: string } | null;
   studentEnrollment: {
     student: { admissionNumber: string; firstName: string; lastName: string };
     classPlacements?: Array<{
       schoolClass: { id: string; name: string };
     }>;
   };
+}
+
+interface SessionItem {
+  id: string;
+  name: string;
+  status: string;
+  terms: Array<{ id: string; name: string; sequenceNumber: number; status: string }>;
 }
 
 interface ClassItem {
@@ -57,9 +65,12 @@ export default function BranchReportsPage() {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [cards, setCards] = useState<ReportCardRow[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [portalEnabled, setPortalEnabled] = useState(false);
 
   const [search, setSearch] = useState("");
+  const [sessionFilter, setSessionFilter] = useState("ALL");
+  const [termFilter, setTermFilter] = useState("ALL");
   const [scopeFilter, setScopeFilter] = useState<"ALL" | "TERM" | "ANNUAL">("ALL");
   const [classFilter, setClassFilter] = useState("ALL");
 
@@ -121,15 +132,17 @@ export default function BranchReportsPage() {
 
   const refreshData = useCallback(async (acct?: AuthAccountDto | null) => {
     const canManagePortal = Boolean(acct?.permissions.includes("portal.manage"));
-    const [cRes, clRes, psRes] = await Promise.all([
+    const [cRes, clRes, sesRes, psRes] = await Promise.all([
       apiFetch<{ cards: ReportCardRow[] }>("/api/v1/reports/cards"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
+      apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       canManagePortal
         ? apiFetch<{ settings: { portalEnabled: boolean } }>("/api/v1/portal/settings")
         : Promise.resolve(null),
     ]);
     setCards(cRes.cards);
     setClasses(clRes.classes);
+    setSessions(sesRes.sessions);
     if (psRes) setPortalEnabled(psRes.settings.portalEnabled);
   }, []);
 
@@ -200,6 +213,15 @@ export default function BranchReportsPage() {
   ).length;
   const canManagePortal = Boolean(account?.permissions.includes("portal.manage"));
 
+  const selectedSessionObj =
+    sessionFilter === "ALL" ? null : sessions.find((s) => s.id === sessionFilter) ?? null;
+
+  const availableTermOptions = selectedSessionObj
+    ? selectedSessionObj.terms.map((t) => ({ id: t.id, label: t.name }))
+    : sessions.flatMap((s) =>
+        s.terms.map((t) => ({ id: t.id, label: `${s.name} · ${t.name}` })),
+      );
+
   const filteredCards = cards.filter((c) => {
     if (c.status === "SUPERSEDED") return false;
     const stu = c.studentEnrollment.student;
@@ -208,10 +230,13 @@ export default function BranchReportsPage() {
       !search.trim() ||
       fullName.includes(search.toLowerCase()) ||
       stu.admissionNumber.toLowerCase().includes(search.toLowerCase());
+    const cardSessionId = c.academicSession?.id ?? c.academicSessionId ?? "";
+    const matchesSession = sessionFilter === "ALL" || cardSessionId === sessionFilter;
+    const matchesTerm = termFilter === "ALL" || c.academicTermId === termFilter;
     const matchesScope = scopeFilter === "ALL" || c.reportScope === scopeFilter;
     const cardClassId = c.studentEnrollment.classPlacements?.[0]?.schoolClass.id ?? "";
     const matchesClass = classFilter === "ALL" || cardClassId === classFilter;
-    return matchesSearch && matchesScope && matchesClass;
+    return matchesSearch && matchesSession && matchesTerm && matchesScope && matchesClass;
   });
 
   const cardsPagination = usePagination(filteredCards, 10);
@@ -287,6 +312,39 @@ export default function BranchReportsPage() {
                     className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                   />
                 </div>
+                {sessions.length > 0 && (
+                  <select
+                    aria-label="Filter by session"
+                    value={sessionFilter}
+                    onChange={(e) => {
+                      setSessionFilter(e.target.value);
+                      setTermFilter("ALL");
+                    }}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                  >
+                    <option value="ALL">Session: All</option>
+                    {sessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.status})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {availableTermOptions.length > 0 && (
+                  <select
+                    aria-label="Filter by term"
+                    value={termFilter}
+                    onChange={(e) => setTermFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                  >
+                    <option value="ALL">Term: All</option>
+                    {availableTermOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <select
                   value={scopeFilter}
                   onChange={(e) => setScopeFilter(e.target.value as "ALL" | "TERM" | "ANNUAL")}
@@ -338,7 +396,7 @@ export default function BranchReportsPage() {
                         c.studentEnrollment.classPlacements?.[0]?.schoolClass.name ?? "—";
                       const periodLabel =
                         c.reportScope === "TERM"
-                          ? (c.academicTerm?.name ?? c.academicSession?.name ?? "—")
+                          ? `${c.academicSession?.name ? `${c.academicSession.name} · ` : ""}${c.academicTerm?.name ?? "—"}`
                           : (c.academicSession?.name ?? "—");
                       return (
                         <tr key={c.id} className="hover:bg-[var(--bg-surface-container)]/50">

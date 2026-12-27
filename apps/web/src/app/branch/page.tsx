@@ -107,12 +107,25 @@ export default function BranchConsolePage() {
 
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [overview, setOverview] = useState<BranchOverviewResponse | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const [selectedTermId, setSelectedTermId] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const loadOverview = useCallback(async (branchId: string) => {
-    const res = await apiFetch<BranchOverviewResponse>(`/api/v1/branches/${branchId}/overview`);
-    setOverview(res);
-  }, []);
+  const loadOverview = useCallback(
+    async (branchId: string, academicSessionId?: string, academicTermId?: string) => {
+      const params = new URLSearchParams();
+      if (academicSessionId) params.set("academicSessionId", academicSessionId);
+      if (academicTermId) params.set("academicTermId", academicTermId);
+      const qs = params.toString();
+      const res = await apiFetch<BranchOverviewResponse>(
+        `/api/v1/branches/${branchId}/overview${qs ? `?${qs}` : ""}`,
+      );
+      setOverview(res);
+      setSelectedSessionId(res.selectedSessionId ?? "");
+      setSelectedTermId(res.selectedTermId ?? "");
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -269,13 +282,73 @@ export default function BranchConsolePage() {
     });
   }
 
+  const handleSessionChange = (sessionId: string) => {
+    if (!account?.branchId) return;
+    setSelectedSessionId(sessionId);
+    setSelectedTermId("");
+    void loadOverview(account.branchId, sessionId).catch((err) => {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to switch session");
+    });
+  };
+
+  const handleTermChange = (termId: string) => {
+    if (!account?.branchId) return;
+    setSelectedTermId(termId);
+    void loadOverview(account.branchId, selectedSessionId || undefined, termId).catch((err) => {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to switch term");
+    });
+  };
+
   return (
     <AppShell activeNav="branch" account={account}>
       <PageHeader
         title={`${getTimeGreeting()}, ${account?.fullName ?? "Branch Head"}`}
         subtitle={`Here's ${branchName}'s academic and operational overview.`}
+        meta={
+          activeSession ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={activeSession.status} dot>
+                {activeSession.name}
+                {activeTerm ? ` · ${activeTerm.name}` : ""}
+              </StatusBadge>
+              {activeSession.status === "COMPLETED" && (
+                <StatusBadge tone="neutral">Historical Session</StatusBadge>
+              )}
+            </div>
+          ) : undefined
+        }
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            {(overview?.sessions.length ?? 0) > 0 && (
+              <>
+                <select
+                  aria-label="Select academic session"
+                  value={selectedSessionId || activeSession?.id || ""}
+                  onChange={(e) => handleSessionChange(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  {overview!.sessions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.status})
+                    </option>
+                  ))}
+                </select>
+                {activeSession && activeSession.terms.length > 0 && (
+                  <select
+                    aria-label="Select academic term"
+                    value={selectedTermId || activeTerm?.id || ""}
+                    onChange={(e) => handleTermChange(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                  >
+                    {activeSession.terms.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.status})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
             <Link href="/branch/students">
               <SecondaryButton type="button">Add Student</SecondaryButton>
             </Link>
@@ -288,7 +361,7 @@ export default function BranchConsolePage() {
                 <span>Manage Results</span>
               </PrimaryButton>
             </Link>
-          </>
+          </div>
         }
       />
 

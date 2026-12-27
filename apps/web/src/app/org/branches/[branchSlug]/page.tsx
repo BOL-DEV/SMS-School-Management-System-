@@ -92,6 +92,7 @@ export default function OrganizationBranchDetailsPage() {
   // Filters
   const [teacherSearch, setTeacherSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
+  const [orgSessionFilter, setOrgSessionFilter] = useState("ALL");
 
   // Create / Edit Branch Admin modals
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
@@ -371,6 +372,10 @@ export default function OrganizationBranchDetailsPage() {
     );
   });
   const filteredStudents = (detail?.students ?? []).filter((st) => {
+    const matchesSession =
+      orgSessionFilter === "ALL" ||
+      st.enrollments.some((enr) => enr.academicSession.id === orgSessionFilter);
+    if (!matchesSession) return false;
     const q = studentSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -1930,6 +1935,21 @@ export default function OrganizationBranchDetailsPage() {
                   className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                 />
               </div>
+              {academicSessions.length > 0 && (
+                <select
+                  aria-label="Filter teacher assignments by session"
+                  value={orgSessionFilter}
+                  onChange={(e) => setOrgSessionFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  <option value="ALL">Session: All</option>
+                  {academicSessions.map((ses) => (
+                    <option key={ses.id} value={ses.id}>
+                      {ses.name} ({ses.status})
+                    </option>
+                  ))}
+                </select>
+              )}
               {canCreateTeacher && (
                 <PrimaryButton
                   type="button"
@@ -1977,59 +1997,36 @@ export default function OrganizationBranchDetailsPage() {
                           </p>
                         </td>
                         <td className="px-4 py-3 hidden sm:table-cell">
-                          {t.classTeacherAssignments.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {t.classTeacherAssignments.map((a) => {
-                                const label = `${a.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""}`;
-                                return (
-                                  <StatusBadge key={a.id} tone="info">
-                                    <span>{label}</span>
-                                    {canAssignTeacher && (
-                                      <button
-                                        type="button"
-                                        disabled={submitting}
-                                        onClick={() =>
-                                          void handleEndClassAssignment(
-                                            a.id,
-                                            `${label} (${t.account.fullName})`,
-                                          )
-                                        }
-                                        title={`End Class Teacher assignment for ${label}`}
-                                        aria-label={`End Class Teacher assignment for ${label}`}
-                                        className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </StatusBadge>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        {isSubjectTeacherMode && (
-                          <td className="px-4 py-3 hidden md:table-cell">
-                            {t.teachingAssignments.length > 0 ? (
+                          {(() => {
+                            const visibleCt = t.classTeacherAssignments.filter(
+                              (a) =>
+                                orgSessionFilter === "ALL" ||
+                                a.academicSession?.id === orgSessionFilter,
+                            );
+                            if (visibleCt.length === 0) return "—";
+                            return (
                               <div className="flex flex-wrap gap-1">
-                                {t.teachingAssignments.map((a) => {
-                                  const label = `${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
+                                {visibleCt.map((a) => {
+                                  const isCompleted = a.academicSession?.status === "COMPLETED";
+                                  const label = `${isCompleted ? "Prev: " : ""}${a.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""}${a.academicSession ? ` · ${a.academicSession.name}` : ""}`;
                                   return (
-                                    <StatusBadge key={a.id}>
+                                    <StatusBadge
+                                      key={a.id}
+                                      tone={isCompleted ? "neutral" : "info"}
+                                    >
                                       <span>{label}</span>
-                                      {canAssignTeacher && (
+                                      {canAssignTeacher && !isCompleted && (
                                         <button
                                           type="button"
                                           disabled={submitting}
                                           onClick={() =>
-                                            void handleEndSubjectAssignment(
+                                            void handleEndClassAssignment(
                                               a.id,
                                               `${label} (${t.account.fullName})`,
                                             )
                                           }
-                                          title={`End subject assignment for ${label}`}
-                                          aria-label={`End subject assignment for ${label}`}
+                                          title={`End Class Teacher assignment for ${label}`}
+                                          aria-label={`End Class Teacher assignment for ${label}`}
                                           className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
                                         >
                                           <X className="w-3 h-3" />
@@ -2039,9 +2036,58 @@ export default function OrganizationBranchDetailsPage() {
                                   );
                                 })}
                               </div>
-                            ) : (
-                              "—"
-                            )}
+                            );
+                          })()}
+                        </td>
+                        {isSubjectTeacherMode && (
+                          <td className="px-4 py-3 hidden md:table-cell">
+                            {(() => {
+                              const visibleSt = t.teachingAssignments.filter(
+                                (a) =>
+                                  orgSessionFilter === "ALL" ||
+                                  a.classSubject.academicSession?.id === orgSessionFilter,
+                              );
+                              if (visibleSt.length === 0) return "—";
+                              return (
+                                <div className="flex flex-wrap gap-1">
+                                  {visibleSt.slice(0, 6).map((a) => {
+                                    const isCompleted =
+                                      a.classSubject.academicSession?.status === "COMPLETED";
+                                    const label = `${isCompleted ? "Prev: " : ""}${a.classSubject.schoolClass.name}${a.classArm ? ` (${a.classArm.name})` : ""} · ${a.classSubject.subject.code}`;
+                                    return (
+                                      <StatusBadge
+                                        key={a.id}
+                                        tone={isCompleted ? "neutral" : undefined}
+                                      >
+                                        <span>{label}</span>
+                                        {canAssignTeacher && !isCompleted && (
+                                          <button
+                                            type="button"
+                                            disabled={submitting}
+                                            onClick={() =>
+                                              void handleEndSubjectAssignment(
+                                                a.id,
+                                                `${label} (${t.account.fullName})`,
+                                              )
+                                            }
+                                            title={`End subject assignment for ${label}`}
+                                            aria-label={`End subject assignment for ${label}`}
+                                            className="ml-1 inline-flex items-center justify-center rounded-full hover:bg-black/15 dark:hover:bg-white/15 p-0.5"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                      </StatusBadge>
+                                    );
+                                  })}
+                                  {visibleSt.length > 6 && (
+                                    <StatusBadge tone="neutral">
+                                      +{visibleSt.length - 6} more
+                                    </StatusBadge>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                         )}
                         <td className="px-4 py-3">
@@ -2169,6 +2215,21 @@ export default function OrganizationBranchDetailsPage() {
                   className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                 />
               </div>
+              {academicSessions.length > 0 && (
+                <select
+                  aria-label="Filter students by session"
+                  value={orgSessionFilter}
+                  onChange={(e) => setOrgSessionFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  <option value="ALL">Session: All</option>
+                  {academicSessions.map((ses) => (
+                    <option key={ses.id} value={ses.id}>
+                      {ses.name} ({ses.status})
+                    </option>
+                  ))}
+                </select>
+              )}
               {canCreateStudent && (
                 <PrimaryButton
                   type="button"
@@ -2205,7 +2266,10 @@ export default function OrganizationBranchDetailsPage() {
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {studentsPagination.paginatedItems.map((st) => {
-                      const latestEnr = st.enrollments[0];
+                      const latestEnr =
+                        orgSessionFilter === "ALL"
+                          ? st.enrollments[0]
+                          : st.enrollments.find((e) => e.academicSession.id === orgSessionFilter);
                       const placement = latestEnr?.classPlacements[0];
                       const portalAcc = st.portalAccount?.account;
                       return (
@@ -2607,13 +2671,34 @@ export default function OrganizationBranchDetailsPage() {
       )}
 
       {/* 7. RESULTS OVERVIEW (Read-only workflow summary) */}
-      {activeTab === "results" && (
+      {activeTab === "results" && (() => {
+        const filteredResultOverview = resultManagementOverview.filter(
+          (r) => orgSessionFilter === "ALL" || r.academicSessionId === orgSessionFilter,
+        );
+        return (
         <SectionCard
           title="Result Management Overview"
           description="Read-only workflow counts by term and sheet status. Score entry, approval, and publication stay within the Branch Head and Teacher workspaces."
           noPadding
+          actions={
+            academicSessions.length > 0 ? (
+              <select
+                aria-label="Filter result counts by session"
+                value={orgSessionFilter}
+                onChange={(e) => setOrgSessionFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+              >
+                <option value="ALL">Session: All</option>
+                {academicSessions.map((ses) => (
+                  <option key={ses.id} value={ses.id}>
+                    {ses.name} ({ses.status})
+                  </option>
+                ))}
+              </select>
+            ) : undefined
+          }
         >
-          {resultManagementOverview.length === 0 ? (
+          {filteredResultOverview.length === 0 ? (
             <div className="p-6">
               <EmptyState
                 icon={<ClipboardCheck className="w-5 h-5" />}
@@ -2632,7 +2717,7 @@ export default function OrganizationBranchDetailsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {resultManagementOverview.map((r) => (
+                  {filteredResultOverview.map((r) => (
                     <tr key={`${r.academicTermId}-${r.status}`}>
                       <td className="px-5 py-3 font-medium">{r.termLabel}</td>
                       <td className="px-4 py-3">
@@ -2650,7 +2735,8 @@ export default function OrganizationBranchDetailsPage() {
             </div>
           )}
         </SectionCard>
-      )}
+        );
+      })()}
 
       {/* MODALS */}
 
