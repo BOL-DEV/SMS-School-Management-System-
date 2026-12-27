@@ -3357,6 +3357,7 @@ export default function OrganizationBranchDetailsPage() {
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
                 <option value="ACTIVE">ACTIVE</option>
+                <option value="SUSPENDED">SUSPENDED</option>
                 <option value="INACTIVE">INACTIVE</option>
                 <option value="WITHDRAWN">WITHDRAWN</option>
                 <option value="TRANSFERRED">TRANSFERRED</option>

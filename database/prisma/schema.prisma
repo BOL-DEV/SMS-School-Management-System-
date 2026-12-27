@@ -75,6 +75,7 @@ enum RecordStatus {
 enum StudentStatus {
   ACTIVE
   INACTIVE
+  SUSPENDED
   WITHDRAWN
   TRANSFERRED
   GRADUATED

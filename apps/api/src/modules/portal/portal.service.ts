@@ -69,6 +69,7 @@ async function createStudentPortalAccountTx(
       firstName: string;
       lastName: string;
       email: string | null;
+      status?: string;
     };
     explicitUsername?: string;
     passwordHash: string;
@@ -97,7 +98,7 @@ async function createStudentPortalAccountTx(
       passwordHash: params.passwordHash,
       scopeType: "BRANCH",
       branchId: params.branchId,
-      status: "ACTIVE",
+      status: params.student.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
     },
     select: { id: true, username: true, fullName: true, status: true },
   });
@@ -134,7 +135,14 @@ export async function provisionStudentPortalAccount(
   return prisma.$transaction(async (tx) => {
     const student = await tx.student.findFirst({
       where: { id: input.studentId, branchId },
-      select: { id: true, firstName: true, lastName: true, admissionNumber: true, email: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        admissionNumber: true,
+        email: true,
+        status: true,
+      },
     });
     if (!student) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
@@ -257,7 +265,7 @@ export async function upsertStudentPortalCredentials(
       data: {
         ...(nextUsername !== existingAccount.username ? { username: nextUsername } : {}),
         ...(newPasswordHash ? { passwordHash: newPasswordHash } : {}),
-        status: "ACTIVE",
+        status: student.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
       },
       select: { id: true, username: true, fullName: true, status: true },
     });
@@ -307,6 +315,13 @@ async function resolveOwnStudentPortalContext(actor: AuthAccountDto) {
       403,
       ERROR_CODES.FORBIDDEN,
       "Student portal access is currently disabled by school administration",
+    );
+  }
+  if (portalAccount.student.status === "SUSPENDED") {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Your student account is suspended. Contact your school administrator.",
     );
   }
 

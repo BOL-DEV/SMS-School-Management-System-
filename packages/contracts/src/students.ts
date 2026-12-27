@@ -37,7 +37,9 @@ export const updateStudentSchema = z
     phoneNumber: z.string().trim().max(40).nullable().optional(),
     email: z.string().trim().email().max(254).nullable().optional(),
     previousAdmissionReference: z.string().trim().max(80).nullable().optional(),
-    status: z.enum(["ACTIVE", "INACTIVE", "WITHDRAWN", "TRANSFERRED", "GRADUATED"]).optional(),
+    status: z
+      .enum(["ACTIVE", "INACTIVE", "SUSPENDED", "WITHDRAWN", "TRANSFERRED", "GRADUATED"])
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Provide at least one student field to update",

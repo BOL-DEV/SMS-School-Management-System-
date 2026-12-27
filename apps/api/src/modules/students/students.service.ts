@@ -769,7 +769,7 @@ export async function updateStudentProfile(
     );
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.student.findFirst({
       where: { id: studentId, branchId },
       include: { portalAccount: { select: { accountId: true } } },
@@ -798,28 +798,59 @@ export async function updateStudentProfile(
       },
     });
 
-    if (
-      existing.portalAccount &&
-      (input.firstName !== undefined || input.lastName !== undefined || input.email !== undefined)
-    ) {
-      await tx.userAccount.update({
-        where: { id: existing.portalAccount.accountId },
-        data: {
-          fullName: `${stu.firstName} ${stu.lastName}`,
-          ...(input.email !== undefined ? { email: stu.email } : {}),
-        },
-      });
+    if (existing.portalAccount) {
+      const accountUpdate: {
+        fullName?: string;
+        email?: string | null;
+        status?: "SUSPENDED" | "ACTIVE";
+      } = {};
+      if (
+        input.firstName !== undefined ||
+        input.lastName !== undefined ||
+        input.email !== undefined
+      ) {
+        accountUpdate.fullName = `${stu.firstName} ${stu.lastName}`;
+        if (input.email !== undefined) accountUpdate.email = stu.email;
+      }
+      if (input.status === "SUSPENDED") {
+        accountUpdate.status = "SUSPENDED";
+        await tx.authSession.updateMany({
+          where: { accountId: existing.portalAccount.accountId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      } else if (input.status === "ACTIVE" && existing.status === "SUSPENDED") {
+        accountUpdate.status = "ACTIVE";
+      }
+      if (Object.keys(accountUpdate).length > 0) {
+        await tx.userAccount.update({
+          where: { id: existing.portalAccount.accountId },
+          data: accountUpdate,
+        });
+      }
     }
 
-    return stu;
+    return { student: stu, previousStatus: existing.status };
   });
+
+  const actionType =
+    input.status === "SUSPENDED" && result.previousStatus !== "SUSPENDED"
+      ? "STUDENT_SUSPENDED"
+      : input.status === "ACTIVE" && result.previousStatus === "SUSPENDED"
+        ? "STUDENT_REACTIVATED"
+        : "STUDENT_PROFILE_UPDATED";
 
   await recordBranchAudit(actor, branchId, {
-    actionType: "STUDENT_PROFILE_UPDATED",
+    actionType,
+    severity: actionType === "STUDENT_SUSPENDED" ? "WARNING" : "INFO",
     targetType: "STUDENT",
-    targetId: updated.id,
-    summary: `Updated student profile for ${updated.firstName} ${updated.lastName} (${updated.admissionNumber})`,
+    targetId: result.student.id,
+    summary:
+      actionType === "STUDENT_SUSPENDED"
+        ? `Suspended student ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`
+        : actionType === "STUDENT_REACTIVATED"
+          ? `Reactivated suspended student ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`
+          : `Updated student profile for ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`,
   });
 
-  return updated;
+  return result.student;
 }

@@ -339,6 +339,94 @@ test(
       );
       assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 200);
 
+      // Branch Head can also suspend Student directly (even when portal login is not yet enabled)
+      const stuCRes = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-C-${suffix}`,
+        firstName: "Zainab",
+        lastName: "Musa",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: jss1.id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      assert.equal(stuCRes.status, 201);
+      const stuCId = stuCRes.data.student.id;
+
+      const suspendStudentNoPortal = await head.request("PATCH", `/api/v1/students/${stuCId}`, {
+        status: "SUSPENDED",
+      });
+      assert.equal(suspendStudentNoPortal.status, 200);
+      assert.equal(suspendStudentNoPortal.data.student.status, "SUSPENDED");
+
+      // Provisioning portal login for an already-suspended student keeps portal account SUSPENDED & blocks login
+      const portCRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
+        studentId: stuCId,
+        password: "StudentC#2026",
+      });
+      assert.equal(portCRes.status, 201);
+      assert.equal(portCRes.data.account.status, "SUSPENDED");
+
+      const stuCClient = new HttpSessionClient(baseUrl);
+      assert.equal(
+        (
+          await stuCClient.request("POST", "/api/v1/auth/login", {
+            username: portCRes.data.account.username,
+            password: "StudentC#2026",
+          })
+        ).status,
+        403,
+      );
+
+      // Reactivating the student via PATCH /students/:id also restores portal access
+      const reactivateStudentC = await head.request("PATCH", `/api/v1/students/${stuCId}`, {
+        status: "ACTIVE",
+      });
+      assert.equal(reactivateStudentC.status, 200);
+      assert.equal(reactivateStudentC.data.student.status, "ACTIVE");
+      assert.equal(
+        (
+          await stuCClient.request("POST", "/api/v1/auth/login", {
+            username: portCRes.data.account.username,
+            password: "StudentC#2026",
+          })
+        ).status,
+        200,
+      );
+
+      // Student-level suspension also revokes an existing logged-in Student A session & blocks re-login
+      const suspendStudentA = await head.request("PATCH", `/api/v1/students/${stuAId}`, {
+        status: "SUSPENDED",
+      });
+      assert.equal(suspendStudentA.status, 200);
+      assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 401);
+      assert.equal(
+        (
+          await stuAClient.request("POST", "/api/v1/auth/login", {
+            username: portARes.data.account.username,
+            password: "StudentAFinal#2026",
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (
+          await head.request("PATCH", `/api/v1/students/${stuAId}`, {
+            status: "ACTIVE",
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await stuAClient.request("POST", "/api/v1/auth/login", {
+            username: portARes.data.account.username,
+            password: "StudentAFinal#2026",
+          })
+        ).status,
+        200,
+      );
+
       // Class Teacher can generate & download a custom PDF report card for 1+ selected terms
       const customPdfHttpRes = await fetch(`${baseUrl}/api/v1/reports/custom-pdf`, {
         method: "POST",

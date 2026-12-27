@@ -35,6 +35,7 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { UsernameInput } from "@/components/ui/username-input";
+import { RowActionMenu, type RowActionItem } from "@/components/ui/row-action-menu";
 
 interface StudentRow {
   id: string;
@@ -116,6 +117,7 @@ export default function BranchStudentsPage() {
 
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [admitModalOpen, setAdmitModalOpen] = useState(false);
 
   const [admNo, setAdmNo] = useState("");
@@ -397,39 +399,59 @@ export default function BranchStudentsPage() {
     }
   };
 
-  const handleTogglePortalStatus = async (
-    accountId: string,
+  const resolveStudentEffectiveStatus = (st: StudentRow): string => {
+    const latestEnrollment = st.enrollments[0];
+    if (st.status !== "ACTIVE") {
+      return st.status;
+    }
+    if (
+      st.portalAccount &&
+      !st.portalAccount.deactivatedAt &&
+      st.portalAccount.account.status === "SUSPENDED"
+    ) {
+      return "SUSPENDED";
+    }
+    if (latestEnrollment && latestEnrollment.status !== "ACTIVE") {
+      return latestEnrollment.status;
+    }
+    return st.status;
+  };
+
+  const toggleStudentSuspensionById = async (
+    studentId: string,
     studentName: string,
-    currentStatus: string,
+    isCurrentlySuspended: boolean,
   ) => {
-    const nextStatus = currentStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    const nextStatus = isCurrentlySuspended ? "ACTIVE" : "SUSPENDED";
     setSubmittingAction(true);
     setError(null);
     setNotice(null);
     try {
-      await apiFetch(`/api/v1/accounts/${accountId}/status`, {
+      await apiFetch(`/api/v1/students/${studentId}`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
       setNotice(
         nextStatus === "SUSPENDED"
-          ? `Suspended student portal login for ${studentName}.`
-          : `Reactivated student portal login for ${studentName}.`,
+          ? `Suspended ${studentName}.`
+          : `Reactivated ${studentName}.`,
       );
       setPortalTarget((prev) =>
-        prev?.existingAccountId === accountId ? { ...prev, existingStatus: nextStatus } : prev,
+        prev?.studentId === studentId ? { ...prev, existingStatus: nextStatus } : prev,
       );
       await refreshData();
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.message : "Failed to update portal login status",
+        err instanceof ApiClientError ? err.message : "Failed to update student status",
       );
     } finally {
       setSubmittingAction(false);
     }
   };
 
-  const activeStudents = students.filter((s) => s.status === "ACTIVE").length;
+  const activeStudents = students.filter(
+    (s) => resolveStudentEffectiveStatus(s) === "ACTIVE",
+  ).length;
   const inactiveStudents = students.length - activeStudents;
   const enrolledCurrentCount = students.filter((s) => s.enrollments.length > 0).length;
   const canReassignClass = Boolean(
@@ -444,8 +466,9 @@ export default function BranchStudentsPage() {
     account?.permissions.includes("accounts.update") ||
       account?.permissions.includes("platform.organizations.manage"),
   );
-  const canSuspendPortal = Boolean(
-    account?.permissions.includes("accounts.suspend") ||
+  const canSuspendStudent = Boolean(
+    account?.permissions.includes("students.update") ||
+      account?.permissions.includes("accounts.suspend") ||
       account?.permissions.includes("accounts.update") ||
       account?.permissions.includes("platform.organizations.manage"),
   );
@@ -463,8 +486,112 @@ export default function BranchStudentsPage() {
       st.admissionNumber.toLowerCase().includes(search.toLowerCase());
     const matchesClass =
       classFilter === "ALL" || displayPlacement?.schoolClass.id === classFilter;
-    return matchesSearch && matchesClass;
+    const effectiveStatus = resolveStudentEffectiveStatus(st);
+    const matchesStatus = statusFilter === "ALL" || effectiveStatus === statusFilter;
+    return matchesSearch && matchesClass && matchesStatus;
   });
+
+  const buildStudentRowActions = (st: StudentRow): RowActionItem[] => {
+    const latestEnrollment = st.enrollments[0];
+    const activePlacement = latestEnrollment?.classPlacements.find(
+      (p) => p.effectiveTo === null,
+    );
+    const studentName = `${st.lastName} ${st.firstName}`;
+    const effectiveStatus = resolveStudentEffectiveStatus(st);
+    const isSuspended = st.status === "SUSPENDED" || effectiveStatus === "SUSPENDED";
+    const items: RowActionItem[] = [];
+
+    if ((!st.portalAccount || st.portalAccount.deactivatedAt) && canManagePortal) {
+      items.push({
+        label: "Create Login",
+        icon: <KeyRound className="w-3.5 h-3.5" />,
+        onClick: () => {
+          setPortalTarget({
+            studentId: st.id,
+            studentName,
+            admissionNumber: st.admissionNumber,
+          });
+          setPortalUsername("");
+          setPortalPassword("");
+        },
+      });
+    }
+
+    if (
+      st.portalAccount &&
+      !st.portalAccount.deactivatedAt &&
+      canResetPortalPassword
+    ) {
+      items.push({
+        label: "Manage Login",
+        icon: <KeyRound className="w-3.5 h-3.5" />,
+        onClick: () => {
+          setPortalTarget({
+            studentId: st.id,
+            studentName,
+            admissionNumber: st.admissionNumber,
+            existingAccountId: st.portalAccount!.account.id,
+            existingUsername: st.portalAccount!.account.username,
+            existingStatus: isSuspended ? "SUSPENDED" : st.portalAccount!.account.status,
+          });
+          setPortalUsername(st.portalAccount!.account.username);
+          setPortalUsernameValid(true);
+          setPortalPassword("");
+        },
+      });
+    }
+
+    if (canSuspendStudent && st.status !== "GRADUATED") {
+      items.push({
+        label: isSuspended ? "Activate" : "Suspend",
+        icon: <ShieldAlert className="w-3.5 h-3.5" />,
+        tone: isSuspended ? "success" : "warning",
+        onClick: () => void toggleStudentSuspensionById(st.id, studentName, isSuspended),
+      });
+    }
+
+    if (latestEnrollment && latestEnrollment.status === "ACTIVE" && canReassignClass) {
+      items.push({
+        label: activePlacement ? "Reassign Class" : "Assign Class",
+        icon: <ArrowLeftRight className="w-3.5 h-3.5" />,
+        onClick: () => {
+          setReassignTarget({
+            enrollmentId: latestEnrollment.id,
+            studentName,
+            admissionNumber: st.admissionNumber,
+            currentClassId: activePlacement?.schoolClass.id ?? null,
+            currentClassName: activePlacement?.schoolClass.name ?? "Unplaced",
+          });
+          setReassignClassId("");
+        },
+      });
+    }
+
+    if (latestEnrollment && latestEnrollment.status === "ACTIVE") {
+      items.push({
+        label: "Withdraw",
+        icon: <PauseCircle className="w-3.5 h-3.5" />,
+        tone: "danger",
+        onClick: () =>
+          setWithdrawTarget({
+            enrollmentId: latestEnrollment.id,
+            studentName,
+            admissionNumber: st.admissionNumber,
+            sessionName: latestEnrollment.academicSession.name,
+          }),
+      });
+    }
+
+    if (latestEnrollment && latestEnrollment.status === "WITHDRAWN") {
+      items.push({
+        label: "Undo Withdraw",
+        icon: <RotateCcw className="w-3.5 h-3.5" />,
+        onClick: () => void handleReinstateEnrollment(latestEnrollment.id, studentName),
+      });
+    }
+
+    return items;
+  };
 
   const studentsPagination = usePagination(filteredStudents, 10);
 
@@ -620,8 +747,8 @@ export default function BranchStudentsPage() {
         description="Effective-dated class placement preserves complete historical session trajectories."
         noPadding
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-60">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 min-w-[200px] sm:w-60 sm:flex-none">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
@@ -632,6 +759,7 @@ export default function BranchStudentsPage() {
               />
             </div>
             <select
+              aria-label="Filter by class"
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
               className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
@@ -642,6 +770,18 @@ export default function BranchStudentsPage() {
                   {c.name}
                 </option>
               ))}
+            </select>
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+            >
+              <option value="ALL">Status: All</option>
+              <option value="ACTIVE">Active</option>
+              <option value="SUSPENDED">Suspended</option>
+              <option value="WITHDRAWN">Withdrawn</option>
+              <option value="GRADUATED">Graduated</option>
             </select>
             {canReassignClass && selectedEnrollmentIds.length > 0 && (
               <PrimaryButton
@@ -675,63 +815,49 @@ export default function BranchStudentsPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                <tr>
-                  {canReassignClass && (
-                    <th className="px-4 py-3 w-10">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all students on page"
-                        checked={allPageSelected}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedEnrollmentIds((prev) =>
-                              Array.from(new Set([...prev, ...pageActiveEnrollmentIds])),
-                            );
-                          } else {
-                            setSelectedEnrollmentIds((prev) =>
-                              prev.filter((id) => !pageActiveEnrollmentIds.includes(id)),
-                            );
-                          }
-                        }}
-                        className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer"
-                      />
-                    </th>
-                  )}
-                  <th className="px-5 py-3">Admission #</th>
-                  <th className="px-5 py-3">Student Name</th>
-                  <th className="px-5 py-3">Session</th>
-                  <th className="px-5 py-3">Current Class</th>
-                  <th className="px-5 py-3">Portal Login</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {studentsPagination.paginatedItems.map((st) => {
-                  const latestEnrollment = st.enrollments[0];
-                  const activePlacement = latestEnrollment?.classPlacements.find(
-                    (p) => p.effectiveTo === null,
-                  );
-                  const displayPlacement =
-                    activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
-                  const selectableEnrollmentId =
-                    latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
-                  const isChecked = selectableEnrollmentId
-                    ? selectedEnrollmentIds.includes(selectableEnrollmentId)
-                    : false;
-                  const effectiveStatus =
-                    st.status !== "ACTIVE"
-                      ? st.status
-                      : latestEnrollment && latestEnrollment.status !== "ACTIVE"
-                        ? latestEnrollment.status
-                        : st.status;
-                  return (
-                    <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
-                      {canReassignClass && (
-                        <td className="px-4 py-3.5">
+          <>
+            <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+              {canReassignClass && pageActiveEnrollmentIds.length > 0 && (
+                <label className="px-4 py-2.5 bg-[var(--bg-surface-container)] flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedEnrollmentIds((prev) =>
+                          Array.from(new Set([...prev, ...pageActiveEnrollmentIds])),
+                        );
+                      } else {
+                        setSelectedEnrollmentIds((prev) =>
+                          prev.filter((id) => !pageActiveEnrollmentIds.includes(id)),
+                        );
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer"
+                  />
+                  <span>Select all on page ({pageActiveEnrollmentIds.length})</span>
+                </label>
+              )}
+              {studentsPagination.paginatedItems.map((st) => {
+                const latestEnrollment = st.enrollments[0];
+                const activePlacement = latestEnrollment?.classPlacements.find(
+                  (p) => p.effectiveTo === null,
+                );
+                const displayPlacement =
+                  activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
+                const selectableEnrollmentId =
+                  latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
+                const isChecked = selectableEnrollmentId
+                  ? selectedEnrollmentIds.includes(selectableEnrollmentId)
+                  : false;
+                const effectiveStatus = resolveStudentEffectiveStatus(st);
+                const actionItems = buildStudentRowActions(st);
+
+                return (
+                  <div key={st.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {canReassignClass && (
                           <input
                             type="checkbox"
                             disabled={!selectableEnrollmentId}
@@ -745,181 +871,179 @@ export default function BranchStudentsPage() {
                                   : prev.filter((id) => id !== selectableEnrollmentId),
                               );
                             }}
-                            className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="mt-1 w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm truncate">
+                            {st.lastName} {st.firstName}
+                          </p>
+                          <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                            {st.admissionNumber} ·{" "}
+                            {displayPlacement
+                              ? `${displayPlacement.schoolClass.name}${
+                                  displayPlacement.classArm
+                                    ? ` (${displayPlacement.classArm.name})`
+                                    : ""
+                                }`
+                              : "Unplaced"}
+                            {latestEnrollment?.academicSession.name
+                              ? ` · ${latestEnrollment.academicSession.name}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <RowActionMenu
+                        items={actionItems}
+                        label={`Actions for ${st.lastName} ${st.firstName}`}
+                        disabled={submittingAction}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <StatusBadge status={effectiveStatus} dot>
+                        {effectiveStatus}
+                      </StatusBadge>
+                      {st.portalAccount && !st.portalAccount.deactivatedAt ? (
+                        st.portalAccount.account.status === "SUSPENDED" ? (
+                          <StatusBadge status="SUSPENDED" dot>
+                            Portal Suspended
+                          </StatusBadge>
+                        ) : (
+                          <StatusBadge status="ACTIVE" dot>
+                            Portal Enabled
+                          </StatusBadge>
+                        )
+                      ) : (
+                        <StatusBadge tone="neutral">Portal Not enabled</StatusBadge>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <tr>
+                    {canReassignClass && (
+                      <th className="px-4 py-3 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all students on page"
+                          checked={allPageSelected}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedEnrollmentIds((prev) =>
+                                Array.from(new Set([...prev, ...pageActiveEnrollmentIds])),
+                              );
+                            } else {
+                              setSelectedEnrollmentIds((prev) =>
+                                prev.filter((id) => !pageActiveEnrollmentIds.includes(id)),
+                              );
+                            }
+                          }}
+                          className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer"
+                        />
+                      </th>
+                    )}
+                    <th className="px-5 py-3">Admission #</th>
+                    <th className="px-5 py-3">Student Name</th>
+                    <th className="px-5 py-3">Session</th>
+                    <th className="px-5 py-3">Current Class</th>
+                    <th className="px-5 py-3">Portal Login</th>
+                    <th className="px-5 py-3">Status</th>
+                    <th className="px-5 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {studentsPagination.paginatedItems.map((st) => {
+                    const latestEnrollment = st.enrollments[0];
+                    const activePlacement = latestEnrollment?.classPlacements.find(
+                      (p) => p.effectiveTo === null,
+                    );
+                    const displayPlacement =
+                      activePlacement ?? latestEnrollment?.classPlacements[0] ?? null;
+                    const selectableEnrollmentId =
+                      latestEnrollment?.status === "ACTIVE" ? latestEnrollment.id : null;
+                    const isChecked = selectableEnrollmentId
+                      ? selectedEnrollmentIds.includes(selectableEnrollmentId)
+                      : false;
+                    const effectiveStatus = resolveStudentEffectiveStatus(st);
+                    const actionItems = buildStudentRowActions(st);
+                    return (
+                      <tr key={st.id} className="hover:bg-[var(--bg-surface-container)]/50">
+                        {canReassignClass && (
+                          <td className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              disabled={!selectableEnrollmentId}
+                              aria-label={`Select ${st.lastName} ${st.firstName}`}
+                              checked={isChecked}
+                              onChange={(e) => {
+                                if (!selectableEnrollmentId) return;
+                                setSelectedEnrollmentIds((prev) =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, selectableEnrollmentId]))
+                                    : prev.filter((id) => id !== selectableEnrollmentId),
+                                );
+                              }}
+                              className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--brand-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            />
+                          </td>
+                        )}
+                        <td className="px-5 py-3.5 font-mono-tabular text-xs font-medium">
+                          {st.admissionNumber}
+                        </td>
+                        <td className="px-5 py-3.5 font-semibold">
+                          {st.lastName} {st.firstName}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
+                          {latestEnrollment?.academicSession.name ?? "—"}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs">
+                          {displayPlacement
+                            ? `${displayPlacement.schoolClass.name}${
+                                displayPlacement.classArm
+                                  ? ` · ${displayPlacement.classArm.name}`
+                                  : ""
+                              }`
+                            : "Unplaced"}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs">
+                          {st.portalAccount && !st.portalAccount.deactivatedAt ? (
+                            st.portalAccount.account.status === "SUSPENDED" ? (
+                              <StatusBadge status="SUSPENDED" dot>
+                                Suspended
+                              </StatusBadge>
+                            ) : (
+                              <StatusBadge status="ACTIVE" dot>
+                                Enabled
+                              </StatusBadge>
+                            )
+                          ) : (
+                            <StatusBadge tone="neutral">Not enabled</StatusBadge>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <StatusBadge status={effectiveStatus} dot>
+                            {effectiveStatus}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <RowActionMenu
+                            items={actionItems}
+                            label={`Actions for ${st.lastName} ${st.firstName}`}
+                            disabled={submittingAction}
                           />
                         </td>
-                      )}
-                      <td className="px-5 py-3.5 font-mono-tabular text-xs font-medium">
-                        {st.admissionNumber}
-                      </td>
-                      <td className="px-5 py-3.5 font-semibold">
-                        {st.lastName} {st.firstName}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
-                        {latestEnrollment?.academicSession.name ?? "—"}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs">
-                        {displayPlacement
-                          ? `${displayPlacement.schoolClass.name}${
-                              displayPlacement.classArm
-                                ? ` · ${displayPlacement.classArm.name}`
-                                : ""
-                            }`
-                          : "Unplaced"}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs">
-                        {st.portalAccount && !st.portalAccount.deactivatedAt ? (
-                          st.portalAccount.account.status === "SUSPENDED" ? (
-                            <StatusBadge status="SUSPENDED" dot>
-                              Suspended
-                            </StatusBadge>
-                          ) : (
-                            <StatusBadge status="ACTIVE" dot>
-                              Enabled
-                            </StatusBadge>
-                          )
-                        ) : (
-                          <StatusBadge tone="neutral">Not enabled</StatusBadge>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge status={effectiveStatus} dot>
-                          {effectiveStatus}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          {(!st.portalAccount || st.portalAccount.deactivatedAt) &&
-                            canManagePortal && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submittingAction}
-                                onClick={() => {
-                                  setPortalTarget({
-                                    studentId: st.id,
-                                    studentName: `${st.lastName} ${st.firstName}`,
-                                    admissionNumber: st.admissionNumber,
-                                  });
-                                  setPortalUsername("");
-                                  setPortalPassword("");
-                                }}
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                <KeyRound className="w-3 h-3" />
-                                <span>Create Login</span>
-                              </SecondaryButton>
-                            )}
-                          {st.portalAccount &&
-                            !st.portalAccount.deactivatedAt &&
-                            canResetPortalPassword && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submittingAction}
-                                onClick={() => {
-                                  setPortalTarget({
-                                    studentId: st.id,
-                                    studentName: `${st.lastName} ${st.firstName}`,
-                                    admissionNumber: st.admissionNumber,
-                                    existingAccountId: st.portalAccount!.account.id,
-                                    existingUsername: st.portalAccount!.account.username,
-                                    existingStatus: st.portalAccount!.account.status,
-                                  });
-                                  setPortalUsername(st.portalAccount!.account.username);
-                                  setPortalUsernameValid(true);
-                                  setPortalPassword("");
-                                }}
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                <KeyRound className="w-3 h-3" />
-                                <span>Manage Login</span>
-                              </SecondaryButton>
-                            )}
-                          {st.portalAccount &&
-                            !st.portalAccount.deactivatedAt &&
-                            canSuspendPortal && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submittingAction}
-                                onClick={() =>
-                                  void handleTogglePortalStatus(
-                                    st.portalAccount!.account.id,
-                                    `${st.lastName} ${st.firstName}`,
-                                    st.portalAccount!.account.status,
-                                  )
-                                }
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                <ShieldAlert className="w-3 h-3" />
-                                <span>
-                                  {st.portalAccount.account.status === "SUSPENDED"
-                                    ? "Activate Login"
-                                    : "Suspend Login"}
-                                </span>
-                              </SecondaryButton>
-                            )}
-                          {latestEnrollment &&
-                            latestEnrollment.status === "ACTIVE" &&
-                            canReassignClass && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submittingAction}
-                                onClick={() => {
-                                  setReassignTarget({
-                                    enrollmentId: latestEnrollment.id,
-                                    studentName: `${st.lastName} ${st.firstName}`,
-                                    admissionNumber: st.admissionNumber,
-                                    currentClassId: activePlacement?.schoolClass.id ?? null,
-                                    currentClassName: activePlacement?.schoolClass.name ?? "Unplaced",
-                                  });
-                                  setReassignClassId("");
-                                }}
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                <ArrowLeftRight className="w-3 h-3" />
-                                <span>{activePlacement ? "Reassign Class" : "Assign Class"}</span>
-                              </SecondaryButton>
-                            )}
-                          {latestEnrollment && latestEnrollment.status === "ACTIVE" && (
-                            <SecondaryButton
-                              type="button"
-                              disabled={submittingAction}
-                              onClick={() =>
-                                setWithdrawTarget({
-                                  enrollmentId: latestEnrollment.id,
-                                  studentName: `${st.lastName} ${st.firstName}`,
-                                  admissionNumber: st.admissionNumber,
-                                  sessionName: latestEnrollment.academicSession.name,
-                                })
-                              }
-                              className="py-1 px-2 text-[11px]"
-                            >
-                              Withdraw
-                            </SecondaryButton>
-                          )}
-                          {latestEnrollment && latestEnrollment.status === "WITHDRAWN" && (
-                            <SecondaryButton
-                              type="button"
-                              disabled={submittingAction}
-                              onClick={() =>
-                                void handleReinstateEnrollment(
-                                  latestEnrollment.id,
-                                  `${st.lastName} ${st.firstName}`,
-                                )
-                              }
-                              className="py-1 px-2 text-[11px]"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>Undo Withdraw</span>
-                            </SecondaryButton>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
         <TablePagination
           page={studentsPagination.page}
@@ -1172,11 +1296,11 @@ export default function BranchStudentsPage() {
                 excludeAccountId={portalTarget.existingAccountId}
                 onAvailabilityChange={setPortalUsernameValid}
               />
-              {portalTarget.existingAccountId && canSuspendPortal && (
+              {portalTarget.existingAccountId && canSuspendStudent && (
                 <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex items-center justify-between gap-3">
                   <div>
                     <p className="font-semibold">
-                      Portal Access:{" "}
+                      Student Access:{" "}
                       {portalTarget.existingStatus === "SUSPENDED" ? "Suspended" : "Active"}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
@@ -1188,17 +1312,15 @@ export default function BranchStudentsPage() {
                     type="button"
                     disabled={submittingAction}
                     onClick={() =>
-                      void handleTogglePortalStatus(
-                        portalTarget.existingAccountId!,
+                      void toggleStudentSuspensionById(
+                        portalTarget.studentId,
                         portalTarget.studentName,
-                        portalTarget.existingStatus ?? "ACTIVE",
+                        portalTarget.existingStatus === "SUSPENDED",
                       )
                     }
                     className="py-1.5 px-2.5 text-xs shrink-0"
                   >
-                    {portalTarget.existingStatus === "SUSPENDED"
-                      ? "Activate Login"
-                      : "Suspend Login"}
+                    {portalTarget.existingStatus === "SUSPENDED" ? "Activate" : "Suspend"}
                   </SecondaryButton>
                 </div>
               )}

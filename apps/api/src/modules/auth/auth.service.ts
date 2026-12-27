@@ -57,6 +57,11 @@ const AUTH_ACCOUNT_INCLUDE = {
       },
     },
   },
+  studentPortalAccount: {
+    select: {
+      student: { select: { status: true } },
+    },
+  },
 } as const;
 
 export async function loginWithPassword(
@@ -164,7 +169,13 @@ export async function loginWithPassword(
     throw new ApiHttpError(401, ERROR_CODES.UNAUTHORIZED, "Invalid username or password");
   }
 
-  if (account.status === "SUSPENDED" || account.status === "LOCKED") {
+  if (
+    account.status === "SUSPENDED" ||
+    account.status === "LOCKED" ||
+    account.studentPortalAccount?.student?.status === "SUSPENDED"
+  ) {
+    const blockedState =
+      account.studentPortalAccount?.student?.status === "SUSPENDED" ? "SUSPENDED" : account.status;
     await recordPlatformAudit({
       actorAccountId: account.id,
       actorUsername: account.username,
@@ -172,13 +183,13 @@ export async function loginWithPassword(
       branchId: account.branchId ?? null,
       actionType: "AUTH_LOGIN_BLOCKED",
       severity: "WARNING",
-      summary: `Blocked sign-in for ${account.status.toLowerCase()} account "${account.username}"`,
+      summary: `Blocked sign-in for ${blockedState.toLowerCase()} account "${account.username}"`,
       ipAddress: clientIp,
     });
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
-      `Account is ${account.status.toLowerCase()}. Contact your school administrator.`,
+      `Account is ${blockedState.toLowerCase()}. Contact your school administrator.`,
     );
   }
 

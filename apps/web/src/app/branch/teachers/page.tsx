@@ -29,6 +29,7 @@ import {
   usePagination,
 } from "@/components/ui/stitch-primitives";
 import { UsernameInput } from "@/components/ui/username-input";
+import { RowActionMenu, type RowActionItem } from "@/components/ui/row-action-menu";
 import { useToast } from "@/components/ui/toast";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 
@@ -93,6 +94,8 @@ export default function BranchTeachersPage() {
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
+  const [showPastAllocations, setShowPastAllocations] = useState(false);
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
 
   // Create Teacher modal (unified teacher account — responsibilities assigned independently)
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -759,8 +762,8 @@ export default function BranchTeachersPage() {
             }
             noPadding
             actions={
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative w-56">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 min-w-[200px] sm:w-56 sm:flex-none">
                   <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
@@ -771,6 +774,7 @@ export default function BranchTeachersPage() {
                   />
                 </div>
                 <select
+                  aria-label="Filter by responsibility"
                   value={!isSubjectTeacherMode && (roleFilter === "ST" || roleFilter === "BOTH") ? "ALL" : roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
                   className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
@@ -782,6 +786,17 @@ export default function BranchTeachersPage() {
                     <option value="BOTH">Class &amp; Subject Teachers</option>
                   )}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setShowPastAllocations((prev) => !prev)}
+                  className={`px-2.5 py-1.5 rounded-[var(--radius-md)] border text-xs font-medium transition-colors ${
+                    showPastAllocations
+                      ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/10 text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {showPastAllocations ? "Showing Past Sessions" : "Current Session Only"}
+                </button>
               </div>
             }
           >
@@ -801,33 +816,97 @@ export default function BranchTeachersPage() {
                 />
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr>
-                      <th className="px-5 py-3">Teacher</th>
-                      <th className="px-5 py-3">Class Assignments</th>
-                      {isSubjectTeacherMode && (
-                        <th className="px-5 py-3">Subject Allocations</th>
-                      )}
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {teachersPagination.paginatedItems.map((t) => (
-                      <tr key={t.id} className="hover:bg-[var(--bg-surface-container)]/50">
-                        <td className="px-5 py-3.5">
-                          <p className="font-semibold">{t.account.fullName}</p>
-                          <p className="text-xs font-mono-tabular text-[var(--text-muted)]">
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {teachersPagination.paginatedItems.map((t) => {
+                  const visibleClassAssignments = showPastAllocations
+                    ? t.classTeacherAssignments
+                    : t.classTeacherAssignments.filter(
+                        (a) => a.academicSession.status !== "COMPLETED",
+                      );
+                  const hiddenPastClassesCount =
+                    t.classTeacherAssignments.length - visibleClassAssignments.length;
+
+                  const visibleSubjectAssignments = showPastAllocations
+                    ? t.teachingAssignments
+                    : t.teachingAssignments.filter(
+                        (a) => a.classSubject.academicSession?.status !== "COMPLETED",
+                      );
+                  const hiddenPastSubjectsCount =
+                    t.teachingAssignments.length - visibleSubjectAssignments.length;
+
+                  const SUBJECT_PREVIEW_LIMIT = 6;
+                  const isExpanded = Boolean(expandedSubjects[t.id]);
+                  const shownSubjects = isExpanded
+                    ? visibleSubjectAssignments
+                    : visibleSubjectAssignments.slice(0, SUBJECT_PREVIEW_LIMIT);
+                  const overflowCount = visibleSubjectAssignments.length - shownSubjects.length;
+
+                  const actionItems: RowActionItem[] = [];
+                  if (canEditAccount) {
+                    actionItems.push({
+                      label: "Reset Password",
+                      icon: <KeyRound className="w-3.5 h-3.5" />,
+                      onClick: () => {
+                        setResetTarget({
+                          accountId: t.account.id,
+                          fullName: t.account.fullName,
+                          username: t.account.username,
+                        });
+                        setResetPassword("");
+                      },
+                    });
+                  }
+                  if (canSuspendAccount) {
+                    const isSuspended = t.account.status === "SUSPENDED";
+                    actionItems.push({
+                      label: isSuspended ? "Activate" : "Suspend",
+                      tone: isSuspended ? "success" : "warning",
+                      onClick: () =>
+                        void handleToggleTeacherStatus(
+                          t.account.id,
+                          t.account.fullName,
+                          t.account.status,
+                        ),
+                    });
+                  }
+
+                  return (
+                    <div
+                      key={t.id}
+                      className="p-4 sm:px-5 sm:py-4 hover:bg-[var(--bg-surface-container)]/35 transition-colors space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-sm">{t.account.fullName}</p>
+                            <StatusBadge status={t.account.status} dot>
+                              {t.account.status}
+                            </StatusBadge>
+                          </div>
+                          <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5 truncate">
                             {t.account.username}
                             {t.account.email ? ` · ${t.account.email}` : ""}
                           </p>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {t.classTeacherAssignments.length > 0 ? (
+                        </div>
+                        <RowActionMenu
+                          items={actionItems}
+                          label={`Actions for ${t.account.fullName}`}
+                          disabled={submitting}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+                        <div
+                          className={
+                            isSubjectTeacherMode ? "lg:col-span-4 space-y-1.5" : "lg:col-span-12 space-y-1.5"
+                          }
+                        >
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Class Assignments ({visibleClassAssignments.length})
+                          </p>
+                          {visibleClassAssignments.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5">
-                              {t.classTeacherAssignments.map((a) => {
+                              {visibleClassAssignments.map((a) => {
                                 const isCompleted = a.academicSession.status === "COMPLETED";
                                 return (
                                   <span
@@ -860,14 +939,40 @@ export default function BranchTeachersPage() {
                               })}
                             </div>
                           ) : (
-                            <span className="text-xs text-[var(--text-muted)]">—</span>
+                            <p className="text-xs text-[var(--text-muted)]">
+                              {hiddenPastClassesCount > 0
+                                ? `None active (${hiddenPastClassesCount} past)`
+                                : "No class assignment"}
+                            </p>
                           )}
-                        </td>
+                        </div>
+
                         {isSubjectTeacherMode && (
-                          <td className="px-5 py-3.5">
-                            {t.teachingAssignments.length > 0 ? (
+                          <div className="lg:col-span-8 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                Subject Allocations ({visibleSubjectAssignments.length})
+                              </p>
+                              {visibleSubjectAssignments.length > SUBJECT_PREVIEW_LIMIT && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedSubjects((prev) => ({
+                                      ...prev,
+                                      [t.id]: !prev[t.id],
+                                    }))
+                                  }
+                                  className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+                                >
+                                  {isExpanded
+                                    ? "Show less"
+                                    : `Show all (${visibleSubjectAssignments.length})`}
+                                </button>
+                              )}
+                            </div>
+                            {visibleSubjectAssignments.length > 0 ? (
                               <div className="flex flex-wrap gap-1.5">
-                                {t.teachingAssignments.map((a) => {
+                                {shownSubjects.map((a) => {
                                   const isCompleted =
                                     a.classSubject.academicSession?.status === "COMPLETED";
                                   return (
@@ -881,7 +986,8 @@ export default function BranchTeachersPage() {
                                     >
                                       <span>
                                         {isCompleted ? "Prev: " : ""}
-                                        {a.classSubject.schoolClass.name} · {a.classSubject.subject.name}
+                                        {a.classSubject.schoolClass.name} ·{" "}
+                                        {a.classSubject.subject.name}
                                         {isCompleted && a.classSubject.academicSession
                                           ? ` (${a.classSubject.academicSession.name})`
                                           : ""}
@@ -905,59 +1011,34 @@ export default function BranchTeachersPage() {
                                     </span>
                                   );
                                 })}
+                                {overflowCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedSubjects((prev) => ({
+                                        ...prev,
+                                        [t.id]: true,
+                                      }))
+                                    }
+                                    className="px-2 py-0.5 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                  >
+                                    +{overflowCount} more
+                                  </button>
+                                )}
                               </div>
                             ) : (
-                              <span className="text-xs text-[var(--text-muted)]">—</span>
-                            )}
-                          </td>
-                        )}
-                        <td className="px-5 py-3.5">
-                          <StatusBadge status={t.account.status} dot>
-                            {t.account.status}
-                          </StatusBadge>
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            {canEditAccount && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => {
-                                  setResetTarget({
-                                    accountId: t.account.id,
-                                    fullName: t.account.fullName,
-                                    username: t.account.username,
-                                  });
-                                  setResetPassword("");
-                                }}
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                <KeyRound className="w-3 h-3" />
-                                <span>Reset Pwd</span>
-                              </SecondaryButton>
-                            )}
-                            {canSuspendAccount && (
-                              <SecondaryButton
-                                type="button"
-                                disabled={submitting}
-                                onClick={() =>
-                                  void handleToggleTeacherStatus(
-                                    t.account.id,
-                                    t.account.fullName,
-                                    t.account.status,
-                                  )
-                                }
-                                className="py-1 px-2 text-[11px]"
-                              >
-                                {t.account.status === "SUSPENDED" ? "Activate" : "Suspend"}
-                              </SecondaryButton>
+                              <p className="text-xs text-[var(--text-muted)]">
+                                {hiddenPastSubjectsCount > 0
+                                  ? `None active (${hiddenPastSubjectsCount} past)`
+                                  : "No subject allocation"}
+                              </p>
                             )}
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <TablePagination

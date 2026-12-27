@@ -526,11 +526,33 @@ export async function updateScopedAccountStatus(
       });
     }
 
-    return tx.userAccount.update({
+    const account = await tx.userAccount.update({
       where: { id: target.id },
       data: { status },
       select: SAFE_ACCOUNT_SELECT,
     });
+
+    if (account.studentPortalAccount?.id) {
+      if (status === "SUSPENDED") {
+        await tx.student.updateMany({
+          where: {
+            portalAccount: { id: account.studentPortalAccount.id },
+            status: "ACTIVE",
+          },
+          data: { status: "SUSPENDED" },
+        });
+      } else if (status === "ACTIVE") {
+        await tx.student.updateMany({
+          where: {
+            portalAccount: { id: account.studentPortalAccount.id },
+            status: "SUSPENDED",
+          },
+          data: { status: "ACTIVE" },
+        });
+      }
+    }
+
+    return account;
   });
 
   await recordPlatformAudit({
