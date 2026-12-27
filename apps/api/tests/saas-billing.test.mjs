@@ -110,7 +110,7 @@ test(
         },
       );
       // Future Term 2 stays DRAFT (must NOT bill upfront)
-      await ws1.branchHeadClient.request(
+      const termA2 = await ws1.branchHeadClient.request(
         "POST",
         `/api/v1/academics/sessions/${sessA.data.session.id}/terms`,
         {
@@ -385,6 +385,74 @@ test(
       const afterPriceUpdate = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
       assert.equal(afterPriceUpdate.data.periods[0].chargesTotalMinor, 200000);
       assert.equal(afterPriceUpdate.data.applicablePricing.unitPriceMinor, 75000);
+
+      // Combined multi-term payment test: activate Term 2 and Term 3 -> pay ALL outstanding fees at once
+      assert.equal(
+        (
+          await ws1.branchHeadClient.request(
+            "POST",
+            `/api/v1/academics/terms/${termA2.data.term.id}/activate`,
+            { completePreviousActive: true },
+          )
+        ).status,
+        200,
+      );
+
+      const termA3 = await ws1.branchHeadClient.request(
+        "POST",
+        `/api/v1/academics/sessions/${sessA.data.session.id}/terms`,
+        {
+          name: "Third Term",
+          sequenceNumber: 3,
+          startDate: "2027-04-20",
+          endDate: "2027-07-20",
+        },
+      );
+      assert.equal(termA3.status, 201);
+      assert.equal(
+        (
+          await ws1.branchHeadClient.request(
+            "POST",
+            `/api/v1/academics/terms/${termA3.data.term.id}/activate`,
+            { completePreviousActive: true },
+          )
+        ).status,
+        200,
+      );
+
+      const multiTermUnpaid = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const t2Out =
+        multiTermUnpaid.data.periods.find((p) => p.termSequence === 2)?.outstandingBalanceMinor ?? 0;
+      const t3Out =
+        multiTermUnpaid.data.periods.find((p) => p.termSequence === 3)?.outstandingBalanceMinor ?? 0;
+      assert.ok(t2Out > 0);
+      assert.ok(t3Out > 0);
+
+      const combinedPayRes = await ws1.orgClient.request(
+        "POST",
+        "/api/v1/saas/org/billing/payments/initiate",
+        {
+          providerCode: "MANUAL_BANK_TRANSFER",
+          idempotencyKey: `comb-pay-${randomUUID()}`,
+        },
+      );
+      assert.equal(combinedPayRes.status, 201);
+      assert.equal(combinedPayRes.data.payments.length, 2);
+      assert.equal(combinedPayRes.data.totalAmountMinor, t2Out + t3Out);
+
+      const confirmCombined = await ws1.platClient.request(
+        "POST",
+        `/api/v1/saas/platform/payments/${combinedPayRes.data.payments[0].id}/confirm`,
+        { verifiedEvidenceReference: "NIBSS-BATCH-ALL-001" },
+      );
+      assert.equal(confirmCombined.status, 200);
+      assert.equal(confirmCombined.data.settledBatchCount, 2);
+
+      const afterCombinedPaid = await ws1.orgClient.request("GET", "/api/v1/saas/org/billing");
+      for (const p of afterCombinedPaid.data.periods) {
+        assert.equal(p.outstandingBalanceMinor, 0);
+        assert.equal(p.status, "PAID");
+      }
 
       // Org 2 uses its private negotiated 20% discount (75000 -> 60000) and CANNOT see confidential internal notes!
       const sessOrg2 = await ws2.branchHeadClient.request("POST", "/api/v1/academics/sessions", {

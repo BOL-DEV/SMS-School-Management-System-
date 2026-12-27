@@ -89,6 +89,15 @@ export const initiateTermPaymentSchema = z.object({
 });
 export type InitiateTermPaymentDto = z.infer<typeof initiateTermPaymentSchema>;
 
+export const initiateCombinedOrgPaymentSchema = z.object({
+  organizationId: z.string().uuid().optional(),
+  periodIds: z.array(z.string().uuid()).min(1).max(30).optional(),
+  amountMinor: z.number().int().positive().optional(),
+  providerCode: z.string().trim().min(2).max(40).default("MANUAL_BANK_TRANSFER"),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
+});
+export type InitiateCombinedOrgPaymentDto = z.infer<typeof initiateCombinedOrgPaymentSchema>;
+
 export const confirmTermPaymentSchema = z.object({
   verifiedEvidenceReference: z
     .string()

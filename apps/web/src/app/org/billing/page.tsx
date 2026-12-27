@@ -202,30 +202,67 @@ export default function OrganizationBillingPage() {
     }
   };
 
+  const unpaidPeriodsForPayment = useMemo(() => {
+    const selectedUnpaid = selectedPeriods.filter((p) => p.outstandingBalanceMinor > 0);
+    if (selectedUnpaid.length > 0) return selectedUnpaid;
+    return (billing?.periods ?? []).filter((p) => p.outstandingBalanceMinor > 0);
+  }, [selectedPeriods, billing]);
+
+  const totalUnpaidForPaymentMinor = useMemo(
+    () => unpaidPeriodsForPayment.reduce((sum, p) => sum + p.outstandingBalanceMinor, 0),
+    [unpaidPeriodsForPayment],
+  );
+
   const handleInitiatePayment = async (e: FormEvent) => {
     e.preventDefault();
-    const targetPeriodId = payPeriodId || selectedPeriods[0]?.id;
-    if (!targetPeriodId) return;
+    const isAllOutstanding = payPeriodId === "ALL_OUTSTANDING";
+    const targetPeriodId = isAllOutstanding
+      ? undefined
+      : payPeriodId || selectedPeriods[0]?.id;
+    if (!isAllOutstanding && !targetPeriodId) return;
     setSubmitting(true);
     try {
       const amountMinor = parseDecimalToMinor(payAmountMajor);
-      const res = await apiFetch<{
-        payment: { paymentReference: string };
-        initiation?: { instructions?: string };
-      }>(`/api/v1/saas/org/billing/periods/${targetPeriodId}/payments/initiate`, {
-        method: "POST",
-        body: JSON.stringify({
-          amountMinor,
-          providerCode: payProvider,
-        }),
-      });
-      setPayModalOpen(false);
-      setPayAmountMajor("");
-      setHistoryTab("payments");
-      feedback.success(
-        res.initiation?.instructions ??
-          `Payment reference ${res.payment.paymentReference} created (PENDING verification).`,
-      );
+      if (isAllOutstanding) {
+        const res = await apiFetch<{
+          groupReference: string;
+          initiation?: { instructions?: string };
+        }>("/api/v1/saas/org/billing/payments/initiate", {
+          method: "POST",
+          body: JSON.stringify({
+            ...(unpaidPeriodsForPayment.length > 0
+              ? { periodIds: unpaidPeriodsForPayment.map((p) => p.id) }
+              : {}),
+            amountMinor,
+            providerCode: payProvider,
+          }),
+        });
+        setPayModalOpen(false);
+        setPayAmountMajor("");
+        setHistoryTab("payments");
+        feedback.success(
+          res.initiation?.instructions ??
+            `Combined payment reference ${res.groupReference} created (PENDING verification).`,
+        );
+      } else {
+        const res = await apiFetch<{
+          payment: { paymentReference: string };
+          initiation?: { instructions?: string };
+        }>(`/api/v1/saas/org/billing/periods/${targetPeriodId}/payments/initiate`, {
+          method: "POST",
+          body: JSON.stringify({
+            amountMinor,
+            providerCode: payProvider,
+          }),
+        });
+        setPayModalOpen(false);
+        setPayAmountMajor("");
+        setHistoryTab("payments");
+        feedback.success(
+          res.initiation?.instructions ??
+            `Payment reference ${res.payment.paymentReference} created (PENDING verification).`,
+        );
+      }
       await loadBilling();
     } catch (err) {
       feedback.error(
@@ -316,12 +353,16 @@ export default function OrganizationBillingPage() {
                   disabled={selectedPeriods.length === 0}
                   disabledReason="Select at least one billing term first."
                   onClick={() => {
-                    const target =
-                      selectedPeriods.find((p) => p.outstandingBalanceMinor > 0) ??
-                      selectedPeriods[0];
-                    if (target) {
-                      setPayPeriodId(target.id);
-                      setPayAmountMajor((target.outstandingBalanceMinor / 100).toFixed(2));
+                    if (unpaidPeriodsForPayment.length > 0) {
+                      setPayPeriodId("ALL_OUTSTANDING");
+                      setPayAmountMajor((totalUnpaidForPaymentMinor / 100).toFixed(2));
+                      setPayModalOpen(true);
+                      return;
+                    }
+                    const fallbackTarget = selectedPeriods[0] ?? billing.periods[0];
+                    if (fallbackTarget) {
+                      setPayPeriodId(fallbackTarget.id);
+                      setPayAmountMajor((fallbackTarget.outstandingBalanceMinor / 100).toFixed(2));
                       setPayModalOpen(true);
                     }
                   }}
@@ -648,28 +689,60 @@ export default function OrganizationBillingPage() {
         subtitle="Creates a pending payment reference. Balances decrease only after verified settlement."
       >
         <form onSubmit={handleInitiatePayment} autoComplete="off" className="space-y-4">
-          {selectedPeriods.length > 1 && (
-            <div className="space-y-1">
+          {(unpaidPeriodsForPayment.length > 0 || selectedPeriods.length > 1) && (
+            <div className="space-y-1.5">
               <label className="text-xs font-semibold">Billing Term</label>
               <select
                 value={payPeriodId}
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setPayPeriodId(nextId);
-                  const matched = selectedPeriods.find((p) => p.id === nextId);
+                  if (nextId === "ALL_OUTSTANDING") {
+                    setPayAmountMajor((totalUnpaidForPaymentMinor / 100).toFixed(2));
+                    return;
+                  }
+                  const matched =
+                    selectedPeriods.find((p) => p.id === nextId) ??
+                    billing?.periods.find((p) => p.id === nextId);
                   if (matched) {
                     setPayAmountMajor((matched.outstandingBalanceMinor / 100).toFixed(2));
                   }
                 }}
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
-                {selectedPeriods.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.displayName} — Outstanding:{" "}
-                    {formatMinorCurrency(p.outstandingBalanceMinor, p.currencyCode)}
+                {unpaidPeriodsForPayment.length > 0 && (
+                  <option value="ALL_OUTSTANDING">
+                    All Outstanding Terms ({unpaidPeriodsForPayment.length}) — Total:{" "}
+                    {formatMinorCurrency(
+                      totalUnpaidForPaymentMinor,
+                      billingSummary.currencyCode,
+                    )}
                   </option>
-                ))}
+                )}
+                {(selectedPeriods.length > 0 ? selectedPeriods : billing?.periods ?? []).map(
+                  (p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.displayName} — Outstanding:{" "}
+                      {formatMinorCurrency(p.outstandingBalanceMinor, p.currencyCode)}
+                    </option>
+                  ),
+                )}
               </select>
+              {payPeriodId === "ALL_OUTSTANDING" && unpaidPeriodsForPayment.length > 1 && (
+                <div className="p-2.5 rounded-[var(--radius-md)] bg-[var(--bg-surface-container)]/60 border border-[var(--border-subtle)] space-y-1 text-[11px]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Combined settlement breakdown ({unpaidPeriodsForPayment.length} terms):
+                  </p>
+                  {unpaidPeriodsForPayment.map((p) => (
+                    <div key={p.id} className="flex justify-between text-[var(--text-muted)]">
+                      <span>{p.displayName}</span>
+                      <span className="font-mono-tabular">
+                        {formatMinorCurrency(p.outstandingBalanceMinor, p.currencyCode)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <div className="space-y-1">

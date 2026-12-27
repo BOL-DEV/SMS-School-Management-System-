@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   type AuthAccountDto,
   type ConfirmTermPaymentDto,
+  type InitiateCombinedOrgPaymentDto,
   type InitiateTermPaymentDto,
   type IssueBillingCreditDto,
   type SetPlatformPricingDto,
@@ -1481,6 +1482,282 @@ export async function initiateTermPayment(
   };
 }
 
+export async function initiateCombinedOrgPayment(
+  actor: AuthAccountDto,
+  input: InitiateCombinedOrgPaymentDto,
+) {
+  const prisma = getPrismaClient();
+
+  let targetOrgId = input.organizationId ?? actor.organizationId ?? null;
+  if (!targetOrgId && input.periodIds && input.periodIds.length > 0) {
+    const first = await prisma.organizationBillingPeriod.findUnique({
+      where: { id: input.periodIds[0] },
+      select: { organizationId: true },
+    });
+    targetOrgId = first?.organizationId ?? null;
+  }
+  if (!targetOrgId) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, "Organization context is required");
+  }
+  assertOrganizationAccess(actor, targetOrgId);
+
+  if (input.idempotencyKey) {
+    const existingBatch = await prisma.termBillingPayment.findMany({
+      where: {
+        organizationId: targetOrgId,
+        idempotencyKey: { startsWith: `${input.idempotencyKey}:` },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    if (existingBatch.length > 0) {
+      return {
+        idempotentReplay: true,
+        groupReference:
+          ((existingBatch[0]!.metadataJson as Record<string, unknown> | null)?.batchReference as
+            | string
+            | undefined) ?? existingBatch[0]!.paymentReference,
+        totalAmountMinor: existingBatch.reduce((acc, p) => acc + toMinorNumber(p.amountMinor), 0),
+        payments: existingBatch.map((p) => ({
+          ...p,
+          amountMinor: toMinorNumber(p.amountMinor),
+        })),
+      };
+    }
+  }
+
+  const org = await prisma.schoolOrganization.findUnique({
+    where: { id: targetOrgId },
+    select: { id: true, name: true },
+  });
+  if (!org) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
+  }
+
+  const candidatePeriods = await prisma.organizationBillingPeriod.findMany({
+    where: {
+      organizationId: targetOrgId,
+      ...(input.periodIds && input.periodIds.length > 0
+        ? { id: { in: input.periodIds } }
+        : {}),
+    },
+    orderBy: [{ termSequence: "asc" }, { periodCode: "asc" }],
+  });
+  if (candidatePeriods.length === 0) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "No billing periods found for organization");
+  }
+  if (
+    input.periodIds &&
+    input.periodIds.length > 0 &&
+    candidatePeriods.length !== new Set(input.periodIds).size
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "One or more selected billing periods do not belong to this organization",
+    );
+  }
+
+  const periodSnapshots = await prisma.$transaction(async (tx) => {
+    const out = [];
+    for (const p of candidatePeriods) {
+      const snap = await buildPeriodStatementSnapshotTx(tx, p.id);
+      out.push({
+        period: p,
+        outstandingMinor: toMinorNumber(snap.summary.outstandingBalanceMinor),
+      });
+    }
+    return out;
+  });
+
+  const unpaidSnapshots = periodSnapshots.filter((x) => x.outstandingMinor > 0);
+  const targets =
+    unpaidSnapshots.length > 0
+      ? unpaidSnapshots
+      : [periodSnapshots[periodSnapshots.length - 1]!];
+
+  const totalOutstandingMinor = unpaidSnapshots.reduce((sum, x) => sum + x.outstandingMinor, 0);
+  const totalPayMinor = input.amountMinor ?? totalOutstandingMinor;
+  if (totalPayMinor <= 0) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "No outstanding billing balance found. Enter a positive amount for advance credit.",
+    );
+  }
+
+  const allocations: Array<{
+    period: (typeof candidatePeriods)[number];
+    amountMinor: number;
+  }> = [];
+  let remaining = totalPayMinor;
+  for (let i = 0; i < targets.length; i += 1) {
+    if (remaining <= 0) break;
+    const item = targets[i]!;
+    const isLast = i === targets.length - 1;
+    const alloc = isLast
+      ? remaining
+      : Math.min(remaining, Math.max(0, item.outstandingMinor));
+    if (alloc > 0) {
+      allocations.push({ period: item.period, amountMinor: alloc });
+      remaining -= alloc;
+    }
+  }
+
+  const primaryPeriod = allocations[0]!.period;
+  const adapter = getPaymentProviderAdapter(input.providerCode);
+  const groupReference = `BLX-GRP-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const profile = await prisma.organizationBillingProfile.findUnique({
+    where: { organizationId: targetOrgId },
+  });
+
+  const adapterResult = await adapter.initiatePayment({
+    organizationId: targetOrgId,
+    organizationBillingPeriodId: primaryPeriod.id,
+    paymentReference: groupReference,
+    amountMinor: totalPayMinor,
+    currencyCode: primaryPeriod.currencyCode,
+    customerEmail: profile?.billingEmail ?? null,
+    customerName: profile?.billingName ?? org.name,
+  });
+
+  const instructionsText =
+    allocations.length > 1
+      ? `${adapterResult.instructions} Combined settlement (${adapterResult.providerReference}) covers ${allocations.length} billing term(s): ${allocations
+          .map((a) => `${a.period.displayName} (${(a.amountMinor / 100).toFixed(2)})`)
+          .join(", ")}.`
+      : adapterResult.instructions;
+
+  const createdPayments = await prisma.$transaction(async (tx) => {
+    const created = [];
+    for (let i = 0; i < allocations.length; i += 1) {
+      const alloc = allocations[i]!;
+      const suffix = allocations.length > 1 ? `-T${i + 1}` : "";
+      const row = await tx.termBillingPayment.create({
+        data: {
+          organizationId: targetOrgId,
+          organizationBillingPeriodId: alloc.period.id,
+          providerCode: adapterResult.providerCode,
+          paymentReference: `${adapterResult.providerReference}${suffix}`,
+          idempotencyKey: input.idempotencyKey ? `${input.idempotencyKey}:${i}` : null,
+          amountMinor: BigInt(alloc.amountMinor),
+          currencyCode: alloc.period.currencyCode,
+          status: "PENDING",
+          initiatedByAccountId: actor.id,
+          metadataJson: {
+            instructions: instructionsText,
+            checkoutUrl: adapterResult.checkoutUrl,
+            requiresManualConfirmation: adapterResult.requiresManualConfirmation,
+            ...(allocations.length > 1
+              ? {
+                  batchReference: adapterResult.providerReference,
+                  batchTotalMinor: totalPayMinor,
+                  allocatedPeriodsCount: allocations.length,
+                }
+              : {}),
+            ...(adapterResult.metadata ?? {}),
+          },
+        },
+      });
+      created.push(row);
+    }
+    return created;
+  });
+
+  return {
+    idempotentReplay: false,
+    groupReference: adapterResult.providerReference,
+    totalAmountMinor: totalPayMinor,
+    payments: createdPayments.map((p) => ({
+      ...p,
+      amountMinor: toMinorNumber(p.amountMinor),
+    })),
+    initiation: {
+      ...adapterResult,
+      instructions: instructionsText,
+    },
+  };
+}
+
+async function settleTermBillingPaymentTx(
+  tx: DbTx,
+  actorId: string,
+  payment: {
+    id: string;
+    organizationId: string;
+    organizationBillingPeriodId: string;
+    paymentReference: string;
+    providerTransactionId: string | null;
+    amountMinor: bigint;
+    currencyCode: string;
+  },
+  input: ConfirmTermPaymentDto,
+) {
+  const updatedPayment = await tx.termBillingPayment.update({
+    where: { id: payment.id },
+    data: {
+      status: "SUCCESS",
+      verifiedEvidenceReference: input.verifiedEvidenceReference,
+      providerTransactionId: input.providerTransactionId ?? payment.providerTransactionId,
+      confirmedByAccountId: actorId,
+      resolvedAt: new Date(),
+    },
+  });
+
+  await tx.billingLedgerEntry.create({
+    data: {
+      organizationId: payment.organizationId,
+      organizationBillingPeriodId: payment.organizationBillingPeriodId,
+      termBillingPaymentId: payment.id,
+      entryType: "PAYMENT_RECEIVED",
+      amountMinor: payment.amountMinor,
+      currencyCode: payment.currencyCode,
+      description: `Verified payment confirmed (${payment.paymentReference})`,
+      sourceReference: input.verifiedEvidenceReference,
+      idempotencyKey: `payment-confirm:${payment.id}`,
+      actorAccountId: actorId,
+    },
+  });
+
+  await recalculatePeriodStatusTx(tx, payment.organizationBillingPeriodId);
+  const snapshot = await buildPeriodStatementSnapshotTx(tx, payment.organizationBillingPeriodId);
+
+  const existingDocCount = await tx.termBillingDocument.count({
+    where: { organizationId: payment.organizationId },
+  });
+  const docNumber = `RCP-${snapshot.period.periodCode}-${String(existingDocCount + 1).padStart(
+    4,
+    "0",
+  )}`;
+
+  const receipt = await tx.termBillingDocument.create({
+    data: {
+      organizationId: payment.organizationId,
+      organizationBillingPeriodId: payment.organizationBillingPeriodId,
+      termBillingPaymentId: payment.id,
+      documentType: "RECEIPT",
+      documentNumber: docNumber,
+      currencyCode: payment.currencyCode,
+      studentCountSnapshot: snapshot.studentCount,
+      chargesTotalMinor: snapshot.summary.chargesTotalMinor,
+      creditsTotalMinor: snapshot.summary.creditsTotalMinor,
+      paymentsTotalMinor: snapshot.summary.paymentsTotalMinor,
+      balanceDueMinor: snapshot.summary.outstandingBalanceMinor,
+      availableCreditMinor: snapshot.summary.availableCreditMinor,
+      snapshotJson: {
+        documentType: "RECEIPT",
+        paymentReference: payment.paymentReference,
+        amountPaidMinor: toMinorNumber(payment.amountMinor),
+        verifiedEvidenceReference: input.verifiedEvidenceReference,
+        branchBreakdown: snapshot.branchBreakdown,
+        billingProfile: snapshot.billingProfile,
+      },
+      issuedByAccountId: actorId,
+    },
+  });
+
+  return { updatedPayment, receipt };
+}
+
 export async function confirmTermPayment(
   actor: AuthAccountDto,
   paymentId: string,
@@ -1525,79 +1802,48 @@ export async function confirmTermPayment(
       );
     }
 
-    const updatedPayment = await tx.termBillingPayment.update({
-      where: { id: payment.id },
-      data: {
-        status: "SUCCESS",
-        verifiedEvidenceReference: input.verifiedEvidenceReference,
-        providerTransactionId: input.providerTransactionId ?? payment.providerTransactionId,
-        confirmedByAccountId: actor.id,
-        resolvedAt: new Date(),
-      },
-    });
+    const batchReference = (payment.metadataJson as Record<string, unknown> | null)?.batchReference;
+    const siblingPayments =
+      typeof batchReference === "string" && batchReference.trim()
+        ? await tx.termBillingPayment.findMany({
+            where: {
+              organizationId: payment.organizationId,
+              status: { in: ["PENDING", "INITIATED"] },
+              metadataJson: { path: ["batchReference"], equals: batchReference },
+            },
+            orderBy: { createdAt: "asc" },
+          })
+        : [payment];
 
-    await tx.billingLedgerEntry.create({
-      data: {
-        organizationId: payment.organizationId,
-        organizationBillingPeriodId: payment.organizationBillingPeriodId,
-        termBillingPaymentId: payment.id,
-        entryType: "PAYMENT_RECEIVED",
-        amountMinor: payment.amountMinor,
-        currencyCode: payment.currencyCode,
-        description: `Verified payment confirmed (${payment.paymentReference})`,
-        sourceReference: input.verifiedEvidenceReference,
-        idempotencyKey: `payment-confirm:${payment.id}`,
-        actorAccountId: actor.id,
-      },
-    });
+    const targets = siblingPayments.some((p) => p.id === payment.id)
+      ? siblingPayments
+      : [payment, ...siblingPayments];
 
-    await recalculatePeriodStatusTx(tx, payment.organizationBillingPeriodId);
-    const snapshot = await buildPeriodStatementSnapshotTx(tx, payment.organizationBillingPeriodId);
+    let primarySettled: Awaited<ReturnType<typeof settleTermBillingPaymentTx>> | null = null;
+    const settledBatchCount = targets.length;
 
-    const existingDocCount = await tx.termBillingDocument.count({
-      where: { organizationId: payment.organizationId },
-    });
-    const docNumber = `RCP-${snapshot.period.periodCode}-${String(existingDocCount + 1).padStart(
-      4,
-      "0",
-    )}`;
+    for (const target of targets) {
+      const settled = await settleTermBillingPaymentTx(tx, actor.id, target, input);
+      if (target.id === payment.id) {
+        primarySettled = settled;
+      }
+    }
 
-    const receipt = await tx.termBillingDocument.create({
-      data: {
-        organizationId: payment.organizationId,
-        organizationBillingPeriodId: payment.organizationBillingPeriodId,
-        termBillingPaymentId: payment.id,
-        documentType: "RECEIPT",
-        documentNumber: docNumber,
-        currencyCode: payment.currencyCode,
-        studentCountSnapshot: snapshot.studentCount,
-        chargesTotalMinor: snapshot.summary.chargesTotalMinor,
-        creditsTotalMinor: snapshot.summary.creditsTotalMinor,
-        paymentsTotalMinor: snapshot.summary.paymentsTotalMinor,
-        balanceDueMinor: snapshot.summary.outstandingBalanceMinor,
-        availableCreditMinor: snapshot.summary.availableCreditMinor,
-        snapshotJson: {
-          documentType: "RECEIPT",
-          paymentReference: payment.paymentReference,
-          amountPaidMinor: toMinorNumber(payment.amountMinor),
-          verifiedEvidenceReference: input.verifiedEvidenceReference,
-          branchBreakdown: snapshot.branchBreakdown,
-          billingProfile: snapshot.billingProfile,
-        },
-        issuedByAccountId: actor.id,
-      },
-    });
-
+    const chosen = primarySettled!;
     return {
       alreadyConfirmed: false,
-      payment: { ...updatedPayment, amountMinor: toMinorNumber(updatedPayment.amountMinor) },
+      settledBatchCount,
+      payment: {
+        ...chosen.updatedPayment,
+        amountMinor: toMinorNumber(chosen.updatedPayment.amountMinor),
+      },
       receipt: {
-        ...receipt,
-        chargesTotalMinor: toMinorNumber(receipt.chargesTotalMinor),
-        creditsTotalMinor: toMinorNumber(receipt.creditsTotalMinor),
-        paymentsTotalMinor: toMinorNumber(receipt.paymentsTotalMinor),
-        balanceDueMinor: toMinorNumber(receipt.balanceDueMinor),
-        availableCreditMinor: toMinorNumber(receipt.availableCreditMinor),
+        ...chosen.receipt,
+        chargesTotalMinor: toMinorNumber(chosen.receipt.chargesTotalMinor),
+        creditsTotalMinor: toMinorNumber(chosen.receipt.creditsTotalMinor),
+        paymentsTotalMinor: toMinorNumber(chosen.receipt.paymentsTotalMinor),
+        balanceDueMinor: toMinorNumber(chosen.receipt.balanceDueMinor),
+        availableCreditMinor: toMinorNumber(chosen.receipt.availableCreditMinor),
       },
     };
   });

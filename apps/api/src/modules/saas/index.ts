@@ -3,6 +3,7 @@ import {
   confirmTermPaymentSchema,
   endPricingAgreementSchema,
   failTermPaymentSchema,
+  initiateCombinedOrgPaymentSchema,
   initiateTermPaymentSchema,
   issueBillingCreditSchema,
   PERMISSIONS,
@@ -27,6 +28,7 @@ import {
   getOrganizationBillingOverview,
   getOrganizationBillingProfile,
   getPlatformPricingOverview,
+  initiateCombinedOrgPayment,
   initiateTermPayment,
   issueBillingCredit,
   listPlatformOrganizationsBilling,
@@ -401,6 +403,21 @@ router.get(
         String(req.params.documentId),
       );
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/org/billing/payments/initiate",
+  requirePermission(PERMISSIONS.SUBSCRIPTION_MANAGE, PERMISSIONS.PLATFORM_BILLING_MANAGE),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = initiateCombinedOrgPaymentSchema.parse(req.body);
+      const result = await initiateCombinedOrgPayment(authReq.auth!.account, input);
+      res.status(201).json(result);
     } catch (error) {
       next(error);
     }
