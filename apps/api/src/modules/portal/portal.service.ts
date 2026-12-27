@@ -427,23 +427,25 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
         })
       : [];
 
-    const offeredSubjects = enroll.classPlacements[0]
-      ? await prisma.classSubject.findMany({
-          where: {
-            branchId,
-            schoolClassId: enroll.classPlacements[0].schoolClassId,
-            academicSessionId: enroll.academicSessionId,
-            status: "ACTIVE",
-          },
-          include: {
-            subject: { select: { id: true, code: true, name: true } },
-          },
-          orderBy: [{ displayOrder: "asc" }, { subject: { name: "asc" } }],
-        })
-      : [];
+    const offeredSubjects =
+      enroll.classPlacements[0] && enroll.status !== "WITHDRAWN"
+        ? await prisma.classSubject.findMany({
+            where: {
+              branchId,
+              schoolClassId: enroll.classPlacements[0].schoolClassId,
+              academicSessionId: enroll.academicSessionId,
+              status: "ACTIVE",
+            },
+            include: {
+              subject: { select: { id: true, code: true, name: true } },
+            },
+            orderBy: [{ displayOrder: "asc" }, { subject: { name: "asc" } }],
+          })
+        : [];
 
     enrollmentOverviews.push({
       enrollmentId: enroll.id,
+      enrollmentStatus: enroll.status,
       academicSession: enroll.academicSession,
       currentClass: enroll.classPlacements[0]
         ? `${enroll.classPlacements[0].schoolClass.name}${
@@ -518,6 +520,7 @@ export async function getOwnStudentPortalOverview(actor: AuthAccountDto) {
       admissionNumber: portalAccount.student.admissionNumber,
       firstName: portalAccount.student.firstName,
       lastName: portalAccount.student.lastName,
+      status: portalAccount.student.status,
       gender: portalAccount.student.gender,
       dateOfBirth: portalAccount.student.dateOfBirth
         ? portalAccount.student.dateOfBirth.toISOString().slice(0, 10)

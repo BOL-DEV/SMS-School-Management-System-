@@ -73,6 +73,7 @@ interface OfferedSubjectRow {
 
 interface StudentEnrollmentOverview {
   enrollmentId: string;
+  enrollmentStatus?: string;
   academicSession: { id: string; name: string; status: string };
   currentClass: string | null;
   offeredSubjects?: OfferedSubjectRow[];
@@ -91,6 +92,7 @@ interface StudentOverviewDto {
     admissionNumber: string;
     firstName: string;
     lastName: string;
+    status?: string;
     gender?: string | null;
     dateOfBirth?: string | null;
     email?: string | null;
@@ -512,13 +514,17 @@ function StudentPortalContent() {
             aria-label="Select Academic Session"
             className="w-full sm:w-auto px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-mono-tabular"
           >
-            {overview.enrollments.map((enr) => {
+            {overview.enrollments.map((enr, idx) => {
               const tag =
-                enr.academicSession.status === "ACTIVE"
-                  ? "Active"
-                  : enr.academicSession.status === "DRAFT"
-                    ? "Upcoming"
-                    : "Past";
+                enr.enrollmentStatus === "WITHDRAWN"
+                  ? "Withdrawn"
+                  : overview.student.status === "GRADUATED" && idx === 0
+                    ? "Graduated"
+                    : enr.academicSession.status === "ACTIVE"
+                      ? "Active"
+                      : enr.academicSession.status === "DRAFT"
+                        ? "Upcoming"
+                        : "Past";
               return (
                 <option key={enr.enrollmentId} value={enr.enrollmentId}>
                   {enr.academicSession.name} · {enr.currentClass ?? "Previous Class"} ({tag})
@@ -551,9 +557,33 @@ function StudentPortalContent() {
                     <h1 className="text-base sm:text-xl font-bold tracking-tight truncate">
                       Welcome back, {overview.student.firstName} {overview.student.lastName}
                     </h1>
-                    <StatusBadge status="ENROLLED" dot>
-                      Enrolled
-                    </StatusBadge>
+                    {(() => {
+                      const isWithdrawn = activeEnrollment?.enrollmentStatus === "WITHDRAWN";
+                      const isGraduated = !isWithdrawn && overview.student.status === "GRADUATED";
+                      const isCompleted =
+                        !isWithdrawn &&
+                        !isGraduated &&
+                        activeEnrollment?.enrollmentStatus === "COMPLETED";
+                      const statusKey = isWithdrawn
+                        ? "WITHDRAWN"
+                        : isGraduated
+                          ? "GRADUATED"
+                          : isCompleted
+                            ? "COMPLETED"
+                            : "ENROLLED";
+                      const statusLabel = isWithdrawn
+                        ? "Withdrawn"
+                        : isGraduated
+                          ? "Graduated"
+                          : isCompleted
+                            ? "Completed"
+                            : "Enrolled";
+                      return (
+                        <StatusBadge status={statusKey} dot>
+                          {statusLabel}
+                        </StatusBadge>
+                      );
+                    })()}
                   </div>
                   <p className="font-mono-tabular text-[11px] sm:text-xs text-[var(--text-muted)] leading-relaxed">
                     {activeEnrollment?.currentClass ?? "Student Record"} ·{" "}
@@ -572,7 +602,13 @@ function StudentPortalContent() {
                 <KpiCard
                   label="Class in Session"
                   value={activeEnrollment.currentClass ?? "Previous Class"}
-                  subtext={activeEnrollment.academicSession.name}
+                  subtext={
+                    activeEnrollment.enrollmentStatus === "WITHDRAWN"
+                      ? `${activeEnrollment.academicSession.name} · Withdrawn`
+                      : overview.student.status === "GRADUATED"
+                        ? `${activeEnrollment.academicSession.name} · Graduated`
+                        : activeEnrollment.academicSession.name
+                  }
                   icon={<GraduationCap className="w-4 h-4" />}
                 />
                 <KpiCard
@@ -667,7 +703,9 @@ function StudentPortalContent() {
               >
                 {combinedBreakdown.offeredRows.length === 0 ? (
                   <div className="p-4 sm:p-6 text-xs text-[var(--text-muted)]">
-                    No subjects assigned to your class yet.
+                    {activeEnrollment.enrollmentStatus === "WITHDRAWN"
+                      ? "Enrollment withdrawn for this session — published report cards remain accessible."
+                      : "No subjects assigned to your class yet."}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">

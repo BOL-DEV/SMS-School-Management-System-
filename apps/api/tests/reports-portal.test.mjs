@@ -259,6 +259,8 @@ test(
       const stuOverview = await stuAClient.request("GET", "/api/v1/portal/me/overview");
       assert.equal(stuOverview.status, 200);
       assert.equal(stuOverview.data.student.id, stuAId);
+      assert.equal(stuOverview.data.student.status, "ACTIVE");
+      assert.equal(stuOverview.data.enrollments[0].enrollmentStatus, "ACTIVE");
       assert.deepEqual(stuOverview.data.positionPolicy, {
         showSubjectPosition: false,
         showClassPosition: false,
