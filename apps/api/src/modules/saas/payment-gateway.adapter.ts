@@ -42,6 +42,60 @@ export interface BillingPaymentProviderAdapter {
   ): Promise<VerifiedWebhookEventPayload>;
 }
 
+const simulatedCheckoutAdapter: BillingPaymentProviderAdapter = {
+  providerCode: "SIMULATED_CHECKOUT",
+  displayName: "Simulated Online Checkout (Test Card / Paystack)",
+  onlineCheckoutSupported: true,
+  async initiatePayment(req) {
+    return {
+      providerCode: "SIMULATED_CHECKOUT",
+      providerReference: req.paymentReference,
+      checkoutUrl: `#simulated-checkout:${req.paymentReference}`,
+      requiresManualConfirmation: false,
+      instructions:
+        `Simulated online checkout ready for reference ${req.paymentReference}. Complete simulation in checkout modal to test instant settlement.`,
+      metadata: {
+        mode: "SIMULATED_ONLINE_GATEWAY",
+        onlineGatewaySelected: true,
+      },
+    };
+  },
+  async verifyWebhookAndParse(_headers, rawBody) {
+    const body = (rawBody && typeof rawBody === "object" ? rawBody : {}) as Record<
+      string,
+      unknown
+    >;
+    const providerEventId =
+      typeof body.eventId === "string" && body.eventId.trim()
+        ? body.eventId.trim()
+        : `sim-evt-${Date.now()}`;
+    const paymentReference =
+      typeof body.paymentReference === "string" ? body.paymentReference.trim() : "";
+    if (!paymentReference) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        "Simulated webhook payload requires paymentReference",
+      );
+    }
+    const outcome = body.outcome === "FAILED" ? "FAILED" : "SUCCEEDED";
+    return {
+      providerEventId,
+      eventType: outcome === "SUCCEEDED" ? "charge.success" : "charge.failed",
+      paymentReference,
+      providerTransactionId:
+        typeof body.txnId === "string" && body.txnId.trim()
+          ? body.txnId.trim()
+          : `SIM-TXN-${Date.now()}`,
+      outcome,
+      failureReason:
+        typeof body.failureReason === "string" ? body.failureReason.trim() : undefined,
+      payloadHash: `sim-${providerEventId}-${paymentReference}-${outcome}`,
+      rawPayload: body,
+    };
+  },
+};
+
 const manualTransferAdapter: BillingPaymentProviderAdapter = {
   providerCode: "MANUAL_BANK_TRANSFER",
   displayName: "Manual / Bank Transfer Verification",
@@ -91,6 +145,7 @@ const unselectedGatewayAdapter: BillingPaymentProviderAdapter = {
 };
 
 const adapterRegistry = new Map<string, BillingPaymentProviderAdapter>([
+  [simulatedCheckoutAdapter.providerCode, simulatedCheckoutAdapter],
   [manualTransferAdapter.providerCode, manualTransferAdapter],
   [unselectedGatewayAdapter.providerCode, unselectedGatewayAdapter],
 ]);

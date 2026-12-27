@@ -19,7 +19,10 @@ import {
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { recordPlatformAudit, type AuditSeverity } from "../platform/audit.service.js";
-import { syncActiveEnrollmentsForTermTx } from "../saas/billing.service.js";
+import {
+  assertOrganizationWriteOperationsAllowed,
+  syncActiveEnrollmentsForTermTx,
+} from "../saas/billing.service.js";
 
 async function recordAcademicAudit(
   actor: AuthAccountDto,
@@ -412,6 +415,12 @@ export async function activateSession(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+
+  const branchRecord = await prisma.branch.findUniqueOrThrow({
+    where: { id: branchId },
+    select: { organizationId: true },
+  });
+  await assertOrganizationWriteOperationsAllowed(prisma, branchRecord.organizationId);
 
   const activated = await prisma.$transaction(async (tx) => {
     const target = await tx.academicSession.findFirst({
@@ -953,6 +962,14 @@ export async function setTermStatus(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+
+  if (status === "ACTIVE") {
+    const branchRecord = await prisma.branch.findUniqueOrThrow({
+      where: { id: branchId },
+      select: { organizationId: true },
+    });
+    await assertOrganizationWriteOperationsAllowed(prisma, branchRecord.organizationId);
+  }
 
   const existing = await prisma.academicTerm.findFirst({
     where: { id: termId, branchId },

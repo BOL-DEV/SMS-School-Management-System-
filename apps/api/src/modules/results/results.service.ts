@@ -17,6 +17,7 @@ import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import { tryAutoReleaseClassTermReports } from "../reports/reports.service.js";
+import { assertOrganizationResultAccessAllowed } from "../saas/billing.service.js";
 
 const EDITABLE_SHEET_STATUSES = new Set([
   "DRAFT",
@@ -175,6 +176,12 @@ export async function publishSheetVersionAtomic(
       },
     },
   });
+
+  const branchRecord = await tx.branch.findUniqueOrThrow({
+    where: { id: fullSheet.branchId },
+    select: { organizationId: true },
+  });
+  await assertOrganizationResultAccessAllowed(tx, branchRecord.organizationId);
 
   const nextVersion = fullSheet.currentVersion + 1;
   const publishedAt = new Date();

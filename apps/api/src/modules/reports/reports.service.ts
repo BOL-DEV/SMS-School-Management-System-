@@ -36,6 +36,7 @@ import {
   finalizeAnnualResultForEnrollmentTx,
   resolveGradingBandsForSession,
 } from "../results/cumulative.service.js";
+import { assertOrganizationResultAccessAllowed } from "../saas/billing.service.js";
 import {
   createSignedReportDownloadPath,
   readReportPdfArtifact,
@@ -1308,6 +1309,19 @@ async function resolveOrProvisionActiveTemplateVersionTx(
   };
 }
 
+async function assertBranchResultBillingAllowed(
+  db: Parameters<typeof assertOrganizationResultAccessAllowed>[0],
+  branchId: string,
+) {
+  const b = await db.branch.findUnique({
+    where: { id: branchId },
+    select: { organizationId: true },
+  });
+  if (b) {
+    await assertOrganizationResultAccessAllowed(db, b.organizationId);
+  }
+}
+
 export async function generateReportBatch(
   actor: AuthAccountDto,
   input: GenerateReportBatchDto,
@@ -1315,6 +1329,7 @@ export async function generateReportBatch(
 ) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
+  await assertBranchResultBillingAllowed(prisma, branchId);
 
   const shouldPublish =
     Boolean(options?.forcePublish) ||
@@ -1985,6 +2000,7 @@ export async function tryAutoReleaseClassTermReports(
 export async function listReportCards(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+  await assertBranchResultBillingAllowed(prisma, branchId);
 
   const cards = await prisma.generatedReportCard.findMany({
     where: { branchId },
@@ -2018,6 +2034,7 @@ export async function publishReportCard(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+  await assertBranchResultBillingAllowed(prisma, branchId);
 
   const card = await prisma.$transaction(async (tx) => {
     const existing = await tx.generatedReportCard.findFirst({
@@ -2522,6 +2539,7 @@ export async function generateCustomStudentReportPdf(
   input: GenerateCustomStudentReportPdfDto,
 ): Promise<{ buffer: Buffer; fileName: string }> {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
+  await assertBranchResultBillingAllowed(getPrismaClient(), branchId);
   return buildCustomStudentReportPdfForEnrollment({
     branchId,
     studentEnrollmentId: input.studentEnrollmentId,
@@ -2539,6 +2557,7 @@ export async function getAdminReportCardDownloadUrl(
 ) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
+  await assertBranchResultBillingAllowed(prisma, branchId);
 
   const card = await prisma.generatedReportCard.findFirst({
     where: { id: cardId, branchId },
@@ -2616,6 +2635,7 @@ export async function streamSignedReportPdf(
       },
       branch: {
         select: {
+          organizationId: true,
           name: true,
           address: true,
           phoneNumber: true,
@@ -2628,6 +2648,7 @@ export async function streamSignedReportPdf(
   if (!card || !card.fileStorageKey || card.status === "REVOKED") {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Report card PDF unavailable");
   }
+  await assertOrganizationResultAccessAllowed(prisma, card.branch.organizationId);
 
   // Always render live published subject/assessment breakdown for TERM cards so downloaded cards match portal & custom PDFs
   if (card.reportScope === "TERM" && card.academicTermId) {

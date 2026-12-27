@@ -13,7 +13,10 @@ import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
-import { syncAllActiveTermsForEnrollmentTx } from "../saas/billing.service.js";
+import {
+  assertOrganizationWriteOperationsAllowed,
+  syncAllActiveTermsForEnrollmentTx,
+} from "../saas/billing.service.js";
 
 function subtractOneDayUtc(date: Date): Date {
   return new Date(date.getTime() - 86_400_000);
@@ -146,6 +149,12 @@ export async function getStudentDetail(
 export async function registerStudent(actor: AuthAccountDto, input: RegisterStudentDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
+
+  const branchRecord = await prisma.branch.findUniqueOrThrow({
+    where: { id: branchId },
+    select: { organizationId: true },
+  });
+  await assertOrganizationWriteOperationsAllowed(prisma, branchRecord.organizationId);
 
   const hasBranchCreate =
     actor.permissions.includes("students.create") ||

@@ -483,6 +483,7 @@ model SchoolOrganization {
   termEnrollmentCharges  TermEnrollmentCharge[]         @relation("TermEnrollmentCharge_organizationId_SchoolOrganization")
   billingLedgerEntries   BillingLedgerEntry[]           @relation("BillingLedgerEntry_organizationId_SchoolOrganization")
   billingCredits         BillingCredit[]                @relation("BillingCredit_organizationId_SchoolOrganization")
+  billingCreditRequests  BillingCreditRequest[]         @relation("BillingCreditRequest_organizationId_SchoolOrganization")
   termBillingDocuments   TermBillingDocument[]          @relation("TermBillingDocument_organizationId_SchoolOrganization")
   termBillingPayments    TermBillingPayment[]           @relation("TermBillingPayment_organizationId_SchoolOrganization")
   platformAuditLogs      PlatformAuditLog[]             @relation("PlatformAuditLog_organizationId_SchoolOrganization")
@@ -616,6 +617,8 @@ model UserAccount {
   orgAgreementsEnded                 OrganizationPricingAgreement[] @relation("OrganizationPricingAgreement_endedByAccountId_UserAccount")
   billingLedgerActorEntries          BillingLedgerEntry[]           @relation("BillingLedgerEntry_actorAccountId_UserAccount")
   billingCreditsIssued               BillingCredit[]                @relation("BillingCredit_issuedByAccountId_UserAccount")
+  billingCreditRequestsRequested     BillingCreditRequest[]         @relation("BillingCreditRequest_requestedByAccountId_UserAccount")
+  billingCreditRequestsDecided       BillingCreditRequest[]         @relation("BillingCreditRequest_decidedByAccountId_UserAccount")
   termBillingDocsIssued              TermBillingDocument[]          @relation("TermBillingDocument_issuedByAccountId_UserAccount")
   termPaymentsInitiated              TermBillingPayment[]           @relation("TermBillingPayment_initiatedByAccountId_UserAccount")
   termPaymentsConfirmed              TermBillingPayment[]           @relation("TermBillingPayment_confirmedByAccountId_UserAccount")
@@ -1969,6 +1972,7 @@ model OrganizationBillingPeriod {
   charges              TermEnrollmentCharge[] @relation("TermEnrollmentCharge_organizationBillingPeriodId_OrganizationBillingPeriod")
   ledgerEntries        BillingLedgerEntry[]   @relation("BillingLedgerEntry_organizationBillingPeriodId_OrganizationBillingPeriod")
   credits              BillingCredit[]        @relation("BillingCredit_organizationBillingPeriodId_OrganizationBillingPeriod")
+  creditRequests       BillingCreditRequest[] @relation("BillingCreditRequest_organizationBillingPeriodId_OrganizationBillingPeriod")
   payments             TermBillingPayment[]   @relation("TermBillingPayment_organizationBillingPeriodId_OrganizationBillingPeriod")
   documents            TermBillingDocument[]  @relation("TermBillingDocument_organizationBillingPeriodId_OrganizationBillingPeriod")
 
@@ -2003,6 +2007,7 @@ model TermEnrollmentCharge {
   standardPricingRate         PlatformPricingRate?          @relation("TermEnrollmentCharge_standardPricingRateId_PlatformPricingRate", fields: [standardPricingRateId], references: [id], onDelete: Restrict)
   pricingAgreement            OrganizationPricingAgreement? @relation("TermEnrollmentCharge_pricingAgreementId_OrganizationPricingAgreement", fields: [pricingAgreementId], references: [id], onDelete: Restrict)
   credits                     BillingCredit[]               @relation("BillingCredit_termEnrollmentChargeId_TermEnrollmentCharge")
+  creditRequests              BillingCreditRequest[]        @relation("BillingCreditRequest_termEnrollmentChargeId_TermEnrollmentCharge")
   ledgerEntries               BillingLedgerEntry[]          @relation("BillingLedgerEntry_termEnrollmentChargeId_TermEnrollmentCharge")
 
   @@unique([studentEnrollmentId, academicTermId])
@@ -2035,6 +2040,41 @@ model BillingCredit {
   @@index([organizationBillingPeriodId, createdAt])
   @@index([termEnrollmentChargeId])
   @@map("billing_credit")
+}
+
+enum BillingCreditRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+
+  @@map("billing_credit_request_status")
+}
+
+model BillingCreditRequest {
+  id                          String                     @id @default(uuid()) @db.Uuid
+  organizationId              String                     @map("organization_id") @db.Uuid
+  organizationBillingPeriodId String                     @map("organization_billing_period_id") @db.Uuid
+  termEnrollmentChargeId      String                     @map("term_enrollment_charge_id") @db.Uuid
+  requestedAmountMinor        BigInt                     @map("requested_amount_minor")
+  currencyCode                String                     @default("NGN") @map("currency_code") @db.Char(3)
+  reason                      String                     @db.Text
+  scoredSubjectsCount         Int                        @default(0) @map("scored_subjects_count")
+  publishedSubjectsCount      Int                        @default(0) @map("published_subjects_count")
+  status                      BillingCreditRequestStatus @default(PENDING)
+  decisionNote                String?                    @map("decision_note") @db.Text
+  requestedByAccountId        String                     @map("requested_by_account_id") @db.Uuid
+  decidedByAccountId          String?                    @map("decided_by_account_id") @db.Uuid
+  createdAt                   DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt                   DateTime?                  @map("decided_at") @db.Timestamptz(6)
+  organization                SchoolOrganization         @relation("BillingCreditRequest_organizationId_SchoolOrganization", fields: [organizationId], references: [id], onDelete: Restrict)
+  billingPeriod               OrganizationBillingPeriod  @relation("BillingCreditRequest_organizationBillingPeriodId_OrganizationBillingPeriod", fields: [organizationBillingPeriodId], references: [id], onDelete: Restrict)
+  termEnrollmentCharge        TermEnrollmentCharge       @relation("BillingCreditRequest_termEnrollmentChargeId_TermEnrollmentCharge", fields: [termEnrollmentChargeId], references: [id], onDelete: Restrict)
+  requestedBy                 UserAccount                @relation("BillingCreditRequest_requestedByAccountId_UserAccount", fields: [requestedByAccountId], references: [id], onDelete: Restrict)
+  decidedBy                   UserAccount?               @relation("BillingCreditRequest_decidedByAccountId_UserAccount", fields: [decidedByAccountId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status])
+  @@index([termEnrollmentChargeId])
+  @@map("billing_credit_request")
 }
 
 model TermBillingPayment {

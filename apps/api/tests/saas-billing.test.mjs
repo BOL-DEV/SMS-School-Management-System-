@@ -571,6 +571,149 @@ test(
       } finally {
         unregisterPaymentProviderAdapter("TEST_ADAPTER");
       }
+
+      // Billing Lifecycle (Grace Period vs Overdue Restriction), SIMULATED_CHECKOUT & Withdrawal Credit Requests
+      const ws2St2 = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
+        admissionNumber: `ORG2-ST2-${randomUUID().slice(0, 6)}`,
+        firstName: "Chidi",
+        lastName: "Okafor",
+        initialEnrollment: {
+          academicSessionId: sessOrg2.data.session.id,
+          schoolClassId: clsOrg2.data.schoolClass.id,
+          enrollmentDate: "2026-09-05",
+        },
+      });
+      assert.equal(ws2St2.status, 201);
+
+      const ws2AfterAdd = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const ws2Period = ws2AfterAdd.data.periods[0];
+      assert.ok(ws2Period.outstandingBalanceMinor > 0);
+      assert.equal(ws2AfterAdd.data.lifecycleState.state, "OK");
+
+      // Baseline: reports route allowed while OPEN
+      const reportsOpenRes = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
+      assert.equal(reportsOpenRes.status, 200);
+
+      // 1. Simulate GRACE_PERIOD -> report viewing blocked (403), student registration still allowed (201)
+      const simGraceRes = await ws1.platClient.request(
+        "PATCH",
+        `/api/v1/saas/platform/periods/${ws2Period.id}/access`,
+        { simulationPreset: "SIMULATE_GRACE_PERIOD" },
+      );
+      assert.equal(simGraceRes.status, 200);
+      assert.equal(simGraceRes.data.period.status, "GRACE_PERIOD");
+
+      const graceBillingCheck = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      assert.equal(graceBillingCheck.data.lifecycleState.state, "GRACE_PERIOD");
+      assert.equal(graceBillingCheck.data.lifecycleState.resultViewingBlocked, true);
+      assert.equal(graceBillingCheck.data.lifecycleState.writeOperationsBlocked, false);
+
+      const reportsDuringGrace = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
+      assert.equal(reportsDuringGrace.status, 403);
+
+      const ws2St3DuringGrace = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
+        admissionNumber: `ORG2-GRACE-${randomUUID().slice(0, 6)}`,
+        firstName: "Amina",
+        lastName: "Bello",
+        initialEnrollment: {
+          academicSessionId: sessOrg2.data.session.id,
+          schoolClassId: clsOrg2.data.schoolClass.id,
+          enrollmentDate: "2026-09-06",
+        },
+      });
+      assert.equal(ws2St3DuringGrace.status, 201);
+
+      // 2. Simulate OVERDUE & RESTRICTED -> both report viewing (403) AND student admissions (403) blocked
+      const simOverdueRes = await ws1.platClient.request(
+        "PATCH",
+        `/api/v1/saas/platform/periods/${ws2Period.id}/access`,
+        { simulationPreset: "SIMULATE_OVERDUE_RESTRICT" },
+      );
+      assert.equal(simOverdueRes.status, 200);
+      assert.equal(simOverdueRes.data.period.status, "OVERDUE");
+
+      const overdueAdmissionAttempt = await ws2.branchHeadClient.request("POST", "/api/v1/students", {
+        admissionNumber: `ORG2-BLK-${randomUUID().slice(0, 6)}`,
+        firstName: "Blocked",
+        lastName: "Student",
+        initialEnrollment: {
+          academicSessionId: sessOrg2.data.session.id,
+          schoolClassId: clsOrg2.data.schoolClass.id,
+          enrollmentDate: "2026-09-07",
+        },
+      });
+      assert.equal(overdueAdmissionAttempt.status, 403);
+
+      // 3. Withdrawal Credit Review workflow on withdrawn student ws2St2
+      const withdrawSt2Res = await ws2.branchHeadClient.request(
+        "POST",
+        `/api/v1/students/enrollments/${ws2St2.data.enrollment.id}/withdraw`,
+        {},
+      );
+      assert.equal(withdrawSt2Res.status, 200);
+
+      const ws2WithdrawnBilling = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const st2Charge = ws2WithdrawnBilling.data.periods[0].charges.find(
+        (c) => c.studentEnrollmentId === ws2St2.data.enrollment.id,
+      );
+      assert.ok(st2Charge);
+      assert.equal(st2Charge.scoredSubjectsCount, 0);
+
+      const creditReqRes = await ws2.orgClient.request(
+        "POST",
+        "/api/v1/saas/org/billing/credit-requests",
+        {
+          termEnrollmentChargeId: st2Charge.id,
+          reason: "Transferred out during week 1 with zero assessment records",
+        },
+      );
+      assert.equal(creditReqRes.status, 201);
+      assert.equal(creditReqRes.data.request.scoredSubjectsCount, 0);
+
+      const approveCreditRes = await ws1.platClient.request(
+        "POST",
+        `/api/v1/saas/platform/credit-requests/${creditReqRes.data.request.id}/decide`,
+        { decision: "APPROVE", decisionNote: "Zero subject scores verified" },
+      );
+      assert.equal(approveCreditRes.status, 200);
+      assert.equal(approveCreditRes.data.request.status, "APPROVED");
+
+      // 4. Settle remaining balance using built-in SIMULATED_CHECKOUT -> automatically clears restriction & unlocks operations!
+      const ws2RemainingBilling = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      const remainingMinor = ws2RemainingBilling.data.periods[0].outstandingBalanceMinor;
+      assert.ok(remainingMinor > 0);
+
+      const simInitRes = await ws2.orgClient.request(
+        "POST",
+        "/api/v1/saas/org/billing/payments/initiate",
+        {
+          periodIds: [ws2Period.id],
+          amountMinor: remainingMinor,
+          providerCode: "SIMULATED_CHECKOUT",
+        },
+      );
+      assert.equal(simInitRes.status, 201);
+
+      const anonSimClient = new HttpSessionClient(baseUrl);
+      const simWebhookRes = await anonSimClient.request(
+        "POST",
+        "/api/v1/saas/webhooks/SIMULATED_CHECKOUT",
+        {
+          eventId: `sim-evt-${randomUUID().slice(0, 8)}`,
+          paymentReference: simInitRes.data.groupReference,
+          outcome: "SUCCEEDED",
+        },
+      );
+      assert.equal(simWebhookRes.status, 200);
+
+      const ws2Unlocked = await ws2.orgClient.request("GET", "/api/v1/saas/org/billing");
+      assert.equal(ws2Unlocked.data.periods[0].outstandingBalanceMinor, 0);
+      assert.equal(ws2Unlocked.data.periods[0].status, "PAID");
+      assert.equal(ws2Unlocked.data.periods[0].accessRestrictedAt, null);
+      assert.equal(ws2Unlocked.data.lifecycleState.state, "OK");
+
+      const reportsAfterUnlock = await ws2.branchHeadClient.request("GET", "/api/v1/reports/cards");
+      assert.equal(reportsAfterUnlock.status, 200);
     } finally {
       await disconnectPrisma();
       server.close();

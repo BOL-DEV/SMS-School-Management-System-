@@ -10,10 +10,12 @@ import {
 } from "@bolxolve/contracts";
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
+  Clock,
   CreditCard,
   Globe,
   GraduationCap,
@@ -244,6 +246,7 @@ export default function PlatformOrganizationWorkspacePage() {
     currencyCode: string;
   } | null>(null);
   const [evidenceRef, setEvidenceRef] = useState("");
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
 
   // Domains modal & DNS instructions
   const [addDomainOpen, setAddDomainOpen] = useState(false);
@@ -772,6 +775,58 @@ export default function PlatformOrganizationWorkspacePage() {
       await loadOrganizationDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update payment");
+    }
+  };
+
+  const handlePeriodLifecycle = async (
+    periodId: string,
+    body: {
+      simulationPreset?: "RESET_OPEN" | "SIMULATE_GRACE_PERIOD" | "SIMULATE_OVERDUE_RESTRICT";
+      restrictAccess?: boolean;
+    },
+    successMsg: string,
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/saas/platform/periods/${periodId}/access`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      setNotice(successMsg);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to update period lifecycle state",
+      );
+    }
+  };
+
+  const handleDecideCreditRequest = async (
+    requestId: string,
+    decision: "APPROVE" | "DECLINE",
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const note = decisionNotes[requestId]?.trim();
+      await apiFetch(`/api/v1/saas/platform/credit-requests/${requestId}/decide`, {
+        method: "POST",
+        body: JSON.stringify({
+          decision,
+          ...(note ? { decisionNote: note } : {}),
+        }),
+      });
+      setNotice(
+        decision === "APPROVE"
+          ? "Credit request approved and billing credit issued."
+          : "Credit request declined.",
+      );
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to decide credit request",
+      );
     }
   };
 
@@ -1753,6 +1808,77 @@ export default function PlatformOrganizationWorkspacePage() {
                           actions={<StatusBadge status={period.status}>{period.status}</StatusBadge>}
                         >
                           <div className="space-y-5">
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                              <div className="flex flex-wrap items-center gap-4 text-[var(--text-muted)]">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Clock className="w-3.5 h-3.5" />
+                                  Due:{" "}
+                                  <strong className="font-mono-tabular text-[var(--text-primary)]">
+                                    {period.dueAt ? period.dueAt.slice(0, 10) : "Unset"}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Grace Ends:{" "}
+                                  <strong className="font-mono-tabular text-[var(--text-primary)]">
+                                    {period.gracePeriodEndsAt
+                                      ? period.gracePeriodEndsAt.slice(0, 10)
+                                      : "Unset"}
+                                  </strong>
+                                </span>
+                                {period.accessRestrictedAt && (
+                                  <span className="inline-flex items-center gap-1 text-[var(--status-danger)] font-semibold">
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                    Restricted {period.accessRestrictedAt.slice(0, 10)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <SecondaryButton
+                                  type="button"
+                                  disabled={period.outstandingBalanceMinor === 0}
+                                  disabledReason="Period is already fully settled."
+                                  onClick={() =>
+                                    void handlePeriodLifecycle(
+                                      period.id,
+                                      { simulationPreset: "SIMULATE_GRACE_PERIOD" },
+                                      `${period.displayName} moved into Grace Period (result viewing & downloads locked across organization).`,
+                                    )
+                                  }
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  Simulate Grace (Lock Results)
+                                </SecondaryButton>
+                                <SecondaryButton
+                                  type="button"
+                                  disabled={period.outstandingBalanceMinor === 0}
+                                  disabledReason="Period is already fully settled."
+                                  onClick={() =>
+                                    void handlePeriodLifecycle(
+                                      period.id,
+                                      { simulationPreset: "SIMULATE_OVERDUE_RESTRICT" },
+                                      `${period.displayName} marked Overdue & Restricted (results, admissions, and activations locked).`,
+                                    )
+                                  }
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  Simulate Overdue &amp; Restrict
+                                </SecondaryButton>
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() =>
+                                    void handlePeriodLifecycle(
+                                      period.id,
+                                      { simulationPreset: "RESET_OPEN" },
+                                      `${period.displayName} lifecycle reset to Open / Unrestricted.`,
+                                    )
+                                  }
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  Reset Open
+                                </SecondaryButton>
+                              </div>
+                            </div>
+
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                               <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
                                 <span className="text-[var(--text-muted)]">Charges</span>
@@ -1908,6 +2034,97 @@ export default function PlatformOrganizationWorkspacePage() {
                           </div>
                         </SectionCard>
                       ))}
+
+                      {billing.creditRequests && billing.creditRequests.length > 0 && (
+                        <SectionCard
+                          title="Withdrawal Credit Review Queue"
+                          description="Verify recorded assessment activity before approving or declining school withdrawal credit requests."
+                        >
+                          <div className="space-y-3 text-xs">
+                            {billing.creditRequests.map((cr) => (
+                              <div
+                                key={cr.id}
+                                className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 space-y-2.5"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="space-y-0.5">
+                                    <div className="font-semibold text-sm">
+                                      {cr.studentName} ({cr.admissionNumber}) · {cr.branchName} ·{" "}
+                                      {cr.academicTermName}
+                                    </div>
+                                    <div className="text-[var(--text-muted)]">
+                                      {cr.periodDisplayName} · Requested by {cr.requestedBy.fullName}{" "}
+                                      on {cr.createdAt.slice(0, 10)}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono-tabular font-bold text-sm">
+                                      {formatMinorCurrency(cr.requestedAmountMinor, cr.currencyCode)}
+                                    </span>
+                                    <StatusBadge status={cr.status}>{cr.status}</StatusBadge>
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <StatusBadge
+                                    tone={cr.scoredSubjectsCount === 0 ? "success" : "warning"}
+                                  >
+                                    {cr.scoredSubjectsCount} subject(s) scored
+                                  </StatusBadge>
+                                  <StatusBadge
+                                    tone={cr.publishedSubjectsCount === 0 ? "info" : "warning"}
+                                  >
+                                    {cr.publishedSubjectsCount} subject(s) published
+                                  </StatusBadge>
+                                </div>
+                                <p className="text-[var(--text-muted)]">
+                                  <strong className="text-[var(--text-primary)]">Reason:</strong>{" "}
+                                  {cr.reason}
+                                </p>
+                                {cr.decisionNote && (
+                                  <p className="text-[var(--text-muted)]">
+                                    <strong className="text-[var(--text-primary)]">
+                                      Decision Note:
+                                    </strong>{" "}
+                                    {cr.decisionNote}
+                                  </p>
+                                )}
+                                {cr.status === "PENDING" && (
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <input
+                                      type="text"
+                                      value={decisionNotes[cr.id] ?? ""}
+                                      onChange={(e) =>
+                                        setDecisionNotes((prev) => ({
+                                          ...prev,
+                                          [cr.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Optional decision note..."
+                                      className="flex-1 min-w-[200px] px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                                    />
+                                    <PrimaryButton
+                                      type="button"
+                                      onClick={() => void handleDecideCreditRequest(cr.id, "APPROVE")}
+                                      className="py-1 px-2.5 text-[11px]"
+                                    >
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      <span>Approve &amp; Issue Credit</span>
+                                    </PrimaryButton>
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() => void handleDecideCreditRequest(cr.id, "DECLINE")}
+                                      className="py-1 px-2.5 text-[11px]"
+                                    >
+                                      <XCircle className="w-3 h-3" />
+                                      <span>Decline</span>
+                                    </SecondaryButton>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </SectionCard>
+                      )}
                     </div>
                   );
                 })()

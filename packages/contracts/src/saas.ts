@@ -121,5 +121,25 @@ export const updatePeriodAccessSchema = z.object({
   dueAt: z.string().datetime().nullable().optional(),
   gracePeriodEndsAt: z.string().datetime().nullable().optional(),
   restrictAccess: z.boolean().optional(),
+  simulationPreset: z
+    .enum(["RESET_OPEN", "SIMULATE_GRACE_PERIOD", "SIMULATE_OVERDUE_RESTRICT"])
+    .optional(),
 });
 export type UpdatePeriodAccessDto = z.infer<typeof updatePeriodAccessSchema>;
+
+export const requestWithdrawalCreditSchema = z.object({
+  termEnrollmentChargeId: z.string().uuid(),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Explain briefly when/why the student withdrew (min 5 chars)")
+    .max(500),
+});
+export type RequestWithdrawalCreditDto = z.infer<typeof requestWithdrawalCreditSchema>;
+
+export const decideWithdrawalCreditSchema = z.object({
+  decision: z.enum(["APPROVE", "DECLINE"]),
+  decisionNote: z.string().trim().max(500).optional(),
+  creditAmountMinor: z.number().int().positive().optional(),
+});
+export type DecideWithdrawalCreditDto = z.infer<typeof decideWithdrawalCreditSchema>;

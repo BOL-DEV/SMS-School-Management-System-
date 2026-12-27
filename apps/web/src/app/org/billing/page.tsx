@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
-import { CreditCard, FileText, Receipt } from "lucide-react";
+import { AlertTriangle, CreditCard, FileText, Receipt, ShieldAlert } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -45,6 +45,22 @@ export default function OrganizationBillingPage() {
   const [selectedDocument, setSelectedDocument] = useState<
     OrgBillingOverviewDto["periods"][number]["documents"][number] | null
   >(null);
+  const [simCheckoutTarget, setSimCheckoutTarget] = useState<{
+    reference: string;
+    amountMinor: number;
+    currencyCode: string;
+    label: string;
+  } | null>(null);
+  const [creditReqTarget, setCreditReqTarget] = useState<{
+    chargeId: string;
+    studentName: string;
+    admissionNumber: string;
+    academicTermName: string;
+    netAmountMinor: number;
+    currencyCode: string;
+    scoredSubjectsCount: number;
+  } | null>(null);
+  const [creditReqReason, setCreditReqReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const loadBilling = useCallback(async () => {
@@ -53,6 +69,11 @@ export default function OrganizationBillingPage() {
     );
     if (billRes) {
       setBilling(billRes);
+      if (billRes.availablePaymentProviders.some((p) => p.providerCode === "SIMULATED_CHECKOUT")) {
+        setPayProvider((prev) =>
+          prev === "MANUAL_BANK_TRANSFER" ? "SIMULATED_CHECKOUT" : prev,
+        );
+      }
       setSelectedPeriodIds((prev) => {
         const validPrev = prev.filter((id) => billRes.periods.some((p) => p.id === id));
         if (validPrev.length > 0) return validPrev;
@@ -213,6 +234,33 @@ export default function OrganizationBillingPage() {
     [unpaidPeriodsForPayment],
   );
 
+  const withdrawnCharges = useMemo(
+    () =>
+      selectedPeriods.flatMap((p) =>
+        (p.charges ?? [])
+          .filter((ch) => ch.enrollmentStatus === "WITHDRAWN")
+          .map((ch) => ({
+            ...ch,
+            periodId: p.id,
+            periodDisplayName: p.displayName,
+          })),
+      ),
+    [selectedPeriods],
+  );
+
+  const creditRequestByChargeId = useMemo(() => {
+    const map = new Map<
+      string,
+      NonNullable<OrgBillingOverviewDto["creditRequests"]>[number]
+    >();
+    for (const cr of billing?.creditRequests ?? []) {
+      if (!map.has(cr.termEnrollmentChargeId)) {
+        map.set(cr.termEnrollmentChargeId, cr);
+      }
+    }
+    return map;
+  }, [billing]);
+
   const handleInitiatePayment = async (e: FormEvent) => {
     e.preventDefault();
     const isAllOutstanding = payPeriodId === "ALL_OUTSTANDING";
@@ -240,10 +288,19 @@ export default function OrganizationBillingPage() {
         setPayModalOpen(false);
         setPayAmountMajor("");
         setHistoryTab("payments");
-        feedback.success(
-          res.initiation?.instructions ??
-            `Combined payment reference ${res.groupReference} created (PENDING verification).`,
-        );
+        if (payProvider === "SIMULATED_CHECKOUT") {
+          setSimCheckoutTarget({
+            reference: res.groupReference,
+            amountMinor: Number(amountMinor),
+            currencyCode: billingSummary.currencyCode,
+            label: `All Outstanding Terms (${unpaidPeriodsForPayment.length})`,
+          });
+        } else {
+          feedback.success(
+            res.initiation?.instructions ??
+              `Combined payment reference ${res.groupReference} created (PENDING verification).`,
+          );
+        }
       } else {
         const res = await apiFetch<{
           payment: { paymentReference: string };
@@ -255,13 +312,24 @@ export default function OrganizationBillingPage() {
             providerCode: payProvider,
           }),
         });
+        const periodLabel =
+          billing?.periods.find((p) => p.id === targetPeriodId)?.displayName ?? "Selected Term";
         setPayModalOpen(false);
         setPayAmountMajor("");
         setHistoryTab("payments");
-        feedback.success(
-          res.initiation?.instructions ??
-            `Payment reference ${res.payment.paymentReference} created (PENDING verification).`,
-        );
+        if (payProvider === "SIMULATED_CHECKOUT") {
+          setSimCheckoutTarget({
+            reference: res.payment.paymentReference,
+            amountMinor: Number(amountMinor),
+            currencyCode: billingSummary.currencyCode,
+            label: periodLabel,
+          });
+        } else {
+          feedback.success(
+            res.initiation?.instructions ??
+              `Payment reference ${res.payment.paymentReference} created (PENDING verification).`,
+          );
+        }
       }
       await loadBilling();
     } catch (err) {
@@ -271,6 +339,74 @@ export default function OrganizationBillingPage() {
           : err instanceof Error
             ? err.message
             : "Payment initiation failed",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteSimulatedCheckout = async (outcome: "SUCCEEDED" | "FAILED") => {
+    if (!simCheckoutTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch("/api/v1/saas/webhooks/SIMULATED_CHECKOUT", {
+        method: "POST",
+        body: JSON.stringify({
+          eventId: `sim-evt-${Date.now()}`,
+          paymentReference: simCheckoutTarget.reference,
+          outcome,
+          ...(outcome === "FAILED"
+            ? { failureReason: "Simulated checkout declined by test user" }
+            : {}),
+        }),
+      });
+      setSimCheckoutTarget(null);
+      if (outcome === "SUCCEEDED") {
+        feedback.success(
+          "Payment simulated & settled successfully! Receipts issued and access restrictions lifted.",
+        );
+      } else {
+        feedback.error("Simulated payment marked as FAILED.");
+      }
+      await loadBilling();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Simulated webhook failed",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitCreditRequest = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!creditReqTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch("/api/v1/saas/org/billing/credit-requests", {
+        method: "POST",
+        body: JSON.stringify({
+          termEnrollmentChargeId: creditReqTarget.chargeId,
+          reason: creditReqReason.trim(),
+        }),
+      });
+      setCreditReqTarget(null);
+      setCreditReqReason("");
+      feedback.success(
+        "Withdrawal credit review submitted to Platform Administration.",
+      );
+      await loadBilling();
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Failed to submit credit request",
       );
     } finally {
       setSubmitting(false);
@@ -311,6 +447,49 @@ export default function OrganizationBillingPage() {
           </span>
         }
       />
+
+      {billing?.lifecycleState && billing.lifecycleState.state !== "OK" && (
+        <div
+          className={`rounded-[var(--radius-lg)] border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${
+            billing.lifecycleState.state === "RESTRICTED"
+              ? "border-[var(--status-danger)]/40 bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              : "border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {billing.lifecycleState.state === "RESTRICTED" ? (
+              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1">
+              <p className="font-semibold text-sm">
+                {billing.lifecycleState.state === "RESTRICTED"
+                  ? "Overdue Billing Restriction Active"
+                  : "Term Billing Grace Period Active (Result Viewing Locked)"}
+              </p>
+              <p>
+                {billing.lifecycleState.state === "RESTRICTED"
+                  ? `Restricted period(s): ${billing.lifecycleState.restrictedPeriodNames.join(", ") || "Active balance"}. Result downloads, student portals, new student admissions, and term/session activations are blocked until settled.`
+                  : `Grace period(s): ${billing.lifecycleState.gracePeriodNames.join(", ") || "Active balance"}. Score entry and student management stay open, while result publishing, PDF downloads, and student result viewing are paused across branches until settled.`}
+              </p>
+            </div>
+          </div>
+          {canManageSubscription && unpaidPeriodsForPayment.length > 0 && (
+            <PrimaryButton
+              type="button"
+              onClick={() => {
+                setPayPeriodId("ALL_OUTSTANDING");
+                setPayAmountMajor((totalUnpaidForPaymentMinor / 100).toFixed(2));
+                setPayModalOpen(true);
+              }}
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Settle Balance Now</span>
+            </PrimaryButton>
+          )}
+        </div>
+      )}
 
       <SectionCard
         title={
@@ -585,7 +764,27 @@ export default function OrganizationBillingPage() {
                             {pay.providerCode}
                           </td>
                           <td className="px-4 py-2.5">
-                            <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatusBadge status={pay.status}>{pay.status}</StatusBadge>
+                              {pay.status === "PENDING" &&
+                                pay.providerCode === "SIMULATED_CHECKOUT" &&
+                                canManageSubscription && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSimCheckoutTarget({
+                                        reference: pay.paymentReference,
+                                        amountMinor: pay.amountMinor,
+                                        currencyCode: pay.currencyCode,
+                                        label: pay.periodDisplayName,
+                                      })
+                                    }
+                                    className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] text-[10px] font-semibold hover:opacity-90"
+                                  >
+                                    Complete Checkout
+                                  </button>
+                                )}
+                            </div>
                           </td>
                           <td className="px-4 py-2.5 font-mono-tabular text-[var(--text-muted)]">
                             {pay.verifiedEvidenceReference ?? pay.initiatedAt.slice(0, 10)}
@@ -678,6 +877,128 @@ export default function OrganizationBillingPage() {
               />
             </>
           )}
+        </SectionCard>
+      )}
+
+      {(withdrawnCharges.length > 0 || (billing?.creditRequests?.length ?? 0) > 0) && (
+        <SectionCard
+          title="Withdrawn Student Charges & Credit Review"
+          description="Withdrawn enrollments retain their term charge by default; submit a withdrawal credit request when a student left early with little or no recorded academic activity."
+        >
+          <div className="space-y-4">
+            {withdrawnCharges.length > 0 && (
+              <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-[var(--radius-md)]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-4 py-2.5">Student</th>
+                      <th className="px-4 py-2.5">Branch / Term</th>
+                      <th className="px-4 py-2.5">Recorded Scores</th>
+                      <th className="px-4 py-2.5">Charge Status</th>
+                      <th className="px-4 py-2.5 text-right">Amount</th>
+                      <th className="px-4 py-2.5 text-right">Credit Review</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {withdrawnCharges.map((ch) => {
+                      const existingReq = creditRequestByChargeId.get(ch.id);
+                      const scoredCount = ch.scoredSubjectsCount ?? 0;
+                      return (
+                        <tr key={ch.id}>
+                          <td className="px-4 py-2.5">
+                            <div className="font-semibold">{ch.studentName}</div>
+                            <div className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                              {ch.admissionNumber}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                            {ch.branchName} · {ch.academicTermName}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <StatusBadge tone={scoredCount === 0 ? "success" : "warning"}>
+                              {scoredCount} subject(s) scored
+                            </StatusBadge>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <StatusBadge status={ch.status}>{ch.status}</StatusBadge>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">
+                            {formatMinorCurrency(ch.netAmountMinor, ch.currencyCode)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {ch.status === "CREDITED" ? (
+                              <StatusBadge tone="success">Credited</StatusBadge>
+                            ) : existingReq ? (
+                              <StatusBadge status={existingReq.status}>
+                                {existingReq.status}
+                              </StatusBadge>
+                            ) : canManageSubscription ? (
+                              <SecondaryButton
+                                type="button"
+                                onClick={() => {
+                                  setCreditReqTarget({
+                                    chargeId: ch.id,
+                                    studentName: ch.studentName,
+                                    admissionNumber: ch.admissionNumber,
+                                    academicTermName: `${ch.branchName} · ${ch.academicTermName}`,
+                                    netAmountMinor: ch.netAmountMinor,
+                                    currencyCode: ch.currencyCode,
+                                    scoredSubjectsCount: scoredCount,
+                                  });
+                                  setCreditReqReason("");
+                                }}
+                                className="py-1 px-2.5 text-[11px]"
+                              >
+                                Request Credit Review
+                              </SecondaryButton>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {billing?.creditRequests && billing.creditRequests.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold">Submitted Credit Requests</p>
+                <div className="space-y-2 text-xs">
+                  {billing.creditRequests.map((cr) => (
+                    <div
+                      key={cr.id}
+                      className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-semibold">
+                          {cr.studentName} ({cr.admissionNumber}) · {cr.branchName} ·{" "}
+                          {cr.academicTermName}
+                        </div>
+                        <div className="text-[var(--text-muted)]">
+                          {cr.reason} · Proof: {cr.scoredSubjectsCount} scored,{" "}
+                          {cr.publishedSubjectsCount} published
+                        </div>
+                        {cr.decisionNote && (
+                          <div className="text-[var(--text-muted)]">
+                            Platform note: {cr.decisionNote}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-tabular font-semibold">
+                          {formatMinorCurrency(cr.requestedAmountMinor, cr.currencyCode)}
+                        </span>
+                        <StatusBadge status={cr.status}>{cr.status}</StatusBadge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </SectionCard>
       )}
 
@@ -788,6 +1109,118 @@ export default function OrganizationBillingPage() {
             </PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Simulated Online Checkout Modal */}
+      <ModalDialog
+        open={Boolean(simCheckoutTarget)}
+        onClose={() => setSimCheckoutTarget(null)}
+        title="Simulated Online Payment Gateway"
+        subtitle="Test sandbox checkout for instant settlement or decline simulation."
+      >
+        {simCheckoutTarget && (
+          <div className="space-y-4 text-xs">
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">Scope</span>
+                <span className="font-semibold">{simCheckoutTarget.label}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">Reference</span>
+                <span className="font-mono-tabular font-semibold">
+                  {simCheckoutTarget.reference}
+                </span>
+              </div>
+              <div className="flex justify-between pt-1 border-t border-[var(--border-subtle)]">
+                <span className="text-[var(--text-muted)]">Amount Due</span>
+                <span className="font-mono-tabular font-bold text-sm text-[var(--brand-primary)]">
+                  {formatMinorCurrency(
+                    simCheckoutTarget.amountMinor,
+                    simCheckoutTarget.currencyCode,
+                  )}
+                </span>
+              </div>
+            </div>
+            <p className="text-[var(--text-muted)]">
+              Clicking <strong>Simulate Payment Success</strong> dispatches the verified{" "}
+              <code>SIMULATED_CHECKOUT</code> webhook, settles the invoice(s), issues receipts, and
+              lifts any active grace or overdue restrictions.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <SecondaryButton
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCompleteSimulatedCheckout("FAILED")}
+              >
+                Simulate Payment Failure
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCompleteSimulatedCheckout("SUCCEEDED")}
+              >
+                {submitting ? "Processing..." : "Simulate Payment Success"}
+              </PrimaryButton>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Withdrawal Credit Request Modal */}
+      <ModalDialog
+        open={Boolean(creditReqTarget)}
+        onClose={() => setCreditReqTarget(null)}
+        title="Request Withdrawal Credit Review"
+        subtitle={
+          creditReqTarget
+            ? `${creditReqTarget.studentName} (${creditReqTarget.admissionNumber}) · ${creditReqTarget.academicTermName}`
+            : undefined
+        }
+      >
+        {creditReqTarget && (
+          <form onSubmit={handleSubmitCreditRequest} className="space-y-4 text-xs">
+            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">Charge Amount</span>
+                <span className="font-mono-tabular font-semibold">
+                  {formatMinorCurrency(
+                    creditReqTarget.netAmountMinor,
+                    creditReqTarget.currencyCode,
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">Recorded Subject Scores</span>
+                <span className="font-semibold">
+                  {creditReqTarget.scoredSubjectsCount} subject(s)
+                </span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Withdrawal / Credit Justification</label>
+              <textarea
+                required
+                minLength={5}
+                rows={3}
+                value={creditReqReason}
+                onChange={(e) => setCreditReqReason(e.target.value)}
+                placeholder="Explain why this withdrawn student should receive a billing credit (e.g. transferred out in week 2 before assessments)."
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <SecondaryButton type="button" onClick={() => setCreditReqTarget(null)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="submit"
+                disabled={submitting || creditReqReason.trim().length < 5}
+              >
+                {submitting ? "Submitting..." : "Submit Request"}
+              </PrimaryButton>
+            </div>
+          </form>
+        )}
       </ModalDialog>
 
       {/* Immutable Document Viewer Modal */}

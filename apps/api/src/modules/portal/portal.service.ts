@@ -25,6 +25,7 @@ import {
 } from "../results/cumulative.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import { assertCanManageBranchStudent } from "../students/students.service.js";
+import { assertOrganizationResultAccessAllowed } from "../saas/billing.service.js";
 
 export async function getPortalSettings(actor: AuthAccountDto, requestedBranchId?: string) {
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
@@ -326,6 +327,13 @@ async function resolveOwnStudentPortalContext(actor: AuthAccountDto) {
         ? `Your student account is suspended. Reason: ${reason}. Contact your school administrator.`
         : "Your student account is suspended. Contact your school administrator.",
     );
+  }
+  const branch = await prisma.branch.findUnique({
+    where: { id: actor.branchId },
+    select: { organizationId: true },
+  });
+  if (branch) {
+    await assertOrganizationResultAccessAllowed(prisma, branch.organizationId);
   }
 
   return { portalAccount, portalSettings, branchSettings };

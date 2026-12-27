@@ -150,12 +150,47 @@ export interface OrgBillingOverviewDto {
     displayName: string;
     onlineCheckoutSupported: boolean;
   }>;
+  lifecycleState?: {
+    organizationName: string;
+    state: "OK" | "GRACE_PERIOD" | "RESTRICTED";
+    resultViewingBlocked: boolean;
+    writeOperationsBlocked: boolean;
+    gracePeriodsCount: number;
+    overdueOrRestrictedPeriodsCount: number;
+    gracePeriodNames: string[];
+    restrictedPeriodNames: string[];
+    totalOutstandingMinor: number;
+  };
+  creditRequests?: Array<{
+    id: string;
+    organizationBillingPeriodId: string;
+    periodDisplayName: string;
+    termEnrollmentChargeId: string;
+    requestedAmountMinor: number;
+    currencyCode: string;
+    reason: string;
+    scoredSubjectsCount: number;
+    publishedSubjectsCount: number;
+    status: "PENDING" | "APPROVED" | "DECLINED";
+    decisionNote: string | null;
+    studentName: string;
+    admissionNumber: string;
+    branchName: string;
+    academicTermName: string;
+    requestedBy: { id: string; fullName: string; username: string };
+    decidedBy: { id: string; fullName: string; username: string } | null;
+    createdAt: string;
+    decidedAt: string | null;
+  }>;
   periods: Array<{
     id: string;
     periodCode: string;
     displayName: string;
     currencyCode: string;
     status: string;
+    dueAt?: string | null;
+    gracePeriodEndsAt?: string | null;
+    accessRestrictedAt?: string | null;
     registeredStudentsCount: number;
     chargesTotalMinor: number;
     creditsTotalMinor: number;
@@ -172,6 +207,22 @@ export interface OrgBillingOverviewDto {
       activeEnrollmentCount: number;
       withdrawnEnrollmentCount: number;
       chargesTotalMinor: number;
+    }>;
+    charges?: Array<{
+      id: string;
+      branchId: string;
+      branchName: string;
+      academicTermId: string;
+      academicTermName: string;
+      studentEnrollmentId: string;
+      enrollmentStatus: string;
+      scoredSubjectsCount?: number;
+      studentName: string;
+      admissionNumber: string;
+      netAmountMinor: number;
+      currencyCode: string;
+      status: string;
+      billedAt: string;
     }>;
     documents: Array<{
       id: string;
