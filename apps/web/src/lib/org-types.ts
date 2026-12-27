@@ -313,6 +313,7 @@ export interface OrgBranchControlDetailDto {
     gender: string | null;
     email: string | null;
     status: string;
+    suspensionReason?: string | null;
     portalAccount: {
       id: string;
       account: {

@@ -318,10 +318,13 @@ async function resolveOwnStudentPortalContext(actor: AuthAccountDto) {
     );
   }
   if (portalAccount.student.status === "SUSPENDED") {
+    const reason = portalAccount.student.suspensionReason?.trim();
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
-      "Your student account is suspended. Contact your school administrator.",
+      reason
+        ? `Your student account is suspended. Reason: ${reason}. Contact your school administrator.`
+        : "Your student account is suspended. Contact your school administrator.",
     );
   }
 

@@ -186,12 +186,14 @@ export default function OrganizationBranchDetailsPage() {
     initialGender: string;
     initialEmail: string;
     initialStatus: string;
+    initialSuspensionReason: string;
   } | null>(null);
   const [editStudentFirst, setEditStudentFirst] = useState("");
   const [editStudentLast, setEditStudentLast] = useState("");
   const [editStudentGender, setEditStudentGender] = useState("");
   const [editStudentEmail, setEditStudentEmail] = useState("");
   const [editStudentStatus, setEditStudentStatus] = useState("ACTIVE");
+  const [editStudentSuspensionReason, setEditStudentSuspensionReason] = useState("");
 
   const [enrollStudentTarget, setEnrollStudentTarget] = useState<{
     id: string;
@@ -781,6 +783,10 @@ export default function OrganizationBranchDetailsPage() {
             gender: editStudentGender.trim() || null,
             email: editStudentEmail.trim() || null,
             status: editStudentStatus,
+            suspensionReason:
+              editStudentStatus === "SUSPENDED"
+                ? editStudentSuspensionReason.trim() || null
+                : null,
           }),
         },
       );
@@ -1419,7 +1425,9 @@ export default function OrganizationBranchDetailsPage() {
         editStudentLast.trim() !== editStudentTarget.initialLast ||
         editStudentGender.trim() !== editStudentTarget.initialGender ||
         editStudentEmail.trim() !== editStudentTarget.initialEmail ||
-        editStudentStatus !== editStudentTarget.initialStatus),
+        editStudentStatus !== editStudentTarget.initialStatus ||
+        (editStudentStatus === "SUSPENDED" &&
+          editStudentSuspensionReason.trim() !== editStudentTarget.initialSuspensionReason)),
   );
 
   const isEditClassDirty = Boolean(
@@ -2266,12 +2274,14 @@ export default function OrganizationBranchDetailsPage() {
                                       initialGender: normalizedGender,
                                       initialEmail: (st.email ?? "").trim(),
                                       initialStatus: st.status,
+                                      initialSuspensionReason: (st.suspensionReason ?? "").trim(),
                                     });
                                     setEditStudentFirst(st.firstName);
                                     setEditStudentLast(st.lastName);
                                     setEditStudentGender(normalizedGender);
                                     setEditStudentEmail(st.email ?? "");
                                     setEditStudentStatus(st.status);
+                                    setEditStudentSuspensionReason(st.suspensionReason ?? "");
                                   }}
                                   className="py-1 px-2 text-[11px]"
                                 >
@@ -3365,6 +3375,19 @@ export default function OrganizationBranchDetailsPage() {
               </select>
             </div>
           </div>
+          {editStudentStatus === "SUSPENDED" && (
+            <div className="space-y-1">
+              <label className="font-semibold block">Suspension Reason (Optional)</label>
+              <input
+                type="text"
+                maxLength={500}
+                value={editStudentSuspensionReason}
+                onChange={(e) => setEditStudentSuspensionReason(e.target.value)}
+                placeholder="e.g. Outstanding school fees due"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+            </div>
+          )}
           <div className="space-y-1">
             <label className="font-semibold block">Email (Optional)</label>
             <input

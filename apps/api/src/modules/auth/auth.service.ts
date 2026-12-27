@@ -59,7 +59,7 @@ const AUTH_ACCOUNT_INCLUDE = {
   },
   studentPortalAccount: {
     select: {
-      student: { select: { status: true } },
+      student: { select: { status: true, suspensionReason: true } },
     },
   },
 } as const;
@@ -176,6 +176,10 @@ export async function loginWithPassword(
   ) {
     const blockedState =
       account.studentPortalAccount?.student?.status === "SUSPENDED" ? "SUSPENDED" : account.status;
+    const suspensionReason =
+      account.studentPortalAccount?.student?.status === "SUSPENDED"
+        ? account.studentPortalAccount.student.suspensionReason?.trim() || null
+        : null;
     await recordPlatformAudit({
       actorAccountId: account.id,
       actorUsername: account.username,
@@ -189,7 +193,9 @@ export async function loginWithPassword(
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
-      `Account is ${blockedState.toLowerCase()}. Contact your school administrator.`,
+      suspensionReason
+        ? `Account is ${blockedState.toLowerCase()}. Reason: ${suspensionReason}. Contact your school administrator.`
+        : `Account is ${blockedState.toLowerCase()}. Contact your school administrator.`,
     );
   }
 

@@ -44,6 +44,7 @@ interface StudentRow {
   lastName: string;
   previousAdmissionReference: string | null;
   status: string;
+  suspensionReason?: string | null;
   portalAccount?: {
     id: string;
     accountId: string;
@@ -140,6 +141,13 @@ export default function BranchStudentsPage() {
     admissionNumber: string;
     sessionName: string;
   } | null>(null);
+  const [suspendTarget, setSuspendTarget] = useState<{
+    studentId: string;
+    studentName: string;
+    admissionNumber: string;
+    portalEnabled: boolean;
+  } | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
   const [portalTarget, setPortalTarget] = useState<{
     studentId: string;
     studentName: string;
@@ -417,28 +425,38 @@ export default function BranchStudentsPage() {
     return st.status;
   };
 
-  const toggleStudentSuspensionById = async (
+  const applyStudentSuspension = async (
     studentId: string,
     studentName: string,
-    isCurrentlySuspended: boolean,
+    nextStatus: "ACTIVE" | "SUSPENDED",
+    reason?: string,
   ) => {
-    const nextStatus = isCurrentlySuspended ? "ACTIVE" : "SUSPENDED";
+    const trimmedReason = reason?.trim();
     setSubmittingAction(true);
     setError(null);
     setNotice(null);
     try {
       await apiFetch(`/api/v1/students/${studentId}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          suspensionReason: nextStatus === "SUSPENDED" ? trimmedReason || null : null,
+        }),
       });
       setNotice(
         nextStatus === "SUSPENDED"
-          ? `Suspended ${studentName}.`
+          ? trimmedReason
+            ? `Suspended ${studentName} (${trimmedReason}).`
+            : `Suspended ${studentName}.`
           : `Reactivated ${studentName}.`,
       );
       setPortalTarget((prev) =>
         prev?.studentId === studentId ? { ...prev, existingStatus: nextStatus } : prev,
       );
+      if (nextStatus === "SUSPENDED") {
+        setSuspendTarget(null);
+        setSuspendReason("");
+      }
       await refreshData();
     } catch (err) {
       setError(
@@ -447,6 +465,17 @@ export default function BranchStudentsPage() {
     } finally {
       setSubmittingAction(false);
     }
+  };
+
+  const handleConfirmSuspend = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!suspendTarget) return;
+    await applyStudentSuspension(
+      suspendTarget.studentId,
+      suspendTarget.studentName,
+      "SUSPENDED",
+      suspendReason,
+    );
   };
 
   const activeStudents = students.filter(
@@ -546,7 +575,19 @@ export default function BranchStudentsPage() {
         label: isSuspended ? "Activate" : "Suspend",
         icon: <ShieldAlert className="w-3.5 h-3.5" />,
         tone: isSuspended ? "success" : "warning",
-        onClick: () => void toggleStudentSuspensionById(st.id, studentName, isSuspended),
+        onClick: () => {
+          if (isSuspended) {
+            void applyStudentSuspension(st.id, studentName, "ACTIVE");
+          } else {
+            setSuspendReason(st.suspensionReason ?? "");
+            setSuspendTarget({
+              studentId: st.id,
+              studentName,
+              admissionNumber: st.admissionNumber,
+              portalEnabled: Boolean(st.portalAccount && !st.portalAccount.deactivatedAt),
+            });
+          }
+        },
       });
     }
 
@@ -899,22 +940,29 @@ export default function BranchStudentsPage() {
                         disabled={submittingAction}
                       />
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <StatusBadge status={effectiveStatus} dot>
-                        {effectiveStatus}
-                      </StatusBadge>
-                      {st.portalAccount && !st.portalAccount.deactivatedAt ? (
-                        st.portalAccount.account.status === "SUSPENDED" ? (
-                          <StatusBadge status="SUSPENDED" dot>
-                            Portal Suspended
-                          </StatusBadge>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <StatusBadge status={effectiveStatus} dot>
+                          {effectiveStatus}
+                        </StatusBadge>
+                        {st.portalAccount && !st.portalAccount.deactivatedAt ? (
+                          st.portalAccount.account.status === "SUSPENDED" ? (
+                            <StatusBadge status="SUSPENDED" dot>
+                              Portal Suspended
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge status="ACTIVE" dot>
+                              Portal Enabled
+                            </StatusBadge>
+                          )
                         ) : (
-                          <StatusBadge status="ACTIVE" dot>
-                            Portal Enabled
-                          </StatusBadge>
-                        )
-                      ) : (
-                        <StatusBadge tone="neutral">Portal Not enabled</StatusBadge>
+                          <StatusBadge tone="neutral">Portal Not enabled</StatusBadge>
+                        )}
+                      </div>
+                      {effectiveStatus === "SUSPENDED" && st.suspensionReason && (
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Reason: {st.suspensionReason}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -1029,6 +1077,14 @@ export default function BranchStudentsPage() {
                           <StatusBadge status={effectiveStatus} dot>
                             {effectiveStatus}
                           </StatusBadge>
+                          {effectiveStatus === "SUSPENDED" && st.suspensionReason && (
+                            <p
+                              className="mt-1 text-[11px] text-[var(--text-muted)] max-w-[200px] truncate"
+                              title={st.suspensionReason}
+                            >
+                              {st.suspensionReason}
+                            </p>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 text-right">
                           <RowActionMenu
@@ -1311,13 +1367,27 @@ export default function BranchStudentsPage() {
                   <SecondaryButton
                     type="button"
                     disabled={submittingAction}
-                    onClick={() =>
-                      void toggleStudentSuspensionById(
-                        portalTarget.studentId,
-                        portalTarget.studentName,
-                        portalTarget.existingStatus === "SUSPENDED",
-                      )
-                    }
+                    onClick={() => {
+                      if (portalTarget.existingStatus === "SUSPENDED") {
+                        void applyStudentSuspension(
+                          portalTarget.studentId,
+                          portalTarget.studentName,
+                          "ACTIVE",
+                        );
+                      } else {
+                        const existingStudent = students.find(
+                          (s) => s.id === portalTarget.studentId,
+                        );
+                        setPortalTarget(null);
+                        setSuspendReason(existingStudent?.suspensionReason ?? "");
+                        setSuspendTarget({
+                          studentId: portalTarget.studentId,
+                          studentName: portalTarget.studentName,
+                          admissionNumber: portalTarget.admissionNumber,
+                          portalEnabled: true,
+                        });
+                      }
+                    }}
                     className="py-1.5 px-2.5 text-xs shrink-0"
                   >
                     {portalTarget.existingStatus === "SUSPENDED" ? "Activate" : "Suspend"}
@@ -1386,6 +1456,74 @@ export default function BranchStudentsPage() {
                 : portalTarget?.existingAccountId
                   ? "Save Login"
                   : "Create Login"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(suspendTarget)}
+        onClose={() => {
+          setSuspendTarget(null);
+          setSuspendReason("");
+        }}
+        title="Suspend Student"
+        subtitle={
+          suspendTarget
+            ? `${suspendTarget.studentName} · ${suspendTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmSuspend} className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Suspending marks the student as <strong>SUSPENDED</strong> across the school
+            {suspendTarget?.portalEnabled
+              ? " and immediately blocks portal login"
+              : " (and blocks portal login when enabled)"}
+            . Academic history and enrollments remain intact.
+          </p>
+          <div className="space-y-1.5">
+            <label htmlFor="suspend-reason" className="font-semibold block">
+              Reason for Suspension (Optional)
+            </label>
+            <textarea
+              id="suspend-reason"
+              rows={3}
+              maxLength={500}
+              value={suspendReason}
+              onChange={(e) => setSuspendReason(e.target.value)}
+              placeholder="e.g. School fees due, disciplinary suspension, administrative hold..."
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm resize-none"
+            />
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {[
+                "School fees due",
+                "Outstanding tuition balance",
+                "Disciplinary suspension",
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setSuspendReason(preset)}
+                  className="px-2 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton
+              type="button"
+              onClick={() => {
+                setSuspendTarget(null);
+                setSuspendReason("");
+              }}
+            >
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={submittingAction}>
+              {submittingAction ? "Suspending..." : "Confirm Suspend"}
             </PrimaryButton>
           </div>
         </form>

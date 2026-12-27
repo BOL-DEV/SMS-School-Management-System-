@@ -40,6 +40,7 @@ export const updateStudentSchema = z
     status: z
       .enum(["ACTIVE", "INACTIVE", "SUSPENDED", "WITHDRAWN", "TRANSFERRED", "GRADUATED"])
       .optional(),
+    suspensionReason: z.string().trim().max(500).nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Provide at least one student field to update",

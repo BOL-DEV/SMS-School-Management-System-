@@ -355,9 +355,11 @@ test(
 
       const suspendStudentNoPortal = await head.request("PATCH", `/api/v1/students/${stuCId}`, {
         status: "SUSPENDED",
+        suspensionReason: "Unpaid school fees due",
       });
       assert.equal(suspendStudentNoPortal.status, 200);
       assert.equal(suspendStudentNoPortal.data.student.status, "SUSPENDED");
+      assert.equal(suspendStudentNoPortal.data.student.suspensionReason, "Unpaid school fees due");
 
       // Provisioning portal login for an already-suspended student keeps portal account SUSPENDED & blocks login
       const portCRes = await head.request("POST", "/api/v1/portal/accounts/provision", {
@@ -368,22 +370,20 @@ test(
       assert.equal(portCRes.data.account.status, "SUSPENDED");
 
       const stuCClient = new HttpSessionClient(baseUrl);
-      assert.equal(
-        (
-          await stuCClient.request("POST", "/api/v1/auth/login", {
-            username: portCRes.data.account.username,
-            password: "StudentC#2026",
-          })
-        ).status,
-        403,
-      );
+      const suspendedCLogin = await stuCClient.request("POST", "/api/v1/auth/login", {
+        username: portCRes.data.account.username,
+        password: "StudentC#2026",
+      });
+      assert.equal(suspendedCLogin.status, 403);
+      assert.match(suspendedCLogin.data.error.message, /Unpaid school fees due/);
 
-      // Reactivating the student via PATCH /students/:id also restores portal access
+      // Reactivating the student via PATCH /students/:id clears suspensionReason & restores portal access
       const reactivateStudentC = await head.request("PATCH", `/api/v1/students/${stuCId}`, {
         status: "ACTIVE",
       });
       assert.equal(reactivateStudentC.status, 200);
       assert.equal(reactivateStudentC.data.student.status, "ACTIVE");
+      assert.equal(reactivateStudentC.data.student.suspensionReason, null);
       assert.equal(
         (
           await stuCClient.request("POST", "/api/v1/auth/login", {

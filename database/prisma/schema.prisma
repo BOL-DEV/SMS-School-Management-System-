@@ -835,6 +835,7 @@ model Student {
   email                      String?                  @db.VarChar(254)
   previousAdmissionReference String?                  @map("previous_admission_reference") @db.VarChar(80)
   status                     StudentStatus            @default(ACTIVE)
+  suspensionReason           String?                  @map("suspension_reason") @db.VarChar(500)
   createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
   branch           Branch                   @relation("Student_branchId_Branch", fields: [branchId], references: [id], onDelete: Restrict)

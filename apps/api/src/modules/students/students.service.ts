@@ -747,6 +747,23 @@ export async function assertCanManageBranchStudent(
   return { isAdmin: false };
 }
 
+function resolveNextStudentSuspensionReason(
+  nextStatus: UpdateStudentDto["status"],
+  previousStatus: string,
+  inputReason: UpdateStudentDto["suspensionReason"],
+): string | null | undefined {
+  const effectiveNextStatus = nextStatus ?? previousStatus;
+  if (effectiveNextStatus === "SUSPENDED") {
+    if (inputReason === undefined) return undefined;
+    const trimmed = inputReason?.trim() ?? "";
+    return trimmed ? trimmed : null;
+  }
+  if (nextStatus !== undefined) {
+    return null;
+  }
+  return undefined;
+}
+
 export async function updateStudentProfile(
   actor: AuthAccountDto,
   studentId: string,
@@ -761,7 +778,12 @@ export async function updateStudentProfile(
     PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
   ]);
 
-  if (!isAdmin && (input.status !== undefined || input.previousAdmissionReference !== undefined)) {
+  if (
+    !isAdmin &&
+    (input.status !== undefined ||
+      input.suspensionReason !== undefined ||
+      input.previousAdmissionReference !== undefined)
+  ) {
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
@@ -777,6 +799,12 @@ export async function updateStudentProfile(
     if (!existing) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
     }
+
+    const nextSuspensionReason = resolveNextStudentSuspensionReason(
+      input.status,
+      existing.status,
+      input.suspensionReason,
+    );
 
     const stu = await tx.student.update({
       where: { id: existing.id },
@@ -795,6 +823,7 @@ export async function updateStudentProfile(
           ? { previousAdmissionReference: input.previousAdmissionReference }
           : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(nextSuspensionReason !== undefined ? { suspensionReason: nextSuspensionReason } : {}),
       },
     });
 
@@ -846,7 +875,9 @@ export async function updateStudentProfile(
     targetId: result.student.id,
     summary:
       actionType === "STUDENT_SUSPENDED"
-        ? `Suspended student ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`
+        ? `Suspended student ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})${
+            result.student.suspensionReason ? ` — Reason: ${result.student.suspensionReason}` : ""
+          }`
         : actionType === "STUDENT_REACTIVATED"
           ? `Reactivated suspended student ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`
           : `Updated student profile for ${result.student.firstName} ${result.student.lastName} (${result.student.admissionNumber})`,

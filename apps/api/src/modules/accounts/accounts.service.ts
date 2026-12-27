@@ -547,7 +547,7 @@ export async function updateScopedAccountStatus(
             portalAccount: { id: account.studentPortalAccount.id },
             status: "SUSPENDED",
           },
-          data: { status: "ACTIVE" },
+          data: { status: "ACTIVE", suspensionReason: null },
         });
       }
     }
