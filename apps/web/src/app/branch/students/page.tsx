@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldAlert,
   TrendingUp,
   UserPlus,
 } from "lucide-react";
@@ -143,6 +144,7 @@ export default function BranchStudentsPage() {
     admissionNumber: string;
     existingAccountId?: string;
     existingUsername?: string;
+    existingStatus?: string;
   } | null>(null);
   const [portalUsername, setPortalUsername] = useState("");
   const [portalUsernameValid, setPortalUsernameValid] = useState(true);
@@ -395,6 +397,38 @@ export default function BranchStudentsPage() {
     }
   };
 
+  const handleTogglePortalStatus = async (
+    accountId: string,
+    studentName: string,
+    currentStatus: string,
+  ) => {
+    const nextStatus = currentStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/accounts/${accountId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setNotice(
+        nextStatus === "SUSPENDED"
+          ? `Suspended student portal login for ${studentName}.`
+          : `Reactivated student portal login for ${studentName}.`,
+      );
+      setPortalTarget((prev) =>
+        prev?.existingAccountId === accountId ? { ...prev, existingStatus: nextStatus } : prev,
+      );
+      await refreshData();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to update portal login status",
+      );
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
   const activeStudents = students.filter((s) => s.status === "ACTIVE").length;
   const inactiveStudents = students.length - activeStudents;
   const enrolledCurrentCount = students.filter((s) => s.enrollments.length > 0).length;
@@ -408,6 +442,11 @@ export default function BranchStudentsPage() {
   );
   const canResetPortalPassword = Boolean(
     account?.permissions.includes("accounts.update") ||
+      account?.permissions.includes("platform.organizations.manage"),
+  );
+  const canSuspendPortal = Boolean(
+    account?.permissions.includes("accounts.suspend") ||
+      account?.permissions.includes("accounts.update") ||
       account?.permissions.includes("platform.organizations.manage"),
   );
 
@@ -730,9 +769,15 @@ export default function BranchStudentsPage() {
                       </td>
                       <td className="px-5 py-3.5 text-xs">
                         {st.portalAccount && !st.portalAccount.deactivatedAt ? (
-                          <StatusBadge tone="success" dot>
-                            Enabled
-                          </StatusBadge>
+                          st.portalAccount.account.status === "SUSPENDED" ? (
+                            <StatusBadge status="SUSPENDED" dot>
+                              Suspended
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge status="ACTIVE" dot>
+                              Enabled
+                            </StatusBadge>
+                          )
                         ) : (
                           <StatusBadge tone="neutral">Not enabled</StatusBadge>
                         )}
@@ -777,6 +822,7 @@ export default function BranchStudentsPage() {
                                     admissionNumber: st.admissionNumber,
                                     existingAccountId: st.portalAccount!.account.id,
                                     existingUsername: st.portalAccount!.account.username,
+                                    existingStatus: st.portalAccount!.account.status,
                                   });
                                   setPortalUsername(st.portalAccount!.account.username);
                                   setPortalUsernameValid(true);
@@ -786,6 +832,29 @@ export default function BranchStudentsPage() {
                               >
                                 <KeyRound className="w-3 h-3" />
                                 <span>Manage Login</span>
+                              </SecondaryButton>
+                            )}
+                          {st.portalAccount &&
+                            !st.portalAccount.deactivatedAt &&
+                            canSuspendPortal && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={submittingAction}
+                                onClick={() =>
+                                  void handleTogglePortalStatus(
+                                    st.portalAccount!.account.id,
+                                    `${st.lastName} ${st.firstName}`,
+                                    st.portalAccount!.account.status,
+                                  )
+                                }
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <ShieldAlert className="w-3 h-3" />
+                                <span>
+                                  {st.portalAccount.account.status === "SUSPENDED"
+                                    ? "Activate Login"
+                                    : "Suspend Login"}
+                                </span>
                               </SecondaryButton>
                             )}
                           {latestEnrollment &&
@@ -1103,6 +1172,36 @@ export default function BranchStudentsPage() {
                 excludeAccountId={portalTarget.existingAccountId}
                 onAvailabilityChange={setPortalUsernameValid}
               />
+              {portalTarget.existingAccountId && canSuspendPortal && (
+                <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">
+                      Portal Access:{" "}
+                      {portalTarget.existingStatus === "SUSPENDED" ? "Suspended" : "Active"}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Suspend access temporarily (e.g. unpaid fees or school suspension) without
+                      removing records.
+                    </p>
+                  </div>
+                  <SecondaryButton
+                    type="button"
+                    disabled={submittingAction}
+                    onClick={() =>
+                      void handleTogglePortalStatus(
+                        portalTarget.existingAccountId!,
+                        portalTarget.studentName,
+                        portalTarget.existingStatus ?? "ACTIVE",
+                      )
+                    }
+                    className="py-1.5 px-2.5 text-xs shrink-0"
+                  >
+                    {portalTarget.existingStatus === "SUSPENDED"
+                      ? "Activate Login"
+                      : "Suspend Login"}
+                  </SecondaryButton>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

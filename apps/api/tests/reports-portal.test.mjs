@@ -306,6 +306,39 @@ test(
       );
       assert.equal(crossStudentAttempt.status, 403);
 
+      // Branch Head can suspend Student A portal login (e.g. unpaid fees / suspension) -> revokes session & blocks login
+      const suspendRes = await head.request(
+        "PATCH",
+        `/api/v1/accounts/${portARes.data.account.id}/status`,
+        { status: "SUSPENDED" },
+      );
+      assert.equal(suspendRes.status, 200);
+      assert.equal(suspendRes.data.account.status, "SUSPENDED");
+      assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 401);
+      const suspendedLogin = await stuAClient.request("POST", "/api/v1/auth/login", {
+        username: portARes.data.account.username,
+        password: "StudentAFinal#2026",
+      });
+      assert.equal(suspendedLogin.status, 403);
+
+      // Reactivating restores portal login cleanly
+      const reactivateRes = await head.request(
+        "PATCH",
+        `/api/v1/accounts/${portARes.data.account.id}/status`,
+        { status: "ACTIVE" },
+      );
+      assert.equal(reactivateRes.status, 200);
+      assert.equal(
+        (
+          await stuAClient.request("POST", "/api/v1/auth/login", {
+            username: portARes.data.account.username,
+            password: "StudentAFinal#2026",
+          })
+        ).status,
+        200,
+      );
+      assert.equal((await stuAClient.request("GET", "/api/v1/portal/me/overview")).status, 200);
+
       // Class Teacher can generate & download a custom PDF report card for 1+ selected terms
       const customPdfHttpRes = await fetch(`${baseUrl}/api/v1/reports/custom-pdf`, {
         method: "POST",
