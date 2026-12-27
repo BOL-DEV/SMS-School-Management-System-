@@ -5,7 +5,13 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import { BookOpen, Calendar, Eye, GraduationCap, Layers, Plus, X } from "lucide-react";
+import { resolveNextClassInfo } from "@bolxolve/utils";
 import { AppShell } from "@/components/app-shell";
+import {
+  fetchSessionCompletionReadiness,
+  SessionReadinessWarningModal,
+  type SessionReadinessPromptState,
+} from "@/components/academics/session-readiness-modal";
 import {
   EmptyState,
   InlineLoadingState,
@@ -115,6 +121,10 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     name: string;
     termCount: number;
   } | null>(null);
+  const [sessionReadinessPrompt, setSessionReadinessPrompt] =
+    useState<SessionReadinessPromptState | null>(null);
+  const [readinessBusy, setReadinessBusy] = useState(false);
+  const [catchupCountBySession, setCatchupCountBySession] = useState<Record<string, number>>({});
 
   const [termSessionId, setTermSessionId] = useState("");
   const [termName, setTermName] = useState("");
@@ -144,16 +154,24 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
   const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
 
   const refreshData = useCallback(async () => {
-    const [sRes, cRes, subRes, csRes] = await Promise.all([
+    const [sRes, cRes, subRes, csRes, catchupRes] = await Promise.all([
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
       apiFetch<{ subjects: SubjectItem[] }>("/api/v1/academics/subjects"),
       apiFetch<{ classSubjects: ClassSubjectItem[] }>("/api/v1/academics/class-subjects"),
+      apiFetch<{ sessions: Array<{ sessionId: string; pendingCount: number }> }>(
+        "/api/v1/students/catchup-promotions",
+      ).catch(() => ({ sessions: [] })),
     ]);
     setSessions(sRes.sessions);
     setClasses(cRes.classes);
     setSubjects(subRes.subjects);
     setClassSubjects(csRes.classSubjects);
+    const nextCatchup: Record<string, number> = {};
+    for (const item of catchupRes.sessions ?? []) {
+      nextCatchup[item.sessionId] = item.pendingCount;
+    }
+    setCatchupCountBySession(nextCatchup);
     const activeSes = sRes.sessions.find((s) => s.status === "ACTIVE") ?? sRes.sessions[0];
     if (!termSessionId && activeSes) {
       setTermSessionId(activeSes.id);
@@ -220,15 +238,40 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     }
   };
 
+  const executeCompleteSession = async (id: string) => {
+    setError(null);
+    await apiFetch(`/api/v1/academics/sessions/${id}/complete`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    setNotice("Academic session marked as COMPLETED.");
+    await refreshData();
+  };
+
   const handleCompleteSession = async (id: string) => {
     setError(null);
     try {
-      await apiFetch(`/api/v1/academics/sessions/${id}/complete`, {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-      setNotice("Academic session marked as COMPLETED.");
-      await refreshData();
+      const readiness = await fetchSessionCompletionReadiness(id);
+      if (readiness.totalPendingStudents > 0) {
+        setSessionReadinessPrompt({
+          readiness,
+          actionTitle: "Complete Session With Pending Promotions?",
+          confirmLabel: "Complete Anyway",
+          onConfirm: async () => {
+            setReadinessBusy(true);
+            try {
+              await executeCompleteSession(id);
+              setSessionReadinessPrompt(null);
+            } catch (err) {
+              setError(err instanceof ApiClientError ? err.message : "Failed to complete session");
+            } finally {
+              setReadinessBusy(false);
+            }
+          },
+        });
+        return;
+      }
+      await executeCompleteSession(id);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to complete session");
     }
@@ -364,7 +407,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
           isGraduatingClass: classIsGraduating,
           allowNextClassPromotion: classIsGraduating ? classAllowNextPromotion : false,
           defaultNextClassId:
-            classIsGraduating && classAllowNextPromotion
+            !classIsGraduating || classAllowNextPromotion
               ? classDefaultNextClassId || null
               : null,
         }),
@@ -395,7 +438,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
           isGraduatingClass: editClassIsGraduating,
           allowNextClassPromotion: editClassIsGraduating ? editClassAllowNextPromotion : false,
           defaultNextClassId:
-            editClassIsGraduating && editClassAllowNextPromotion
+            !editClassIsGraduating || editClassAllowNextPromotion
               ? editClassDefaultNextClassId || null
               : null,
         }),
@@ -679,6 +722,14 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                               <StatusBadge status={s.status} dot>
                                 {s.status}
                               </StatusBadge>
+                              {s.status === "COMPLETED" && (catchupCountBySession[s.id] ?? 0) > 0 && (
+                                <Link
+                                  href="/branch/students?catchup=1"
+                                  className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
+                                >
+                                  {catchupCountBySession[s.id]} unpromoted · Resolve Catch-Up
+                                </Link>
+                              )}
                             </div>
                             <p className="text-xs font-mono-tabular text-[var(--text-muted)] mt-0.5">
                               {s.startDate.slice(0, 10)} → {s.endDate.slice(0, 10)}
@@ -864,23 +915,23 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                             ? "Teachers can either graduate students or promote them to the next class."
                             : "Terminal class (e.g. Primary 6, SS 3): students graduate or repeat only."}
                         </p>
-                        {classAllowNextPromotion && classes.length > 0 && (
-                          <div className="space-y-1">
-                            <label className="font-semibold block">Default Next Class (Optional)</label>
-                            <select
-                              value={classDefaultNextClassId}
-                              onChange={(e) => setClassDefaultNextClassId(e.target.value)}
-                              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                            >
-                              <option value="">None (pick during promotion)</option>
-                              {classes.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
+                      </div>
+                    )}
+                    {(!classIsGraduating || classAllowNextPromotion) && classes.length > 0 && (
+                      <div className="space-y-1">
+                        <label className="font-semibold block">Default Next Class (Optional)</label>
+                        <select
+                          value={classDefaultNextClassId}
+                          onChange={(e) => setClassDefaultNextClassId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                        >
+                          <option value="">Auto-detect (Name match / Class order)</option>
+                          {classes.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )}
                     <PrimaryButton type="submit" disabled={!className.trim()} className="w-full">
@@ -1022,13 +1073,17 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                                       : "Graduating Only"}
                                   </StatusBadge>
                                 ) : null}
-                                {c.defaultNextClass &&
-                                c.isGraduatingClass &&
-                                c.allowNextClassPromotion ? (
-                                  <StatusBadge tone="neutral">
-                                    Next: {c.defaultNextClass.name}
-                                  </StatusBadge>
-                                ) : null}
+                                {(() => {
+                                  const nextInfo = resolveNextClassInfo(c, classes);
+                                  if (!nextInfo.nextClassName) return null;
+                                  return (
+                                    <StatusBadge tone="neutral">
+                                      {nextInfo.source === "CONFIGURED"
+                                        ? `Next: ${nextInfo.nextClassName}`
+                                        : `Auto Next: ${nextInfo.nextClassName}`}
+                                    </StatusBadge>
+                                  );
+                                })()}
                               </div>
                             </td>
                             <td className="px-4 sm:px-5 py-3.5 align-top">
@@ -1072,7 +1127,8 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                                   onClick={() => {
                                     const isGrad = Boolean(c.isGraduatingClass);
                                     const allowNext = isGrad && Boolean(c.allowNextClassPromotion);
-                                    const nextId = allowNext ? (c.defaultNextClassId ?? "") : "";
+                                    const nextId =
+                                      !isGrad || allowNext ? (c.defaultNextClassId ?? "") : "";
                                     setEditClassId(c.id);
                                     setEditClassName(c.name);
                                     setEditClassIsGraduating(isGrad);
@@ -1350,25 +1406,25 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                   ? "Teachers can either graduate students or promote them to the next class."
                   : "Terminal class (e.g. Primary 6, SS 3): students graduate or repeat only."}
               </p>
-              {editClassAllowNextPromotion && (
-                <div className="space-y-1">
-                  <label className="font-semibold block">Default Next Class (Optional)</label>
-                  <select
-                    value={editClassDefaultNextClassId}
-                    onChange={(e) => setEditClassDefaultNextClassId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">None (pick during promotion)</option>
-                    {classes
-                      .filter((cls) => cls.id !== editClassId)
-                      .map((cls) => (
-                        <option key={cls.id} value={cls.id}>
-                          {cls.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
+            </div>
+          )}
+          {(!editClassIsGraduating || editClassAllowNextPromotion) && (
+            <div className="space-y-1">
+              <label className="font-semibold block">Default Next Class (Optional)</label>
+              <select
+                value={editClassDefaultNextClassId}
+                onChange={(e) => setEditClassDefaultNextClassId(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="">Auto-detect (Name match / Class order)</option>
+                {classes
+                  .filter((cls) => cls.id !== editClassId)
+                  .map((cls) => (
+                    <option key={cls.id} value={cls.id}>
+                      {cls.name}
+                    </option>
+                  ))}
+              </select>
             </div>
           )}
           <div className="flex justify-end gap-2 pt-2">
@@ -1417,6 +1473,12 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
           </div>
         </div>
       </ModalDialog>
+
+      <SessionReadinessWarningModal
+        prompt={sessionReadinessPrompt}
+        busy={readinessBusy}
+        onClose={() => setSessionReadinessPrompt(null)}
+      />
     </AppShell>
   );
 }

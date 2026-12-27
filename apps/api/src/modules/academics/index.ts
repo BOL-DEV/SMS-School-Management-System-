@@ -34,6 +34,7 @@ import {
   createSubjectUnderClasses,
   deleteClassSubjectOffering,
   deleteSession,
+  getSessionCompletionReadiness,
   listClasses,
   listClassSubjects,
   listSessions,
@@ -119,6 +120,25 @@ router.delete(
         branchId,
       );
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/sessions/:sessionId/readiness",
+  requirePermission(...VIEW_ACADEMICS_PERMS),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const readiness = await getSessionCompletionReadiness(
+        authReq.auth!.account,
+        String(req.params.sessionId),
+        branchId,
+      );
+      res.status(200).json(readiness);
     } catch (error) {
       next(error);
     }

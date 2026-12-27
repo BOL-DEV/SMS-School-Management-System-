@@ -81,6 +81,13 @@ export interface TeacherWorkspaceDto {
   }>;
   branchActiveSessionId?: string | null;
   isHistoricalSession?: boolean;
+  pendingCarryOverSessions?: Array<{
+    sessionId: string;
+    sessionName: string;
+    promotionTermId: string | null;
+    pendingCount: number;
+    classNames: string[];
+  }>;
   gradingBands?: GradingBandInput[];
   classMetrics: Array<{
     assignmentId: string;

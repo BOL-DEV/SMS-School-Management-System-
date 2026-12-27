@@ -9,7 +9,7 @@ import {
   updateStudentSchema,
   withdrawEnrollmentSchema,
 } from "@bolxolve/contracts";
-import { promoteStudentsManual } from "./promotion.service.js";
+import { listCatchupPromotions, promoteStudentsManual } from "./promotion.service.js";
 import {
   authenticateSession,
   requireCsrf,
@@ -66,6 +66,26 @@ router.post(
     next(error);
   }
 });
+
+router.get(
+  "/catchup-promotions",
+  requirePermission(
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const data = await listCatchupPromotions(authReq.auth!.account, branchId);
+      res.status(200).json(data);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get("/:studentId", requirePermission(PERMISSIONS.STUDENTS_VIEW), async (req, res, next) => {
   try {
@@ -214,16 +234,25 @@ router.post(
   },
 );
 
-router.post("/promotions", requirePermission(PERMISSIONS.STUDENTS_PROMOTE), async (req, res, next) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const input = promoteStudentsSchema.parse(req.body);
-    const result = await promoteStudentsManual(authReq.auth!.account, input);
-    res.status(201).json(result);
-  } catch (error) {
-    next(error);
-  }
-});
+router.post(
+  "/promotions",
+  requirePermission(
+    PERMISSIONS.STUDENTS_PROMOTE,
+    PERMISSIONS.STUDENTS_ENROLL,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const input = promoteStudentsSchema.parse(req.body);
+      const result = await promoteStudentsManual(authReq.auth!.account, input);
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 export const studentsModule: PlatformModuleDefinition = {
   name: "students",

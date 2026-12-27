@@ -243,7 +243,9 @@ export default function BranchClassDetailsPage() {
         ? `Graduating → ${targetClass.defaultNextClass.name}`
         : "Graduating + Next Class"
       : "Terminal Graduating"
-    : "Standard Progression";
+    : targetClass.defaultNextClass
+      ? `Standard → ${targetClass.defaultNextClass.name}`
+      : "Standard Progression";
 
   return (
     <AppShell activeNav="academics" account={account}>

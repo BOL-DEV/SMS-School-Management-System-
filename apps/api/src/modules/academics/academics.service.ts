@@ -515,6 +515,111 @@ export async function completeSession(
   return completed;
 }
 
+export async function getSessionCompletionReadiness(
+  actor: AuthAccountDto,
+  sessionId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionId, branchId },
+    select: { id: true, name: true, status: true, startDate: true },
+  });
+  if (!session) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+
+  const pendingEnrollments = await prisma.studentEnrollment.findMany({
+    where: {
+      branchId,
+      academicSessionId: session.id,
+      status: "ACTIVE",
+      student: {
+        status: "ACTIVE",
+        enrollments: {
+          none: {
+            branchId,
+            academicSessionId: { not: session.id },
+            academicSession: { startDate: { gt: session.startDate } },
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      classPlacements: {
+        where: { effectiveTo: null },
+        take: 1,
+        select: {
+          schoolClass: {
+            select: {
+              id: true,
+              name: true,
+              displayOrder: true,
+              isGraduatingClass: true,
+              allowNextClassPromotion: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const byClass = new Map<
+    string,
+    {
+      schoolClassId: string;
+      schoolClassName: string;
+      displayOrder: number | null;
+      isGraduatingClass: boolean;
+      allowNextClassPromotion: boolean;
+      pendingCount: number;
+    }
+  >();
+
+  for (const enr of pendingEnrollments) {
+    const cls = enr.classPlacements[0]?.schoolClass;
+    if (!cls) continue;
+    const existing = byClass.get(cls.id);
+    if (existing) {
+      existing.pendingCount += 1;
+    } else {
+      byClass.set(cls.id, {
+        schoolClassId: cls.id,
+        schoolClassName: cls.name,
+        displayOrder: cls.displayOrder ?? null,
+        isGraduatingClass: cls.isGraduatingClass,
+        allowNextClassPromotion: cls.allowNextClassPromotion,
+        pendingCount: 1,
+      });
+    }
+  }
+
+  const classes = Array.from(byClass.values()).sort((a, b) => {
+    if (a.displayOrder !== null && b.displayOrder !== null) {
+      if (a.displayOrder !== b.displayOrder) return a.displayOrder - b.displayOrder;
+    } else if (a.displayOrder !== null) {
+      return -1;
+    } else if (b.displayOrder !== null) {
+      return 1;
+    }
+    return a.schoolClassName.localeCompare(b.schoolClassName, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+
+  return {
+    sessionId: session.id,
+    sessionName: session.name,
+    sessionStatus: session.status,
+    totalPendingStudents: pendingEnrollments.length,
+    classes,
+  };
+}
+
 export async function deleteSession(
   actor: AuthAccountDto,
   sessionId: string,

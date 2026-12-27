@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
   GraduationCap,
@@ -12,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  TrendingUp,
   UserPlus,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -73,6 +75,35 @@ interface ClassItem {
   arms: Array<{ id: string; name: string }>;
 }
 
+interface CatchupPromotionsPayload {
+  activeTargetSession: { id: string; name: string } | null;
+  classes: Array<{ id: string; name: string }>;
+  totalPendingStudents: number;
+  sessions: Array<{
+    sessionId: string;
+    sessionName: string;
+    promotionTermId: string | null;
+    promotionTermName: string | null;
+    pendingCount: number;
+    classes: Array<{
+      schoolClassId: string;
+      schoolClassName: string;
+      isGraduatingClass: boolean;
+      allowNextClassPromotion: boolean;
+      suggestedTargetClassId: string;
+      students: Array<{
+        studentId: string;
+        enrollmentId: string;
+        admissionNumber: string;
+        fullName: string;
+        armName: string | null;
+        cumulativeAverage: number | null;
+        gradeLabel: string | null;
+      }>;
+    }>;
+  }>;
+}
+
 export default function BranchStudentsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
@@ -119,27 +150,57 @@ export default function BranchStudentsPage() {
   const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<string[]>([]);
   const [bulkReassignOpen, setBulkReassignOpen] = useState(false);
   const [bulkClassId, setBulkClassId] = useState("");
+  const [catchupData, setCatchupData] = useState<CatchupPromotionsPayload | null>(null);
+  const [catchupOpen, setCatchupOpen] = useState(false);
+  const [catchupSessionId, setCatchupSessionId] = useState("");
+  const [catchupClassId, setCatchupClassId] = useState("");
+  const [catchupBatchTargetClassId, setCatchupBatchTargetClassId] = useState("");
+  const [catchupRowTargets, setCatchupRowTargets] = useState<Record<string, string>>({});
+  const [catchupBusyKey, setCatchupBusyKey] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
 
   const refreshData = useCallback(async () => {
-    const [stRes, sRes, cRes] = await Promise.all([
+    const [stRes, sRes, cRes, cuRes] = await Promise.all([
       apiFetch<{ students: StudentRow[] }>("/api/v1/students"),
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
+      apiFetch<CatchupPromotionsPayload>("/api/v1/students/catchup-promotions").catch(
+        () => null,
+      ),
     ]);
     setStudents(stRes.students);
     setSessions(sRes.sessions);
     setClasses(cRes.classes);
-  }, []);
+    setCatchupData(cuRes);
+    if (cuRes && cuRes.sessions.length > 0) {
+      const targetSes =
+        cuRes.sessions.find((s) => s.sessionId === catchupSessionId) ?? cuRes.sessions[0];
+      setCatchupSessionId(targetSes.sessionId);
+      const targetCls =
+        targetSes.classes.find((c) => c.schoolClassId === catchupClassId) ?? targetSes.classes[0];
+      if (targetCls) {
+        setCatchupClassId(targetCls.schoolClassId);
+        setCatchupBatchTargetClassId(targetCls.suggestedTargetClassId || "");
+      }
+    } else {
+      setCatchupOpen(false);
+    }
+  }, [catchupSessionId, catchupClassId]);
 
   useEffect(() => {
     let active = true;
+    const openCatchupFromUrl =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("catchup") === "1";
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
         await refreshData();
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          if (openCatchupFromUrl) setCatchupOpen(true);
+        }
       })
       .catch(() => {
         if (active) router.replace("/login");
@@ -375,6 +436,68 @@ export default function BranchStudentsPage() {
     pageActiveEnrollmentIds.length > 0 &&
     pageActiveEnrollmentIds.every((id) => selectedEnrollmentIds.includes(id));
 
+  const activeCatchupSession =
+    catchupData?.sessions.find((s) => s.sessionId === catchupSessionId) ??
+    catchupData?.sessions[0] ??
+    null;
+  const activeCatchupClass =
+    activeCatchupSession?.classes.find((c) => c.schoolClassId === catchupClassId) ??
+    activeCatchupSession?.classes[0] ??
+    null;
+  const catchupCanPromoteToNext = activeCatchupClass
+    ? !activeCatchupClass.isGraduatingClass || activeCatchupClass.allowNextClassPromotion
+    : false;
+  const catchupCanGraduate = Boolean(activeCatchupClass?.isGraduatingClass);
+  const catchupDestinationClasses = useMemo(() => {
+    if (!catchupData?.classes || !activeCatchupClass) return [];
+    return catchupData.classes.filter((c) => c.id !== activeCatchupClass.schoolClassId);
+  }, [catchupData?.classes, activeCatchupClass]);
+
+  const executeCatchupPromotions = async (
+    key: string,
+    items: Array<
+      | { studentId: string; sourceEnrollmentId: string; action: "GRADUATE"; note: string }
+      | {
+          studentId: string;
+          sourceEnrollmentId: string;
+          action: "PROMOTE";
+          targetClassId: string;
+          note: string;
+        }
+    >,
+    needsNextSession: boolean,
+    successMessage: string,
+  ) => {
+    if (!activeCatchupSession?.promotionTermId || items.length === 0) {
+      setError("This completed session does not have a Promotion Term configured.");
+      return;
+    }
+    setCatchupBusyKey(key);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/v1/students/promotions", {
+        method: "POST",
+        body: JSON.stringify({
+          promotionTermId: activeCatchupSession.promotionTermId,
+          ...(needsNextSession
+            ? catchupData?.activeTargetSession
+              ? { targetAcademicSessionId: catchupData.activeTargetSession.id }
+              : { autoCreateNextSession: true }
+            : {}),
+          items,
+        }),
+      });
+      setCatchupRowTargets({});
+      setNotice(successMessage);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to process catch-up promotion");
+    } finally {
+      setCatchupBusyKey(null);
+    }
+  };
+
   return (
     <AppShell activeNav="students" account={account}>
       <PageHeader
@@ -422,6 +545,32 @@ export default function BranchStudentsPage() {
           icon={<PauseCircle className="w-4 h-4" />}
         />
       </section>
+
+      {catchupData && catchupData.totalPendingStudents > 0 && (
+        <div className="rounded-[var(--radius-md)] border border-amber-500/35 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-0.5">
+              <p className="font-semibold text-sm text-[var(--text-primary)]">
+                Pending Carry-Over Promotions ({catchupData.totalPendingStudents})
+              </p>
+              <p className="text-[var(--text-muted)]">
+                Students from completed session(s) still awaiting promotion, repeat, or graduation
+                clearance into{" "}
+                <strong>{catchupData.activeTargetSession?.name ?? "the next session"}</strong>.
+              </p>
+            </div>
+          </div>
+          <PrimaryButton
+            type="button"
+            onClick={() => setCatchupOpen(true)}
+            className="py-1.5 px-3 text-xs"
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Open Carry-Over Queue</span>
+          </PrimaryButton>
+        </div>
+      )}
 
       <SectionCard
         title={`Student Directory (${filteredStudents.length})`}
@@ -1048,6 +1197,313 @@ export default function BranchStudentsPage() {
             </PrimaryButton>
           </div>
         </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={catchupOpen && Boolean(activeCatchupSession)}
+        onClose={() => {
+          if (!catchupBusyKey) setCatchupOpen(false);
+        }}
+        title="Pending Carry-Over Promotions"
+        subtitle={
+          catchupData?.activeTargetSession
+            ? `Promoting into ${catchupData.activeTargetSession.name}`
+            : "Completed-session students awaiting next-session placement"
+        }
+        maxWidth="max-w-4xl"
+      >
+        {activeCatchupSession && activeCatchupClass && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Completed session"
+                  value={activeCatchupSession.sessionId}
+                  onChange={(e) => {
+                    const nextSes = catchupData?.sessions.find(
+                      (s) => s.sessionId === e.target.value,
+                    );
+                    if (!nextSes) return;
+                    setCatchupSessionId(nextSes.sessionId);
+                    const firstCls = nextSes.classes[0];
+                    setCatchupClassId(firstCls?.schoolClassId ?? "");
+                    setCatchupBatchTargetClassId(firstCls?.suggestedTargetClassId ?? "");
+                    setCatchupRowTargets({});
+                  }}
+                  className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  {catchupData?.sessions.map((ses) => (
+                    <option key={ses.sessionId} value={ses.sessionId}>
+                      {ses.sessionName} ({ses.pendingCount} pending)
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Source class"
+                  value={activeCatchupClass.schoolClassId}
+                  onChange={(e) => {
+                    const nextCls = activeCatchupSession.classes.find(
+                      (c) => c.schoolClassId === e.target.value,
+                    );
+                    if (!nextCls) return;
+                    setCatchupClassId(nextCls.schoolClassId);
+                    setCatchupBatchTargetClassId(nextCls.suggestedTargetClassId || "");
+                    setCatchupRowTargets({});
+                  }}
+                  className="px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
+                >
+                  {activeCatchupSession.classes.map((cls) => (
+                    <option key={cls.schoolClassId} value={cls.schoolClassId}>
+                      {cls.schoolClassName} ({cls.students.length})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {catchupCanPromoteToNext && (
+                  <>
+                    <span className="text-[var(--text-muted)] font-medium">Promote all to:</span>
+                    <select
+                      aria-label="Catch-up promote all to"
+                      value={catchupBatchTargetClassId}
+                      onChange={(e) => setCatchupBatchTargetClassId(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium min-w-[150px]"
+                    >
+                      <option value="">Select next class...</option>
+                      {catchupDestinationClasses.map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.name}
+                        </option>
+                      ))}
+                    </select>
+                    <PrimaryButton
+                      type="button"
+                      disabled={
+                        Boolean(catchupBusyKey) ||
+                        !activeCatchupSession.promotionTermId ||
+                        activeCatchupClass.students.some(
+                          (st) => !(catchupRowTargets[st.studentId] || catchupBatchTargetClassId),
+                        )
+                      }
+                      onClick={() => {
+                        const items = activeCatchupClass.students.map((st) => ({
+                          studentId: st.studentId,
+                          sourceEnrollmentId: st.enrollmentId,
+                          action: "PROMOTE" as const,
+                          targetClassId:
+                            catchupRowTargets[st.studentId] || catchupBatchTargetClassId,
+                          note: "Branch carry-over batch promotion",
+                        }));
+                        void executeCatchupPromotions(
+                          "CATCHUP:ALL:PROMOTE",
+                          items,
+                          true,
+                          `Promoted all ${items.length} carry-over student(s) from ${activeCatchupClass.schoolClassName}.`,
+                        );
+                      }}
+                      className="py-1.5 px-3 text-xs"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5" />
+                      <span>
+                        {catchupBusyKey === "CATCHUP:ALL:PROMOTE"
+                          ? "Promoting..."
+                          : `Promote All (${activeCatchupClass.students.length})`}
+                      </span>
+                    </PrimaryButton>
+                  </>
+                )}
+                {catchupCanGraduate && (
+                  <SecondaryButton
+                    type="button"
+                    disabled={Boolean(catchupBusyKey) || !activeCatchupSession.promotionTermId}
+                    onClick={() => {
+                      const items = activeCatchupClass.students.map((st) => ({
+                        studentId: st.studentId,
+                        sourceEnrollmentId: st.enrollmentId,
+                        action: "GRADUATE" as const,
+                        note: "Branch carry-over batch graduation",
+                      }));
+                      void executeCatchupPromotions(
+                        "CATCHUP:ALL:GRADUATE",
+                        items,
+                        false,
+                        `Graduated all ${items.length} student(s) from ${activeCatchupClass.schoolClassName}.`,
+                      );
+                    }}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    <span>
+                      {catchupBusyKey === "CATCHUP:ALL:GRADUATE"
+                        ? "Graduating..."
+                        : `Graduate All (${activeCatchupClass.students.length})`}
+                    </span>
+                  </SecondaryButton>
+                )}
+              </div>
+            </div>
+
+            {!activeCatchupSession.promotionTermId && (
+              <p className="text-[var(--status-error)] font-medium">
+                No Promotion Term is configured on {activeCatchupSession.sessionName}. Mark a term
+                as Promotion Term in Sessions &amp; Terms before running catch-up promotions.
+              </p>
+            )}
+
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] overflow-x-auto max-h-[55vh] overflow-y-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <tr>
+                    <th className="px-4 py-2.5">Student</th>
+                    <th className="px-4 py-2.5 text-right">Avg</th>
+                    {catchupCanPromoteToNext && <th className="px-4 py-2.5">Next Class</th>}
+                    <th className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {activeCatchupClass.students.map((st) => {
+                    const effectiveTargetId =
+                      catchupRowTargets[st.studentId] || catchupBatchTargetClassId;
+                    const targetClassName =
+                      catchupDestinationClasses.find((c) => c.id === effectiveTargetId)?.name ??
+                      "next class";
+                    return (
+                      <tr key={st.studentId} className="hover:bg-[var(--bg-surface-container)]/40">
+                        <td className="px-4 py-2.5">
+                          <p className="font-semibold text-sm">{st.fullName}</p>
+                          <p className="font-mono-tabular text-[var(--text-muted)]">
+                            {st.admissionNumber}
+                            {st.armName ? ` · ${st.armName}` : ""}
+                          </p>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold whitespace-nowrap">
+                          {st.cumulativeAverage !== null ? (
+                            <span>
+                              {st.cumulativeAverage.toFixed(1)}
+                              {st.gradeLabel ? ` ${st.gradeLabel}` : ""}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        {catchupCanPromoteToNext && (
+                          <td className="px-4 py-2.5">
+                            <select
+                              aria-label={`Next class for ${st.fullName}`}
+                              value={effectiveTargetId}
+                              onChange={(e) =>
+                                setCatchupRowTargets((prev) => ({
+                                  ...prev,
+                                  [st.studentId]: e.target.value,
+                                }))
+                              }
+                              className="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs min-w-[140px]"
+                            >
+                              <option value="">Select class...</option>
+                              {catchupDestinationClasses.map((cls) => (
+                                <option key={cls.id} value={cls.id}>
+                                  {cls.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        )}
+                        <td className="px-4 py-2.5 text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {catchupCanPromoteToNext && (
+                              <PrimaryButton
+                                type="button"
+                                disabled={
+                                  Boolean(catchupBusyKey) ||
+                                  !effectiveTargetId ||
+                                  !activeCatchupSession.promotionTermId
+                                }
+                                onClick={() =>
+                                  void executeCatchupPromotions(
+                                    `${st.studentId}:PROMOTE`,
+                                    [
+                                      {
+                                        studentId: st.studentId,
+                                        sourceEnrollmentId: st.enrollmentId,
+                                        action: "PROMOTE",
+                                        targetClassId: effectiveTargetId,
+                                        note: "Branch carry-over promotion",
+                                      },
+                                    ],
+                                    true,
+                                    `Promoted ${st.fullName} to ${targetClassName}.`,
+                                  )
+                                }
+                                className="py-1 px-2.5 text-xs"
+                              >
+                                <TrendingUp className="w-3 h-3" />
+                                <span>Promote</span>
+                              </PrimaryButton>
+                            )}
+                            {catchupCanGraduate && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={
+                                  Boolean(catchupBusyKey) || !activeCatchupSession.promotionTermId
+                                }
+                                onClick={() =>
+                                  void executeCatchupPromotions(
+                                    `${st.studentId}:GRADUATE`,
+                                    [
+                                      {
+                                        studentId: st.studentId,
+                                        sourceEnrollmentId: st.enrollmentId,
+                                        action: "GRADUATE",
+                                        note: "Branch carry-over graduation",
+                                      },
+                                    ],
+                                    false,
+                                    `Graduated ${st.fullName}.`,
+                                  )
+                                }
+                                className="py-1 px-2.5 text-xs"
+                              >
+                                <GraduationCap className="w-3 h-3" />
+                                <span>Graduate</span>
+                              </SecondaryButton>
+                            )}
+                            <SecondaryButton
+                              type="button"
+                              disabled={
+                                Boolean(catchupBusyKey) || !activeCatchupSession.promotionTermId
+                              }
+                              onClick={() =>
+                                void executeCatchupPromotions(
+                                  `${st.studentId}:REPEAT`,
+                                  [
+                                    {
+                                      studentId: st.studentId,
+                                      sourceEnrollmentId: st.enrollmentId,
+                                      action: "PROMOTE",
+                                      targetClassId: activeCatchupClass.schoolClassId,
+                                      note: "Branch carry-over repeat",
+                                    },
+                                  ],
+                                  true,
+                                  `${st.fullName} placed to repeat ${activeCatchupClass.schoolClassName}.`,
+                                )
+                              }
+                              className="py-1 px-2.5 text-xs"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Repeat</span>
+                            </SecondaryButton>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </ModalDialog>
     </AppShell>
   );

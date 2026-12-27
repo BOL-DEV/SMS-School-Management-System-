@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { BookOpen, Plus, Search, X } from "lucide-react";
+import { resolveNextClassInfo, sortClassesByHierarchy } from "@bolxolve/utils";
 import {
   EmptyState,
   ModalDialog,
@@ -24,6 +25,9 @@ export interface ClassesSubjectsClassItem {
   name: string;
   code: string;
   displayOrder: number | null;
+  isGraduatingClass?: boolean;
+  allowNextClassPromotion?: boolean;
+  defaultNextClassId?: string | null;
   arms: Array<{ id: string; name: string }>;
   classSubjects: Array<{
     id: string;
@@ -50,20 +54,6 @@ interface ClassesSubjectsSectionProps {
   onUpdateSubject?: (subjectId: string, name: string) => Promise<void>;
   onEditClass?: (cls: ClassesSubjectsClassItem) => void;
   onReorderClasses?: (orderedClassIds: string[]) => Promise<void>;
-}
-
-function sortByDisplayOrderThenNaturalName(
-  a: ClassesSubjectsClassItem,
-  b: ClassesSubjectsClassItem,
-): number {
-  if (a.displayOrder !== null && b.displayOrder !== null) {
-    if (a.displayOrder !== b.displayOrder) return a.displayOrder - b.displayOrder;
-  } else if (a.displayOrder !== null) {
-    return -1;
-  } else if (b.displayOrder !== null) {
-    return 1;
-  }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 }
 
 /**
@@ -129,7 +119,7 @@ export function ClassesSubjectsSection({
   }, [academicSessions.length, activeSession, sessionFilter]);
 
   const orderedClasses = useMemo(() => {
-    const baseSorted = [...schoolClasses].sort(sortByDisplayOrderThenNaturalName);
+    const baseSorted = sortClassesByHierarchy(schoolClasses);
     if (!optimisticOrderIds) return baseSorted;
     const rank = new Map(optimisticOrderIds.map((id, idx) => [id, idx]));
     return [...baseSorted].sort((a, b) => {
@@ -138,7 +128,7 @@ export function ClassesSubjectsSection({
       if (ra !== undefined && rb !== undefined) return ra - rb;
       if (ra !== undefined) return -1;
       if (rb !== undefined) return 1;
-      return sortByDisplayOrderThenNaturalName(a, b);
+      return sortClassesByHierarchy([a, b])[0].id === a.id ? -1 : 1;
     });
   }, [schoolClasses, optimisticOrderIds]);
 
@@ -329,8 +319,27 @@ export function ClassesSubjectsSection({
                         canReorder ? "cursor-grab active:cursor-grabbing" : ""
                       } ${isDragging ? "opacity-45" : ""} ${dropPositionClass}`}
                     >
-                      <td className="px-5 py-3.5 font-semibold text-sm whitespace-nowrap align-top">
-                        {cl.name}
+                      <td className="px-5 py-3.5 align-top whitespace-nowrap">
+                        <p className="font-semibold text-sm">{cl.name}</p>
+                        {(() => {
+                          const nextInfo = resolveNextClassInfo(cl, orderedClasses);
+                          if (nextInfo.source === "TERMINAL") {
+                            return (
+                              <p className="text-[11px] text-[var(--text-muted)] font-normal mt-0.5">
+                                Graduating class
+                              </p>
+                            );
+                          }
+                          if (nextInfo.nextClassName) {
+                            return (
+                              <p className="text-[11px] text-[var(--text-muted)] font-normal mt-0.5">
+                                → {nextInfo.nextClassName}
+                                {nextInfo.source === "CONFIGURED" ? " (Configured)" : ""}
+                              </p>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
                       <td className="px-4 py-3.5 align-top">
                         {visibleSubjects.length > 0 ? (

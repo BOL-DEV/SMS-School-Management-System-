@@ -1,14 +1,75 @@
-import { getPrismaClient } from "@bolxolve/database";
+import { getPrismaClient, type Prisma } from "@bolxolve/database";
 import {
   ERROR_CODES,
+  PERMISSIONS,
   type AuthAccountDto,
   type PromoteStudentsDto,
 } from "@bolxolve/contracts";
+import { evaluateGradingScale, resolveNextClassId, sortClassesByHierarchy } from "@bolxolve/utils";
 import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { copyClassSubjectsToSessionTx, parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
+import { resolveGradingBandsForSession } from "../results/cumulative.service.js";
 import { syncAllActiveTermsForEnrollmentTx } from "../saas/billing.service.js";
+
+function canAdminCatchupCompletedSession(actor: AuthAccountDto): boolean {
+  return (
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.TEACHERS_ASSIGN) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)
+  );
+}
+
+async function syncPromotedStudentIntoOpenSheetsTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    branchId: string;
+    targetSessionId: string;
+    targetClassId: string;
+    targetArmId: string | null;
+    targetEnrollmentId: string;
+    targetPlacementId: string;
+  },
+): Promise<void> {
+  const openSheets = await tx.resultSheet.findMany({
+    where: {
+      branchId: params.branchId,
+      status: {
+        in: ["DRAFT", "RETURNED_FOR_CORRECTION", "REOPENED", "UNDER_BRANCH_REVIEW"],
+      },
+      classSubject: {
+        academicSessionId: params.targetSessionId,
+        schoolClassId: params.targetClassId,
+      },
+      ...(params.targetArmId
+        ? { OR: [{ classArmId: null }, { classArmId: params.targetArmId }] }
+        : { classArmId: null }),
+    },
+    select: { id: true },
+  });
+
+  for (const sheet of openSheets) {
+    const existingRow = await tx.studentSubjectResult.findFirst({
+      where: {
+        resultSheetId: sheet.id,
+        studentEnrollmentId: params.targetEnrollmentId,
+      },
+      select: { id: true },
+    });
+    if (existingRow) continue;
+
+    await tx.studentSubjectResult.create({
+      data: {
+        branchId: params.branchId,
+        resultSheetId: sheet.id,
+        studentEnrollmentId: params.targetEnrollmentId,
+        studentClassPlacementId: params.targetPlacementId,
+        subjectTermStatus: "MISSING",
+      },
+    });
+  }
+}
 
 function deriveNextSessionNameAndDates(source: { name: string; endDate: Date }) {
   const startDate = new Date(source.endDate.getTime() + 86_400_000);
@@ -109,6 +170,9 @@ export async function promoteStudentsManual(
       }
     }
 
+    const isCompletedSession = promoTerm.academicSession.status === "COMPLETED";
+    const isCatchupAdmin = canAdminCatchupCompletedSession(actor);
+
     const records = [];
     const graduatedStudents = [];
 
@@ -133,6 +197,7 @@ export async function promoteStudentsManual(
                   allowNextClassPromotion: true,
                 },
               },
+              classArm: { select: { id: true, name: true } },
             },
           },
         },
@@ -146,6 +211,32 @@ export async function promoteStudentsManual(
           `Active source enrollment/placement not found for student ${item.studentId}`,
         );
       }
+      if (sourceEnrollment.status === "COMPLETED") {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          `${sourceEnrollment.student.firstName} ${sourceEnrollment.student.lastName} has already been processed for this session.`,
+        );
+      }
+      if (sourceEnrollment.academicSessionId !== promoTerm.academicSessionId) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Source enrollment must belong to the Promotion Term session",
+        );
+      }
+
+      const classTeacher = await tx.classTeacherAssignment.findFirst({
+        where: {
+          branchId,
+          academicSessionId: sourceEnrollment.academicSessionId,
+          schoolClassId: sourcePlacement.schoolClassId,
+          status: "ACTIVE",
+          teacherProfile: { accountId: actor.id },
+        },
+        select: { id: true },
+      });
+      const canActOnItem = Boolean(classTeacher) || (isCompletedSession && isCatchupAdmin);
 
       if (item.action === "GRADUATE") {
         if (!sourcePlacement.schoolClass.isGraduatingClass) {
@@ -155,28 +246,11 @@ export async function promoteStudentsManual(
             `${sourcePlacement.schoolClass.name} is not configured as a graduating class.`,
           );
         }
-        if (sourceEnrollment.academicSessionId !== promoTerm.academicSessionId) {
-          throw new ApiHttpError(
-            422,
-            ERROR_CODES.CONSTRAINT_VIOLATION,
-            "Graduating enrollment must belong to the Promotion Term session",
-          );
-        }
-        const classTeacher = await tx.classTeacherAssignment.findFirst({
-          where: {
-            branchId,
-            academicSessionId: sourceEnrollment.academicSessionId,
-            schoolClassId: sourcePlacement.schoolClassId,
-            status: "ACTIVE",
-            teacherProfile: { accountId: actor.id },
-          },
-          select: { id: true },
-        });
-        if (!classTeacher) {
+        if (!canActOnItem) {
           throw new ApiHttpError(
             403,
             ERROR_CODES.FORBIDDEN,
-            "Graduation must be performed by the active Class Teacher assigned to the student's class",
+            "Graduation must be performed by the active Class Teacher assigned to the student's class (or an administrator for completed sessions).",
           );
         }
 
@@ -194,6 +268,14 @@ export async function promoteStudentsManual(
         });
         graduatedStudents.push({ student, enrollmentId: sourceEnrollment.id });
         continue;
+      }
+
+      if (!canActOnItem) {
+        throw new ApiHttpError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          "Promotion must be performed by the active Class Teacher assigned to the student's class (or an administrator for completed sessions).",
+        );
       }
 
       if (!targetSessionRecord || !item.targetClassId) {
@@ -216,6 +298,35 @@ export async function promoteStudentsManual(
         );
       }
 
+      const existingTargetEnrollment = await tx.studentEnrollment.findFirst({
+        where: {
+          branchId,
+          studentId: item.studentId,
+          academicSessionId: targetSessionRecord.id,
+        },
+        select: { id: true },
+      });
+      if (existingTargetEnrollment) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          `${sourceEnrollment.student.firstName} ${sourceEnrollment.student.lastName} already has an enrollment in ${targetSessionRecord.name}.`,
+        );
+      }
+
+      let resolvedTargetArmId = item.targetClassArmId ?? null;
+      if (!resolvedTargetArmId && sourcePlacement.classArm?.name) {
+        const targetArms = await tx.classArm.findMany({
+          where: { branchId, schoolClassId: item.targetClassId },
+          select: { id: true, name: true },
+        });
+        const sourceArmName = sourcePlacement.classArm.name.trim().toLowerCase();
+        const matchingArm = targetArms.find((a) => a.name.trim().toLowerCase() === sourceArmName);
+        if (matchingArm) {
+          resolvedTargetArmId = matchingArm.id;
+        }
+      }
+
       const targetEnrollment = await tx.studentEnrollment.create({
         data: {
           branchId,
@@ -232,7 +343,7 @@ export async function promoteStudentsManual(
           branchId,
           studentEnrollmentId: targetEnrollment.id,
           schoolClassId: item.targetClassId,
-          classArmId: item.targetClassArmId ?? null,
+          classArmId: resolvedTargetArmId,
           effectiveFrom: promoDate,
           changeReason: "PROMOTION",
           recordedByAccountId: actor.id,
@@ -244,7 +355,7 @@ export async function promoteStudentsManual(
         data: { status: "COMPLETED" },
       });
 
-      // Trigger trg_student_promotion_provenance strictly verifies Class Teacher assignment
+      // Trigger trg_student_promotion_provenance verifies Class Teacher or admin completed-session catch-up
       const promotionRecord = await tx.studentPromotionRecord.create({
         data: {
           branchId,
@@ -266,6 +377,14 @@ export async function promoteStudentsManual(
       });
 
       await syncAllActiveTermsForEnrollmentTx(tx, targetEnrollment.id, actor.id);
+      await syncPromotedStudentIntoOpenSheetsTx(tx, {
+        branchId,
+        targetSessionId: targetSessionRecord.id,
+        targetClassId: item.targetClassId,
+        targetArmId: resolvedTargetArmId,
+        targetEnrollmentId: targetEnrollment.id,
+        targetPlacementId: targetPlacement.id,
+      });
     }
 
     return {
@@ -285,4 +404,236 @@ export async function promoteStudentsManual(
   }
 
   return outcome;
+}
+
+export async function listCatchupPromotions(
+  actor: AuthAccountDto,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const [sessions, branchClasses] = await Promise.all([
+    prisma.academicSession.findMany({
+      where: { branchId },
+      include: { terms: { orderBy: { sequenceNumber: "asc" } } },
+      orderBy: { startDate: "desc" },
+    }),
+    prisma.schoolClass.findMany({
+      where: { branchId },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        displayOrder: true,
+        isGraduatingClass: true,
+        allowNextClassPromotion: true,
+        defaultNextClassId: true,
+      },
+    }),
+  ]);
+
+  const sortedClasses = sortClassesByHierarchy(branchClasses);
+  const activeTargetSession = sessions.find((s) => s.status === "ACTIVE") ?? null;
+  const completedSessions = sessions.filter((s) => s.status === "COMPLETED");
+
+  if (completedSessions.length === 0) {
+    return {
+      activeTargetSession: activeTargetSession
+        ? { id: activeTargetSession.id, name: activeTargetSession.name }
+        : null,
+      classes: sortedClasses,
+      sessions: [],
+      totalPendingStudents: 0,
+    };
+  }
+
+  const completedSessionIds = completedSessions.map((s) => s.id);
+  const pendingEnrollments = await prisma.studentEnrollment.findMany({
+    where: {
+      branchId,
+      academicSessionId: { in: completedSessionIds },
+      status: "ACTIVE",
+      student: {
+        status: "ACTIVE",
+        ...(activeTargetSession
+          ? {
+              enrollments: {
+                none: {
+                  branchId,
+                  academicSessionId: activeTargetSession.id,
+                },
+              },
+            }
+          : {}),
+      },
+    },
+    include: {
+      student: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          middleName: true,
+          admissionNumber: true,
+        },
+      },
+      classPlacements: {
+        where: { effectiveTo: null },
+        take: 1,
+        include: {
+          schoolClass: {
+            select: {
+              id: true,
+              name: true,
+              isGraduatingClass: true,
+              allowNextClassPromotion: true,
+              defaultNextClassId: true,
+            },
+          },
+          classArm: { select: { id: true, name: true } },
+        },
+      },
+    },
+    orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }],
+  });
+
+  const enrollmentIds = pendingEnrollments.map((e) => e.id);
+  const scoreRows =
+    enrollmentIds.length > 0
+      ? await prisma.studentSubjectResult.findMany({
+          where: {
+            branchId,
+            studentEnrollmentId: { in: enrollmentIds },
+            percentage: { not: null },
+          },
+          select: {
+            studentEnrollmentId: true,
+            percentage: true,
+          },
+        })
+      : [];
+
+  const avgByEnrollment = new Map<string, number>();
+  const scoreAgg = new Map<string, { sum: number; count: number }>();
+  for (const row of scoreRows) {
+    if (row.percentage === null) continue;
+    const agg = scoreAgg.get(row.studentEnrollmentId) ?? { sum: 0, count: 0 };
+    agg.sum += Number(row.percentage);
+    agg.count += 1;
+    scoreAgg.set(row.studentEnrollmentId, agg);
+  }
+  for (const [enrId, agg] of scoreAgg.entries()) {
+    avgByEnrollment.set(enrId, agg.sum / agg.count);
+  }
+
+  const resolvedBandsBySession = new Map<string, Awaited<ReturnType<typeof resolveGradingBandsForSession>>["bands"]>();
+  for (const ses of completedSessions) {
+    const hasPending = pendingEnrollments.some((e) => e.academicSessionId === ses.id);
+    if (!hasPending) continue;
+    const resolved = await resolveGradingBandsForSession(prisma, branchId, ses.id);
+    resolvedBandsBySession.set(ses.id, resolved.bands);
+  }
+
+  const sessionMap = new Map<
+    string,
+    {
+      sessionId: string;
+      sessionName: string;
+      promotionTermId: string | null;
+      promotionTermName: string | null;
+      classes: Map<
+        string,
+        {
+          schoolClassId: string;
+          schoolClassName: string;
+          isGraduatingClass: boolean;
+          allowNextClassPromotion: boolean;
+          suggestedTargetClassId: string;
+          students: Array<{
+            studentId: string;
+            enrollmentId: string;
+            admissionNumber: string;
+            fullName: string;
+            armName: string | null;
+            cumulativeAverage: number | null;
+            gradeLabel: string | null;
+          }>;
+        }
+      >;
+    }
+  >();
+
+  for (const ses of completedSessions) {
+    const promoTerm = ses.terms.find((t) => t.isPromotionTerm) ?? null;
+    sessionMap.set(ses.id, {
+      sessionId: ses.id,
+      sessionName: ses.name,
+      promotionTermId: promoTerm?.id ?? null,
+      promotionTermName: promoTerm?.name ?? null,
+      classes: new Map(),
+    });
+  }
+
+  for (const enr of pendingEnrollments) {
+    const pl = enr.classPlacements[0];
+    if (!pl) continue;
+    const sesEntry = sessionMap.get(enr.academicSessionId);
+    if (!sesEntry) continue;
+
+    let classEntry = sesEntry.classes.get(pl.schoolClassId);
+    if (!classEntry) {
+      const node = sortedClasses.find((c) => c.id === pl.schoolClassId) ?? pl.schoolClass;
+      classEntry = {
+        schoolClassId: pl.schoolClassId,
+        schoolClassName: pl.schoolClass.name,
+        isGraduatingClass: pl.schoolClass.isGraduatingClass,
+        allowNextClassPromotion: pl.schoolClass.allowNextClassPromotion,
+        suggestedTargetClassId: resolveNextClassId(node, sortedClasses),
+        students: [],
+      };
+      sesEntry.classes.set(pl.schoolClassId, classEntry);
+    }
+
+    const avg = avgByEnrollment.get(enr.id) ?? null;
+    const bands = resolvedBandsBySession.get(enr.academicSessionId) ?? [];
+    const gradeLabel =
+      avg !== null && bands.length > 0 ? (evaluateGradingScale(avg, bands)?.gradeLabel ?? null) : null;
+    const fullName = [enr.student.lastName, enr.student.firstName, enr.student.middleName]
+      .filter(Boolean)
+      .join(" ");
+
+    classEntry.students.push({
+      studentId: enr.student.id,
+      enrollmentId: enr.id,
+      admissionNumber: enr.student.admissionNumber,
+      fullName,
+      armName: pl.classArm?.name ?? null,
+      cumulativeAverage: avg,
+      gradeLabel,
+    });
+  }
+
+  const classRank = new Map(sortedClasses.map((c, idx) => [c.id, idx]));
+  const resultSessions = Array.from(sessionMap.values())
+    .map((s) => ({
+      sessionId: s.sessionId,
+      sessionName: s.sessionName,
+      promotionTermId: s.promotionTermId,
+      promotionTermName: s.promotionTermName,
+      pendingCount: Array.from(s.classes.values()).reduce((sum, c) => sum + c.students.length, 0),
+      classes: Array.from(s.classes.values()).sort(
+        (a, b) => (classRank.get(a.schoolClassId) ?? 999) - (classRank.get(b.schoolClassId) ?? 999),
+      ),
+    }))
+    .filter((s) => s.pendingCount > 0);
+
+  return {
+    activeTargetSession: activeTargetSession
+      ? { id: activeTargetSession.id, name: activeTargetSession.name }
+      : null,
+    classes: sortedClasses,
+    sessions: resultSessions,
+    totalPendingStudents: resultSessions.reduce((sum, s) => sum + s.pendingCount, 0),
+  };
 }

@@ -198,6 +198,7 @@ export async function getTeacherWorkspace(
       },
       select: {
         academicSessionId: true,
+        schoolClassId: true,
         schoolClass: { select: { name: true } },
       },
     }),
@@ -230,6 +231,90 @@ export async function getTeacherWorkspace(
   }
 
   const branchActiveSession = branchSessions.find((s) => s.status === "ACTIVE") ?? null;
+
+  const completedCtaSummaries = allCtaSummaries.filter((cta) => {
+    const ses = branchSessions.find((s) => s.id === cta.academicSessionId);
+    return ses?.status === "COMPLETED";
+  });
+
+  const pendingCarryOverSessions: Array<{
+    sessionId: string;
+    sessionName: string;
+    promotionTermId: string | null;
+    pendingCount: number;
+    classNames: string[];
+  }> = [];
+
+  if (completedCtaSummaries.length > 0) {
+    const completedIds = Array.from(new Set(completedCtaSummaries.map((c) => c.academicSessionId)));
+    const completedClassIds = Array.from(new Set(completedCtaSummaries.map((c) => c.schoolClassId)));
+
+    const unpromotedEnrollments = await prisma.studentEnrollment.findMany({
+      where: {
+        branchId: actor.branchId,
+        academicSessionId: { in: completedIds },
+        status: "ACTIVE",
+        student: {
+          status: "ACTIVE",
+          ...(branchActiveSession
+            ? {
+                enrollments: {
+                  none: {
+                    branchId: actor.branchId,
+                    academicSessionId: branchActiveSession.id,
+                  },
+                },
+              }
+            : {}),
+        },
+        classPlacements: {
+          some: {
+            effectiveTo: null,
+            schoolClassId: { in: completedClassIds },
+          },
+        },
+      },
+      select: {
+        academicSessionId: true,
+        classPlacements: {
+          where: { effectiveTo: null },
+          take: 1,
+          select: { schoolClassId: true, schoolClass: { select: { name: true } } },
+        },
+      },
+    });
+
+    const ctaPairKeys = new Set(
+      completedCtaSummaries.map((c) => `${c.academicSessionId}:${c.schoolClassId}`),
+    );
+    const carryGrouped = new Map<string, { pendingCount: number; classNames: Set<string> }>();
+    for (const enr of unpromotedEnrollments) {
+      const pl = enr.classPlacements[0];
+      if (!pl || !ctaPairKeys.has(`${enr.academicSessionId}:${pl.schoolClassId}`)) continue;
+      const entry = carryGrouped.get(enr.academicSessionId) ?? {
+        pendingCount: 0,
+        classNames: new Set<string>(),
+      };
+      entry.pendingCount += 1;
+      entry.classNames.add(pl.schoolClass.name);
+      carryGrouped.set(enr.academicSessionId, entry);
+    }
+
+    for (const [sid, info] of carryGrouped.entries()) {
+      const ses = branchSessions.find((s) => s.id === sid);
+      if (!ses) continue;
+      const promoTerm =
+        ses.terms.find((t) => t.isPromotionTerm) ??
+        (ses.terms.length > 0 ? ses.terms[ses.terms.length - 1] : null);
+      pendingCarryOverSessions.push({
+        sessionId: ses.id,
+        sessionName: ses.name,
+        promotionTermId: promoTerm?.isPromotionTerm ? promoTerm.id : null,
+        pendingCount: info.pendingCount,
+        classNames: Array.from(info.classNames),
+      });
+    }
+  }
   const availableSessions = branchSessions
     .filter(
       (s) =>
@@ -897,6 +982,7 @@ export async function getTeacherWorkspace(
     availableSessions,
     branchActiveSessionId: branchActiveSession?.id ?? null,
     isHistoricalSession,
+    pendingCarryOverSessions,
     gradingBands: resolvedGrading.bands,
     classMetrics,
     subjectMetrics,

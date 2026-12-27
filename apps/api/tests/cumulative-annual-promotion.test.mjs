@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { disconnectPrisma } from "@bolxolve/database";
+import { resolveNextClassId, resolveNextClassInfo } from "@bolxolve/utils";
 import {
   bootstrapTenantWorkspace,
   HttpSessionClient,
@@ -8,6 +9,59 @@ import {
 } from "./helpers/http-fixture.mjs";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+test("Unit: 3-tier next-class hierarchy resolver handles explicit, stream-suffix, and drag-order naming", () => {
+  const jss1Diamond = { id: "c1", name: "JSS1 Diamond", displayOrder: 1 };
+  const jss1Gold = { id: "c2", name: "JSS1 Gold", displayOrder: 2 };
+  const jss2Diamond = { id: "c3", name: "JSS2 Diamond", displayOrder: 3 };
+  const jss2Gold = { id: "c4", name: "JSS2 Gold", displayOrder: 4 };
+  const foundation = { id: "c5", name: "Foundation", displayOrder: 5 };
+  const reception = { id: "c6", name: "Reception", displayOrder: 6 };
+  const customTerminal = {
+    id: "c7",
+    name: "Graduating Apex",
+    displayOrder: 7,
+    isGraduatingClass: true,
+    allowNextClassPromotion: false,
+  };
+  const jss3Configured = {
+    id: "c8",
+    name: "JSS3",
+    displayOrder: 8,
+    isGraduatingClass: true,
+    allowNextClassPromotion: true,
+    defaultNextClassId: "c1",
+  };
+  const all = [
+    jss1Diamond,
+    jss1Gold,
+    jss2Diamond,
+    jss2Gold,
+    foundation,
+    reception,
+    customTerminal,
+    jss3Configured,
+  ];
+
+  // Stream suffix matching
+  assert.equal(resolveNextClassId(jss1Diamond, all), "c3");
+  assert.equal(resolveNextClassId(jss1Gold, all), "c4");
+
+  // Explicit defaultNextClassId override beats everything
+  const configuredRes = resolveNextClassInfo(jss3Configured, all);
+  assert.equal(configuredRes.nextClassId, "c1");
+  assert.equal(configuredRes.source, "CONFIGURED");
+
+  // Custom naming falls back cleanly to branch displayOrder hierarchy
+  const hierarchyRes = resolveNextClassInfo(foundation, all);
+  assert.equal(hierarchyRes.nextClassId, "c6");
+  assert.equal(hierarchyRes.source, "HIERARCHY");
+
+  // Terminal graduating class resolves to empty string
+  const termRes = resolveNextClassInfo(customTerminal, all);
+  assert.equal(termRes.nextClassId, "");
+  assert.equal(termRes.source, "TERMINAL");
+});
 
 test(
   "Slice 6 E2E: progressive cumulative, ABSENT resolution gate, AnnualResult finalization & recalculation, Class Teacher promotion",
@@ -338,6 +392,159 @@ test(
       });
       assert.equal(gradRes.status, 201);
       assert.equal(gradRes.data.graduated[0].student.status, "GRADUATED");
+
+      // 6. Pre-transition readiness check & Completed-session Catch-Up Promotion workflow
+      // Create matching "Diamond" arms on Primary 5 and Primary 6 to verify same-name arm preservation
+      const pri5Arm = (
+        await head.request("POST", `/api/v1/academics/classes/${pri5.id}/arms`, {
+          name: "Diamond",
+        })
+      ).data.arm;
+      const pri6Arm = (
+        await head.request("POST", `/api/v1/academics/classes/${pri6.id}/arms`, {
+          name: "Diamond",
+        })
+      ).data.arm;
+
+      const lateStuA = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-CU1-${suffix}`,
+        firstName: "Amina",
+        lastName: "Carryover",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: pri5.id,
+          classArmId: pri5Arm.id,
+          enrollmentDate: "2026-09-05",
+        },
+      });
+      assert.equal(lateStuA.status, 201);
+      const lateStuB = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-CU2-${suffix}`,
+        firstName: "Bola",
+        lastName: "Latepromo",
+        initialEnrollment: {
+          academicSessionId: s1.id,
+          schoolClassId: pri5.id,
+          enrollmentDate: "2026-09-05",
+        },
+      });
+      assert.equal(lateStuB.status, 201);
+
+      // Session readiness check before completing s1 reports 2 unpromoted students in pri5
+      const readinessRes = await head.request(
+        "GET",
+        `/api/v1/academics/sessions/${s1.id}/readiness`,
+      );
+      assert.equal(readinessRes.status, 200);
+      assert.equal(readinessRes.data.totalPendingStudents, 2);
+      assert.equal(readinessRes.data.classes[0].schoolClassId, pri5.id);
+      assert.equal(readinessRes.data.classes[0].pendingCount, 2);
+
+      // Complete s1 and activate s2 anyway (simulating early session transition)
+      const activateS2Res = await head.request(
+        "POST",
+        `/api/v1/academics/sessions/${s2.id}/activate`,
+        { completePreviousActive: true },
+      );
+      assert.equal(activateS2Res.status, 200);
+
+      // Create an active term & open DRAFT result sheet in s2 pri6 to verify late promotion auto-syncs roster
+      const s2Term1 = (
+        await head.request("POST", `/api/v1/academics/sessions/${s2.id}/terms`, {
+          name: "First Term",
+          startDate: "2027-09-01",
+          endDate: "2027-12-15",
+          isPromotionTerm: false,
+        })
+      ).data.term;
+      await head.request("POST", `/api/v1/academics/terms/${s2Term1.id}/activate`, {
+        completePreviousActive: true,
+      });
+      const engSub = (
+        await head.request("POST", "/api/v1/academics/subjects", {
+          name: "English Catchup",
+          code: "ENGC",
+        })
+      ).data.subject;
+      const csPri6Eng = (
+        await head.request("POST", "/api/v1/academics/class-subjects", {
+          schoolClassId: pri6.id,
+          subjectId: engSub.id,
+          academicSessionId: s2.id,
+        })
+      ).data.classSubject;
+      const s2Struct = (
+        await head.request("POST", "/api/v1/assessments/structures", {
+          classSubjectId: csPri6Eng.id,
+          academicTermId: s2Term1.id,
+          gradingScaleId: scale.id,
+          components: [{ name: "Exam", code: "EXM", maxScore: 100, displayOrder: 1 }],
+        })
+      ).data.structure;
+      const s2DraftSheetRes = await head.request("POST", "/api/v1/results/sheets/initialize", {
+        classSubjectId: csPri6Eng.id,
+        academicTermId: s2Term1.id,
+        assessmentStructureId: s2Struct.id,
+      });
+      assert.equal(s2DraftSheetRes.status, 201);
+      const s2SheetId = s2DraftSheetRes.data.sheet.id;
+
+      // Branch catch-up queue shows both pending students from completed s1 + suggests pri6
+      const catchupList = await head.request("GET", "/api/v1/students/catchup-promotions");
+      assert.equal(catchupList.status, 200);
+      assert.equal(catchupList.data.totalPendingStudents, 2);
+      assert.equal(catchupList.data.sessions[0].classes[0].suggestedTargetClassId, pri6.id);
+
+      // Class Teacher workspace detects pendingCarryOverSessions for completed s1
+      const ctWsAfterSwitch = await ctClient.request("GET", "/api/v1/teachers/my-workspace");
+      assert.equal(ctWsAfterSwitch.status, 200);
+      assert.equal(ctWsAfterSwitch.data.pendingCarryOverSessions.length, 1);
+      assert.equal(ctWsAfterSwitch.data.pendingCarryOverSessions[0].pendingCount, 2);
+
+      // Branch Admin catch-up promotes lateStuA into s2 pri6 -> preserves Diamond arm + auto-syncs into s2DraftSheet
+      const branchCatchupPromote = await head.request("POST", "/api/v1/students/promotions", {
+        promotionTermId: t2.id,
+        targetAcademicSessionId: s2.id,
+        items: [
+          {
+            studentId: lateStuA.data.student.id,
+            sourceEnrollmentId: lateStuA.data.enrollment.id,
+            action: "PROMOTE",
+            targetClassId: pri6.id,
+            note: "Branch Admin carry-over catch-up",
+          },
+        ],
+      });
+      assert.equal(branchCatchupPromote.status, 201);
+      assert.equal(branchCatchupPromote.data.promotions[0].targetPlacement.classArmId, pri6Arm.id);
+
+      const sheetAfterA = (
+        await head.request("GET", `/api/v1/results/sheets/${s2SheetId}`)
+      ).data.sheet;
+      const syncedRowA = sheetAfterA.studentSubjectResults.find(
+        (r) => r.studentEnrollmentId === branchCatchupPromote.data.promotions[0].targetEnrollment.id,
+      );
+      assert.ok(syncedRowA, "Promoted carry-over student auto-synced onto existing draft ResultSheet");
+
+      // Class Teacher catch-up promotes lateStuB from completed s1 into active s2
+      const ctCatchupPromote = await ctClient.request("POST", "/api/v1/students/promotions", {
+        promotionTermId: t2.id,
+        targetAcademicSessionId: s2.id,
+        items: [
+          {
+            studentId: lateStuB.data.student.id,
+            sourceEnrollmentId: lateStuB.data.enrollment.id,
+            action: "PROMOTE",
+            targetClassId: pri6.id,
+            note: "Class Teacher late catch-up",
+          },
+        ],
+      });
+      assert.equal(ctCatchupPromote.status, 201);
+
+      const catchupAfter = await head.request("GET", "/api/v1/students/catchup-promotions");
+      assert.equal(catchupAfter.status, 200);
+      assert.equal(catchupAfter.data.totalPendingStudents, 0);
 
       // Creating a follow-on session automatically carries over active class subjects from prior session
       const s3Res = await head.request("POST", "/api/v1/academics/sessions", {

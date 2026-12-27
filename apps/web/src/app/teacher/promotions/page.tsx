@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
+  AlertTriangle,
+  ArrowLeft,
   Calendar,
   GraduationCap,
   Layers,
@@ -11,7 +13,11 @@ import {
   ShieldAlert,
   TrendingUp,
 } from "lucide-react";
-import { evaluateGradingScale } from "@bolxolve/utils";
+import {
+  evaluateGradingScale,
+  resolveNextClassId,
+  sortClassesByHierarchy,
+} from "@bolxolve/utils";
 import { AppShell } from "@/components/app-shell";
 import {
   EmptyState,
@@ -26,16 +32,22 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useFeedback } from "@/components/ui/toast";
 import { type TeacherWorkspaceDto } from "@/components/teacher/teacher-types";
+import { buildTeacherWorkspaceApiPath } from "@/components/teacher/session-switcher";
 
 interface SessionItem {
   id: string;
   name: string;
   status: string;
+  startDate?: string;
 }
 
 interface ClassItem {
   id: string;
   name: string;
+  displayOrder?: number | null;
+  isGraduatingClass?: boolean;
+  allowNextClassPromotion?: boolean;
+  defaultNextClassId?: string | null;
 }
 
 type ActionMode = "PROMOTE" | "REPEAT" | "GRADUATE";
@@ -48,34 +60,15 @@ function computeStudentCumulativeAvg(
   return scored.reduce((sum, r) => sum + (r.percentage ?? 0), 0) / scored.length;
 }
 
-function suggestNextClassId(currentClassName: string, classes: ClassItem[]): string {
-  const normalized = currentClassName.trim().toUpperCase();
-  const transitions: Array<[RegExp, RegExp]> = [
-    [/^PR(?:I)?MARY\s*1\b/, /^PR(?:I)?MARY\s*2\b/],
-    [/^PR(?:I)?MARY\s*2\b/, /^PR(?:I)?MARY\s*3\b/],
-    [/^PR(?:I)?MARY\s*3\b/, /^PR(?:I)?MARY\s*4\b/],
-    [/^PR(?:I)?MARY\s*4\b/, /^PR(?:I)?MARY\s*5\b/],
-    [/^PR(?:I)?MARY\s*5\b/, /^PR(?:I)?MARY\s*6\b/],
-    [/^JSS\s*1\b/, /^JSS\s*2\b/],
-    [/^JSS\s*2\b/, /^JSS\s*3\b/],
-    [/^SS\s*1\b/, /^SS\s*2\b/],
-    [/^SS\s*2\b/, /^SS\s*3\b/],
-  ];
-  for (const [currentPattern, nextPattern] of transitions) {
-    if (currentPattern.test(normalized)) {
-      const exact = classes.find((c) => nextPattern.test(c.name.trim().toUpperCase()));
-      if (exact) return exact.id;
-    }
-  }
-  return "";
-}
-
 export default function TeacherPromotionsPage() {
   const router = useRouter();
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [workspace, setWorkspace] = useState<TeacherWorkspaceDto | null>(null);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const selectedSessionRef = useRef("");
+  selectedSessionRef.current = selectedSessionId;
 
   const [defaultDestinationClassId, setDefaultDestinationClassId] = useState("");
   const [customClassIds, setCustomClassIds] = useState<Record<string, string>>({});
@@ -83,37 +76,58 @@ export default function TeacherPromotionsPage() {
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (sessionOverride?: string) => {
+    const sid = sessionOverride !== undefined ? sessionOverride : selectedSessionRef.current;
     const [ws, sRes, cRes] = await Promise.all([
-      apiFetch<TeacherWorkspaceDto>("/api/v1/teachers/my-workspace"),
+      apiFetch<TeacherWorkspaceDto>(buildTeacherWorkspaceApiPath(sid || undefined)),
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
       apiFetch<{ classes: ClassItem[] }>("/api/v1/academics/classes"),
     ]);
     setWorkspace(ws);
+    const resolvedSid = ws.activeSession?.id ?? "";
+    selectedSessionRef.current = resolvedSid;
+    setSelectedSessionId(resolvedSid);
     setSessions(sRes.sessions);
-    setClasses(cRes.classes);
+    const sortedClasses = sortClassesByHierarchy(cRes.classes);
+    setClasses(sortedClasses);
 
     const activeAssign = ws.profile.classTeacherAssignments[0] ?? null;
     if (activeAssign) {
-      const isGrad = Boolean(activeAssign.schoolClass.isGraduatingClass);
-      const allowNext = Boolean(activeAssign.schoolClass.allowNextClassPromotion);
-      const canPromoteNext = !isGrad || allowNext;
-      const configuredNextId = activeAssign.schoolClass.defaultNextClassId ?? "";
-      const suggestedId =
-        configuredNextId ||
-        (canPromoteNext ? suggestNextClassId(activeAssign.schoolClass.name, cRes.classes) : "");
-
-      setDefaultDestinationClassId((prev) => prev || suggestedId);
+      const fullSourceClass =
+        sortedClasses.find((c) => c.id === activeAssign.schoolClass.id) ??
+        activeAssign.schoolClass;
+      const suggestedId = resolveNextClassId(fullSourceClass, sortedClasses);
+      setDefaultDestinationClassId(suggestedId);
+    } else {
+      setDefaultDestinationClassId("");
     }
   }, []);
 
+  const handleSwitchSession = async (nextSessionId: string) => {
+    selectedSessionRef.current = nextSessionId;
+    setSelectedSessionId(nextSessionId);
+    setCustomClassIds({});
+    setLoading(true);
+    try {
+      await loadData(nextSessionId);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to switch session");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
+    const urlSessionId =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("sessionId") ?? ""
+        : "";
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then(async (res) => {
         if (!active) return;
         setAccount(res.account);
-        await loadData();
+        await loadData(urlSessionId || undefined);
         if (active) setLoading(false);
       })
       .catch(() => {
@@ -127,6 +141,8 @@ export default function TeacherPromotionsPage() {
   const activeAssignment = workspace?.profile.classTeacherAssignments[0] ?? null;
   const activeTerm = workspace?.activeTerm ?? null;
   const isPromotionTermActive = Boolean(activeTerm?.isPromotionTerm);
+  const isHistoricalSession = Boolean(workspace?.isHistoricalSession);
+  const carryOverSessions = workspace?.pendingCarryOverSessions ?? [];
 
   const isGraduatingClass = Boolean(activeAssignment?.schoolClass.isGraduatingClass);
   const allowNextClassPromotion = Boolean(activeAssignment?.schoolClass.allowNextClassPromotion);
@@ -143,7 +159,8 @@ export default function TeacherPromotionsPage() {
     return workspace.scopedStudents.filter(
       (st) =>
         st.schoolClassId === activeAssignment.schoolClass.id &&
-        st.enrollmentStatus !== "COMPLETED",
+        st.enrollmentStatus !== "COMPLETED" &&
+        st.status === "ACTIVE",
     );
   }, [workspace, activeAssignment]);
 
@@ -158,8 +175,15 @@ export default function TeacherPromotionsPage() {
 
   const nextSession = useMemo(() => {
     if (!activeAssignment) return null;
-    return sessions.find((s) => s.id !== activeAssignment.academicSession.id) ?? null;
-  }, [sessions, activeAssignment]);
+    if (isHistoricalSession && workspace?.branchActiveSessionId) {
+      return sessions.find((s) => s.id === workspace.branchActiveSessionId) ?? null;
+    }
+    return (
+      sessions.find(
+        (s) => s.id !== activeAssignment.academicSession.id && s.status !== "COMPLETED",
+      ) ?? null
+    );
+  }, [sessions, activeAssignment, isHistoricalSession, workspace?.branchActiveSessionId]);
 
   const executePromotions = async (
     key: string,
@@ -343,24 +367,80 @@ export default function TeacherPromotionsPage() {
 
       {loading ? (
         <InlineLoadingState label="Loading class roster and cumulative averages..." />
-      ) : !activeAssignment ? (
-        <EmptyState
-          icon={<Layers className="w-5 h-5" />}
-          title="No Class Teacher assignment"
-          description="Only an active Class Teacher can promote or graduate students in their assigned class."
-        />
-      ) : !isPromotionTermActive ? (
-        <EmptyState
-          icon={<Calendar className="w-5 h-5" />}
-          title="Promotions open only during a Promotion Term"
-          description={
-            activeTerm
-              ? `Current active term is ${activeTerm.name}. Promotions unlock automatically once Branch Administration activates the Promotion Term.`
-              : "No active academic term is currently running."
-          }
-        />
       ) : (
         <div className="space-y-6">
+          {carryOverSessions.length > 0 && !isHistoricalSession && (
+            <div className="rounded-[var(--radius-md)] border border-amber-500/35 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5">
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">
+                    Pending Carry-Over Promotions from Completed Session
+                  </p>
+                  <p className="text-[var(--text-muted)]">
+                    {carryOverSessions
+                      .map(
+                        (s) =>
+                          `${s.sessionName} (${s.classNames.join(", ")} · ${s.pendingCount} student${
+                            s.pendingCount === 1 ? "" : "s"
+                          })`,
+                      )
+                      .join(" · ")}
+                  </p>
+                </div>
+              </div>
+              <PrimaryButton
+                type="button"
+                onClick={() => void handleSwitchSession(carryOverSessions[0].sessionId)}
+                className="py-1.5 px-3 text-xs"
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Resolve Carry-Over ({carryOverSessions[0].sessionName})</span>
+              </PrimaryButton>
+            </div>
+          )}
+
+          {isHistoricalSession && workspace?.branchActiveSessionId && (
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/70 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs space-y-0.5">
+                <p className="font-semibold text-sm">
+                  Carry-Over Mode: {activeAssignment?.academicSession.name ?? "Completed Session"} →{" "}
+                  {nextSession?.name ?? "Active Session"}
+                </p>
+                <p className="text-[var(--text-muted)]">
+                  Promoting or repeating students here places them directly into the current active
+                  session.
+                </p>
+              </div>
+              <SecondaryButton
+                type="button"
+                onClick={() => void handleSwitchSession(workspace.branchActiveSessionId!)}
+                className="py-1.5 px-3 text-xs"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Active Session</span>
+              </SecondaryButton>
+            </div>
+          )}
+
+          {!activeAssignment ? (
+            <EmptyState
+              icon={<Layers className="w-5 h-5" />}
+              title="No Class Teacher assignment"
+              description="Only an active Class Teacher can promote or graduate students in their assigned class."
+            />
+          ) : !isPromotionTermActive ? (
+            <EmptyState
+              icon={<Calendar className="w-5 h-5" />}
+              title="Promotions open only during a Promotion Term"
+              description={
+                activeTerm
+                  ? `Current active term is ${activeTerm.name}. Promotions unlock automatically once Branch Administration activates the Promotion Term.`
+                  : "No active academic term is currently running."
+              }
+            />
+          ) : (
+            <div className="space-y-6">
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard
               label="Assigned Class"
@@ -630,6 +710,8 @@ export default function TeacherPromotionsPage() {
               </div>
             )}
           </SectionCard>
+            </div>
+          )}
         </div>
       )}
     </AppShell>

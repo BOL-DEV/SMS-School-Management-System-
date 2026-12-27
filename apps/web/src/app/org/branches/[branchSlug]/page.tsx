@@ -25,6 +25,11 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { ClassesSubjectsSection } from "@/components/academics/classes-subjects-section";
+import {
+  fetchSessionCompletionReadiness,
+  SessionReadinessWarningModal,
+  type SessionReadinessPromptState,
+} from "@/components/academics/session-readiness-modal";
 import { UsernameInput } from "@/components/ui/username-input";
 import {
   BRANCH_PERMISSION_PRESETS,
@@ -251,6 +256,8 @@ export default function OrganizationBranchDetailsPage() {
   const [editSessionName, setEditSessionName] = useState("");
   const [editSessionStart, setEditSessionStart] = useState("");
   const [editSessionEnd, setEditSessionEnd] = useState("");
+  const [sessionReadinessPrompt, setSessionReadinessPrompt] =
+    useState<SessionReadinessPromptState | null>(null);
 
   const [deleteSessionTarget, setDeleteSessionTarget] = useState<{
     id: string;
@@ -895,7 +902,7 @@ export default function OrganizationBranchDetailsPage() {
             isGraduatingClass: newClassIsGraduating,
             allowNextClassPromotion: newClassIsGraduating ? newClassAllowNextPromotion : false,
             defaultNextClassId:
-              newClassIsGraduating && newClassAllowNextPromotion
+              !newClassIsGraduating || newClassAllowNextPromotion
                 ? newClassDefaultNextClassId || null
                 : null,
           }),
@@ -1114,16 +1121,49 @@ export default function OrganizationBranchDetailsPage() {
     }
   };
 
+  const executeActivateSession = async (sessionId: string, name: string) => {
+    if (!detail) return;
+    await apiFetch(
+      `/api/v1/academics/sessions/${sessionId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
+      { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
+    );
+    feedback.success(`Activated academic session ${name}.`);
+    await reload();
+  };
+
   const handleActivateSession = async (sessionId: string, name: string) => {
     if (!detail) return;
+    const activePrev = detail.academicSessions.find(
+      (s) => s.status === "ACTIVE" && s.id !== sessionId,
+    );
     setSubmitting(true);
     try {
-      await apiFetch(
-        `/api/v1/academics/sessions/${sessionId}/activate?branchId=${encodeURIComponent(detail.branch.id)}`,
-        { method: "POST", body: JSON.stringify({ completePreviousActive: true }) },
-      );
-      feedback.success(`Activated academic session ${name}.`);
-      await reload();
+      if (activePrev) {
+        const readiness = await fetchSessionCompletionReadiness(activePrev.id, detail.branch.id);
+        if (readiness.totalPendingStudents > 0) {
+          setSubmitting(false);
+          setSessionReadinessPrompt({
+            readiness,
+            actionTitle: `Activate "${name}" & Complete "${activePrev.name}"?`,
+            confirmLabel: `Activate ${name} Anyway`,
+            onConfirm: async () => {
+              setSubmitting(true);
+              try {
+                await executeActivateSession(sessionId, name);
+                setSessionReadinessPrompt(null);
+              } catch (err) {
+                feedback.error(
+                  err instanceof ApiClientError ? err.message : "Failed to activate session",
+                );
+              } finally {
+                setSubmitting(false);
+              }
+            },
+          });
+          return;
+        }
+      }
+      await executeActivateSession(sessionId, name);
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to activate session");
     } finally {
@@ -1131,16 +1171,44 @@ export default function OrganizationBranchDetailsPage() {
     }
   };
 
+  const executeCompleteSession = async (sessionId: string, name: string) => {
+    if (!detail) return;
+    await apiFetch(
+      `/api/v1/academics/sessions/${encodeURIComponent(sessionId)}/complete?branchId=${encodeURIComponent(detail.branch.id)}`,
+      { method: "POST", body: JSON.stringify({}) },
+    );
+    feedback.success(`Marked academic session ${name} as COMPLETED.`);
+    await reload();
+  };
+
   const handleCompleteSession = async (sessionId: string, name: string) => {
     if (!detail) return;
     setSubmitting(true);
     try {
-      await apiFetch(
-        `/api/v1/academics/sessions/${encodeURIComponent(sessionId)}/complete?branchId=${encodeURIComponent(detail.branch.id)}`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-      feedback.success(`Marked academic session ${name} as COMPLETED.`);
-      await reload();
+      const readiness = await fetchSessionCompletionReadiness(sessionId, detail.branch.id);
+      if (readiness.totalPendingStudents > 0) {
+        setSubmitting(false);
+        setSessionReadinessPrompt({
+          readiness,
+          actionTitle: "Complete Session With Pending Promotions?",
+          confirmLabel: "Complete Anyway",
+          onConfirm: async () => {
+            setSubmitting(true);
+            try {
+              await executeCompleteSession(sessionId, name);
+              setSessionReadinessPrompt(null);
+            } catch (err) {
+              feedback.error(
+                err instanceof ApiClientError ? err.message : "Failed to complete session",
+              );
+            } finally {
+              setSubmitting(false);
+            }
+          },
+        });
+        return;
+      }
+      await executeCompleteSession(sessionId, name);
     } catch (err) {
       feedback.error(err instanceof ApiClientError ? err.message : "Failed to complete session");
     } finally {
@@ -3539,23 +3607,23 @@ export default function OrganizationBranchDetailsPage() {
                 />
                 <span>Also allow moving to next class (e.g. JSS 3 to SS 1 in this school)</span>
               </label>
-              {newClassAllowNextPromotion && (
-                <div className="space-y-1">
-                  <label className="font-semibold block">Default Next Class (Optional)</label>
-                  <select
-                    value={newClassDefaultNextClassId}
-                    onChange={(e) => setNewClassDefaultNextClassId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                  >
-                    <option value="">None (pick during promotion)</option>
-                    {detail.schoolClasses.map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            </div>
+          )}
+          {(!newClassIsGraduating || newClassAllowNextPromotion) && detail.schoolClasses.length > 0 && (
+            <div className="space-y-1">
+              <label className="font-semibold block">Default Next Class (Optional)</label>
+              <select
+                value={newClassDefaultNextClassId}
+                onChange={(e) => setNewClassDefaultNextClassId(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              >
+                <option value="">Auto-detect (Name match / Class order)</option>
+                {detail.schoolClasses.map((cls) => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
           <div className="flex justify-end gap-2 pt-2">
@@ -3995,6 +4063,12 @@ export default function OrganizationBranchDetailsPage() {
           </div>
         </form>
       </ModalDialog>
+
+      <SessionReadinessWarningModal
+        prompt={sessionReadinessPrompt}
+        busy={submitting}
+        onClose={() => setSessionReadinessPrompt(null)}
+      />
     </AppShell>
   );
 }
