@@ -7,6 +7,7 @@ import type { AuthAccountDto } from "@bolxolve/contracts";
 import {
   Building2,
   ImagePlus,
+  Palette,
   Save,
   Trash2,
   UserCheck,
@@ -44,6 +45,13 @@ export default function OrganizationSettingsPage() {
   const [streetAddress, setStreetAddress] = useState("");
   const [city, setCity] = useState("");
   const [stateOrRegion, setStateOrRegion] = useState("");
+  const [portalLayout, setPortalLayout] = useState<
+    "SPLIT_SHOWCASE" | "CLASSIC_ACADEMIC" | "MINIMAL_PORTAL"
+  >("SPLIT_SHOWCASE");
+  const [portalHeadline, setPortalHeadline] = useState("");
+  const [portalDescription, setPortalDescription] = useState("");
+  const [portalAccentColor, setPortalAccentColor] = useState("");
+  const [savingPortalBranding, setSavingPortalBranding] = useState(false);
 
   const loadSettings = useCallback(async (orgId: string) => {
     const [ovRes, meRes] = await Promise.all([
@@ -59,6 +67,10 @@ export default function OrganizationSettingsPage() {
     setStreetAddress(ovRes.organization.billingProfile?.streetAddress ?? "");
     setCity(ovRes.organization.billingProfile?.city ?? "");
     setStateOrRegion(ovRes.organization.billingProfile?.stateOrRegion ?? "");
+    setPortalLayout(ovRes.organization.portalLayout ?? "SPLIT_SHOWCASE");
+    setPortalHeadline(ovRes.organization.portalHeadline ?? "");
+    setPortalDescription(ovRes.organization.portalDescription ?? "");
+    setPortalAccentColor(ovRes.organization.portalAccentColor ?? "");
   }, []);
 
   useEffect(() => {
@@ -105,6 +117,31 @@ export default function OrganizationSettingsPage() {
       );
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleSavePortalBranding = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!org) return;
+    setSavingPortalBranding(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          portalLayout,
+          portalHeadline: portalHeadline.trim() || null,
+          portalDescription: portalDescription.trim() || null,
+          portalAccentColor: portalAccentColor.trim() || null,
+        }),
+      });
+      feedback.success("School portal login appearance saved.");
+      await loadSettings(org.id);
+    } catch (err) {
+      feedback.error(
+        err instanceof ApiClientError ? err.message : "Failed to save portal appearance",
+      );
+    } finally {
+      setSavingPortalBranding(false);
     }
   };
 
@@ -417,6 +454,138 @@ export default function OrganizationSettingsPage() {
                   </div>
                 )}
               </div>
+
+              <form
+                onSubmit={handleSavePortalBranding}
+                className="mt-5 pt-5 border-t border-[var(--border-subtle)] space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <Palette className="w-4 h-4 text-[var(--text-muted)]" />
+                  <div>
+                    <p className="text-sm font-semibold">Portal Login Page Layout &amp; Theme</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Customize how visitors see your school&apos;s domain sign-in page (both{" "}
+                      <code>/</code> and <code>/login</code>).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {(
+                    [
+                      {
+                        id: "SPLIT_SHOWCASE",
+                        title: "Split Showcase",
+                        desc: "School identity & story on the left, clean sign-in form on the right.",
+                      },
+                      {
+                        id: "CLASSIC_ACADEMIC",
+                        title: "Classic Academic",
+                        desc: "Top institutional banner & motto above a framed portal login card.",
+                      },
+                      {
+                        id: "MINIMAL_PORTAL",
+                        title: "Minimal Portal",
+                        desc: "Focused compact sign-in card anchored under your school crest.",
+                      },
+                    ] as const
+                  ).map((preset) => {
+                    const selected = portalLayout === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={!canUpdateOrg}
+                        onClick={() => setPortalLayout(preset.id)}
+                        className={`text-left rounded-[var(--radius-md)] border p-3 transition-colors disabled:opacity-60 ${
+                          selected
+                            ? "border-[var(--brand-secondary)] bg-[var(--bg-surface-container)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-container)]/50"
+                        }`}
+                      >
+                        <p className="text-xs font-semibold flex items-center justify-between gap-2">
+                          <span>{preset.title}</span>
+                          {selected && (
+                            <span className="text-[10px] font-bold uppercase text-[var(--brand-secondary)]">
+                              Active
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">
+                          {preset.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <label className="sm:col-span-2 flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold">Welcome Headline (Optional)</span>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      disabled={!canUpdateOrg}
+                      value={portalHeadline}
+                      onChange={(e) => setPortalHeadline(e.target.value)}
+                      placeholder={`Welcome to ${org?.name ?? "Our School"} Portal`}
+                      className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                    />
+                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold">Brand Accent Color</span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        disabled={!canUpdateOrg}
+                        value={/^#[0-9a-fA-F]{6}$/.test(portalAccentColor) ? portalAccentColor : "#84CC16"}
+                        onChange={(e) => setPortalAccentColor(e.target.value.toUpperCase())}
+                        className="h-9 w-11 p-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] cursor-pointer disabled:opacity-60"
+                      />
+                      <input
+                        type="text"
+                        maxLength={7}
+                        disabled={!canUpdateOrg}
+                        value={portalAccentColor}
+                        onChange={(e) => setPortalAccentColor(e.target.value)}
+                        placeholder="#84CC16"
+                        className="flex-1 px-2.5 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-mono-tabular disabled:opacity-60"
+                      />
+                      {portalAccentColor && canUpdateOrg && (
+                        <button
+                          type="button"
+                          onClick={() => setPortalAccentColor("")}
+                          className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold">School Motto / Intro (Optional)</span>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    disabled={!canUpdateOrg}
+                    value={portalDescription}
+                    onChange={(e) => setPortalDescription(e.target.value)}
+                    placeholder="Access academic results, term reports, and campus announcements."
+                    className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm disabled:opacity-60"
+                  />
+                </label>
+
+                {canUpdateOrg && (
+                  <div className="flex justify-end">
+                    <PrimaryButton type="submit" disabled={savingPortalBranding}>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingPortalBranding ? "Saving..." : "Save Portal Branding"}</span>
+                    </PrimaryButton>
+                  </div>
+                )}
+              </form>
             </SectionCard>
           </section>
 

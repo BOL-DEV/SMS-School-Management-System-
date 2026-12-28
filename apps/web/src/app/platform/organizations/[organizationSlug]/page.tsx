@@ -150,16 +150,6 @@ export default function PlatformOrganizationWorkspacePage() {
   const [pricingOverview, setPricingOverview] = useState<PlatformPricingOverviewDto | null>(null);
   const [defaultSubdomain, setDefaultSubdomain] = useState("");
   const [platformBaseDomain, setPlatformBaseDomain] = useState("bolxolve.com");
-  const [branchSubdomains, setBranchSubdomains] = useState<
-    Array<{
-      branchId: string;
-      branchName: string;
-      branchCode: string;
-      branchSlug: string;
-      branchStatus: string;
-      hostname: string;
-    }>
-  >([]);
   const [allowCustomDomains, setAllowCustomDomains] = useState(true);
   const [domains, setDomains] = useState<OrganizationDomainDto[]>([]);
   const [copiedHost, setCopiedHost] = useState<string | null>(null);
@@ -315,20 +305,11 @@ export default function PlatformOrganizationWorkspacePage() {
           defaultSubdomain: string;
           platformBaseDomain?: string;
           allowCustomDomains: boolean;
-          branchSubdomains?: Array<{
-            branchId: string;
-            branchName: string;
-            branchCode: string;
-            branchSlug: string;
-            branchStatus: string;
-            hostname: string;
-          }>;
           domains: OrganizationDomainDto[];
         }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
           defaultSubdomain: "",
           platformBaseDomain: "bolxolve.com",
           allowCustomDomains: false,
-          branchSubdomains: [],
           domains: [],
         })),
         apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
@@ -354,7 +335,6 @@ export default function PlatformOrganizationWorkspacePage() {
       setPricingOverview(pricingRes);
       setDefaultSubdomain(domainRes.defaultSubdomain);
       setPlatformBaseDomain(domainRes.platformBaseDomain || "bolxolve.com");
-      setBranchSubdomains(domainRes.branchSubdomains ?? []);
       setAllowCustomDomains(domainRes.allowCustomDomains);
       setDomains(domainRes.domains);
       setBranchActivities(activityRes.activities);
@@ -2132,82 +2112,36 @@ export default function PlatformOrganizationWorkspacePage() {
           {activeTab === "domains" && (
             <div className="space-y-6">
               <SectionCard
-                title="Dynamic Platform Subdomains"
-                description="Automatic school-wide and per-branch platform subdomains requiring no external DNS setup."
+                title="Default Platform Subdomain"
+                description="Single organization portal subdomain for schools without their own custom domain. Branch-specific subdomains require a school-owned custom domain."
               >
-                <div className="space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
-                        Organization Default Subdomain
-                      </p>
-                      <p className="font-mono-tabular text-sm font-semibold mt-0.5">
-                        {defaultSubdomain}
-                      </p>
-                      <p className="text-[var(--text-muted)] mt-0.5">
-                        Resolves automatically to {org.name} when organization status is ACTIVE or
-                        SETUP.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={org.status} dot>
-                        {org.status === "ACTIVE" || org.status === "SETUP"
-                          ? "ROUTING ACTIVE"
-                          : "LOCKED"}
-                      </StatusBadge>
-                      <SecondaryButton
-                        type="button"
-                        onClick={() => handleCopyHost(defaultSubdomain)}
-                        className="py-1 px-2.5 text-[11px]"
-                      >
-                        {copiedHost === defaultSubdomain ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        <span>{copiedHost === defaultSubdomain ? "Copied" : "Copy"}</span>
-                      </SecondaryButton>
-                    </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <p className="font-mono-tabular text-sm font-semibold">{defaultSubdomain}</p>
+                    <p className="text-[var(--text-muted)] mt-0.5">
+                      Resolves automatically to {org.name} when organization status is ACTIVE or
+                      SETUP.
+                    </p>
                   </div>
-
-                  {branchSubdomains.length > 0 && (
-                    <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-                      <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
-                        Automatic Branch Subdomains ({branchSubdomains.length})
-                      </p>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                        {branchSubdomains.map((b) => (
-                          <div
-                            key={b.branchId}
-                            className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-semibold truncate">
-                                {b.branchName}{" "}
-                                <span className="font-mono-tabular text-[var(--text-muted)]">
-                                  ({b.branchCode})
-                                </span>
-                              </p>
-                              <p className="font-mono-tabular text-[11px] text-[var(--text-muted)] truncate">
-                                {b.hostname}
-                              </p>
-                            </div>
-                            <SecondaryButton
-                              type="button"
-                              onClick={() => handleCopyHost(b.hostname)}
-                              className="py-1 px-2 text-[11px] shrink-0"
-                            >
-                              {copiedHost === b.hostname ? (
-                                <Check className="w-3 h-3" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </SecondaryButton>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={org.status} dot>
+                      {org.status === "ACTIVE" || org.status === "SETUP"
+                        ? "ROUTING ACTIVE"
+                        : "LOCKED"}
+                    </StatusBadge>
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => handleCopyHost(defaultSubdomain)}
+                      className="py-1 px-2.5 text-[11px]"
+                    >
+                      {copiedHost === defaultSubdomain ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedHost === defaultSubdomain ? "Copied" : "Copy"}</span>
+                    </SecondaryButton>
+                  </div>
                 </div>
               </SectionCard>
 
@@ -2874,9 +2808,9 @@ export default function PlatformOrganizationWorkspacePage() {
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
             />
             <p className="text-[11px] text-[var(--text-muted)]">
-              Enter a custom domain (<code>school.edu.ng</code>), custom subdomain (
-              <code>secondary.school.edu.ng</code>), or platform subdomain (
-              <code>alias.{platformBaseDomain}</code>).
+              Enter a school-owned custom domain (<code>school.edu.ng</code>), custom branch/portal
+              subdomain (<code>secondary.school.edu.ng</code>), or org-wide platform subdomain (
+              <code>school.{platformBaseDomain}</code>). Specific branches require a custom domain.
               {!allowCustomDomains ? " Note: external custom domains are currently disabled." : ""}
             </p>
           </div>

@@ -466,6 +466,10 @@ model SchoolOrganization {
   country                        String                      @default("Nigeria") @db.VarChar(80)
   timezone                       String                      @default("Africa/Lagos") @db.VarChar(80)
   logoUrl                        String?                     @map("logo_url") @db.Text
+  portalLayout                   String                      @default("SPLIT_SHOWCASE") @map("portal_layout") @db.VarChar(32)
+  portalHeadline                 String?                     @map("portal_headline") @db.VarChar(160)
+  portalDescription              String?                     @map("portal_description") @db.VarChar(500)
+  portalAccentColor              String?                     @map("portal_accent_color") @db.VarChar(20)
   defaultReportTemplateDefinition Json?                      @map("default_report_template_definition") @db.JsonB
   createdAt                      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)

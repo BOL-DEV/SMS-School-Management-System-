@@ -796,17 +796,12 @@ const RESERVED_SUBDOMAIN_LABELS = new Set(["app", "www", "api", "admin", "platfo
 export async function listOrganizationDomains(actor: AuthAccountDto, orgIdOrSlug: string) {
   const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
   const prisma = getPrismaClient();
-  const [org, config, branches, domains] = await Promise.all([
+  const [org, config, domains] = await Promise.all([
     prisma.schoolOrganization.findUniqueOrThrow({
       where: { id: orgId },
       select: { id: true, name: true, slug: true, status: true },
     }),
     getPlatformConfig(),
-    prisma.branch.findMany({
-      where: { organizationId: orgId, status: { not: "ARCHIVED" } },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, code: true, slug: true, status: true },
-    }),
     prisma.organizationDomain.findMany({
       where: { organizationId: orgId },
       orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
@@ -822,14 +817,6 @@ export async function listOrganizationDomains(actor: AuthAccountDto, orgIdOrSlug
     defaultSubdomain: `${org.slug}.${baseDomain}`,
     platformBaseDomain: baseDomain,
     allowCustomDomains: config.allowCustomDomains,
-    branchSubdomains: branches.map((b) => ({
-      branchId: b.id,
-      branchName: b.name,
-      branchCode: b.code,
-      branchSlug: b.slug,
-      branchStatus: b.status,
-      hostname: `${b.slug}.${org.slug}.${baseDomain}`,
-    })),
     domains,
   };
 }
@@ -876,6 +863,13 @@ export async function createOrganizationDomain(
 
   let targetBranch: { id: string; name: string; slug: string } | null = null;
   if (input.branchId) {
+    if (isPlatformManagedSubdomain) {
+      throw new ApiHttpError(
+        422,
+        ERROR_CODES.CONSTRAINT_VIOLATION,
+        "Branch-targeted domains/subdomains are only available on school-owned custom domains. Schools on the platform domain share one organization subdomain.",
+      );
+    }
     targetBranch = await prisma.branch.findFirst({
       where: { id: input.branchId, organizationId: orgId, status: { not: "ARCHIVED" } },
       select: { id: true, name: true, slug: true },
@@ -1166,11 +1160,21 @@ export async function updateOrganizationDomain(
     );
   }
 
+  const config = await getPlatformConfig();
+  const baseDomain = config.platformBaseDomain.trim().toLowerCase();
+
   let effectiveBranchId = domain.branchId;
   if (input.branchId !== undefined) {
     if (input.branchId === null) {
       effectiveBranchId = null;
     } else {
+      if (domain.hostname.endsWith(`.${baseDomain}`)) {
+        throw new ApiHttpError(
+          422,
+          ERROR_CODES.CONSTRAINT_VIOLATION,
+          "Branch-targeted domains/subdomains are only available on school-owned custom domains.",
+        );
+      }
       const targetBranch = await prisma.branch.findFirst({
         where: { id: input.branchId, organizationId: orgId, status: { not: "ARCHIVED" } },
         select: { id: true },

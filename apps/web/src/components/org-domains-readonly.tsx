@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building2, Check, Copy, Globe, ShieldCheck } from "lucide-react";
+import { Check, Copy, Globe, ShieldCheck } from "lucide-react";
 import {
   EmptyState,
   InlineLoadingState,
@@ -12,20 +12,10 @@ import {
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import type { OrganizationDomainDto } from "@/lib/platform-types";
 
-interface BranchSubdomainInfo {
-  branchId: string;
-  branchName: string;
-  branchCode: string;
-  branchSlug: string;
-  branchStatus: string;
-  hostname: string;
-}
-
 interface OrgDomainsResponse {
   defaultSubdomain: string;
   platformBaseDomain: string;
   allowCustomDomains: boolean;
-  branchSubdomains: BranchSubdomainInfo[];
   domains: OrganizationDomainDto[];
 }
 
@@ -81,7 +71,7 @@ export function OrgDomainsReadonlySection({
   return (
     <SectionCard
       title="Domains & Portal URLs"
-      description="View your school's dynamic platform subdomains and custom domain mappings configured by Platform Support."
+      description="View your school's platform subdomain and any custom school or branch domains configured by Platform Support."
       actions={
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
           <ShieldCheck className="w-3 h-3" />
@@ -97,17 +87,19 @@ export function OrgDomainsReadonlySection({
         </div>
       ) : data ? (
         <div className="space-y-5">
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-3">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
-                  Default Organization Subdomain
+                  Default School Subdomain
                 </p>
                 <p className="font-mono-tabular text-sm font-semibold mt-0.5">
                   {data.defaultSubdomain}
                 </p>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Automatically routes all staff, teachers, and students of {organizationName}.
+                  Shared entry URL for all staff, teachers, and students of {organizationName}.
+                  Branch-dedicated domains/subdomains are supported when you bring your own custom
+                  domain.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -128,60 +120,18 @@ export function OrgDomainsReadonlySection({
                 </SecondaryButton>
               </div>
             </div>
-
-            {data.branchSubdomains.length > 0 && (
-              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-                <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
-                  Dynamic Branch Subdomains ({data.branchSubdomains.length})
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {data.branchSubdomains.map((b) => (
-                    <div
-                      key={b.branchId}
-                      className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 font-medium truncate">
-                          <Building2 className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                          <span className="truncate">{b.branchName}</span>
-                          <span className="text-[10px] font-mono-tabular text-[var(--text-muted)]">
-                            ({b.branchCode})
-                          </span>
-                        </div>
-                        <p className="font-mono-tabular text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                          {b.hostname}
-                        </p>
-                      </div>
-                      <SecondaryButton
-                        type="button"
-                        onClick={() => handleCopyHost(b.hostname)}
-                        className="py-1 px-2 text-[11px] shrink-0"
-                      >
-                        {copiedHost === b.hostname ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                      </SecondaryButton>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold">
-                Configured Custom Domains &amp; Branch Aliases ({data.domains.length})
-              </p>
-            </div>
+            <p className="text-xs font-semibold">
+              Configured Custom Domains &amp; Branch Hostnames ({data.domains.length})
+            </p>
 
             {data.domains.length === 0 ? (
               <EmptyState
                 icon={<Globe className="w-5 h-5" />}
-                title="Using default platform subdomains"
-                description="Your school operates seamlessly on the platform subdomains above. Contact Platform Support if you want to connect your own school domain or branch-specific domain."
+                title="Using default platform subdomain"
+                description="Your school operates on the single platform subdomain above. Contact Platform Support if you want to connect your own school domain or set up custom branch subdomains."
               />
             ) : (
               <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">

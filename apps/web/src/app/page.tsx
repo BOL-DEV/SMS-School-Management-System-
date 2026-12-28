@@ -1,38 +1,15 @@
-"use client";
+import { PlatformLanding } from "@/components/platform-landing";
+import { SchoolLoginPortal } from "@/components/school-login-portal";
+import { fetchServerHostContext } from "@/lib/host-context.server";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import type { AuthAccountDto } from "@bolxolve/contracts";
-import { apiFetch, routePathForAccount } from "@/lib/api-client";
+export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const router = useRouter();
+export default async function HomePage() {
+  const hostContext = await fetchServerHostContext();
 
-  useEffect(() => {
-    let active = true;
-    apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
-      .then((res) => {
-        if (active) {
-          router.replace(routePathForAccount(res.account));
-        }
-      })
-      .catch(() => {
-        if (active) {
-          router.replace("/login");
-        }
-      });
+  if (hostContext?.organizationId) {
+    return <SchoolLoginPortal initialHostContext={hostContext} />;
+  }
 
-    return () => {
-      active = false;
-    };
-  }, [router]);
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-muted)]">
-        <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
-        <span>Redirecting to your BOLXOLVE workspace...</span>
-      </div>
-    </div>
-  );
+  return <PlatformLanding initialHostContext={hostContext} />;
 }

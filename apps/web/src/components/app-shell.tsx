@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { AuthAccountDto, NotificationItemDto } from "@bolxolve/contracts";
+import type {
+  AuthAccountDto,
+  NotificationItemDto,
+  TenantHostContextDto,
+} from "@bolxolve/contracts";
 import {
   Activity,
   Award,
@@ -97,6 +101,7 @@ interface AppShellProps {
   activeNav?: AppShellNavId;
   account?: AuthAccountDto | null;
   topMeta?: ReactNode;
+  hostContext?: TenantHostContextDto | null;
 }
 
 interface NavEntry {
@@ -122,7 +127,13 @@ function getInitials(fullName?: string | null): string {
   return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
 }
 
-export function AppShell({ children, activeNav = "platform", account, topMeta }: AppShellProps) {
+export function AppShell({
+  children,
+  activeNav = "platform",
+  account,
+  topMeta,
+  hostContext,
+}: AppShellProps) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -646,13 +657,37 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     ? null
     : account.scopeType === "PLATFORM"
       ? "Platform Operations"
-      : account.scopeType === "ORGANIZATION"
-        ? "Organization Owner"
-        : isStudentPortalOnly
-          ? "Student Portal"
-          : isPureTeacher
-            ? "Teacher Portal"
-            : "Branch Portal";
+      : account.branchName
+        ? account.branchName
+        : account.scopeType === "ORGANIZATION"
+          ? "Organization Portal"
+          : isStudentPortalOnly
+            ? "Student Portal"
+            : isPureTeacher
+              ? "Teacher Portal"
+              : "Branch Portal";
+
+  const isSchoolWorkspace = Boolean(account && account.scopeType !== "PLATFORM");
+  const authSchoolName =
+    account && account.scopeType !== "PLATFORM"
+      ? account.organizationName
+      : hostContext?.organizationId
+        ? hostContext.organizationName
+        : null;
+  const authSchoolLogo =
+    account && account.scopeType !== "PLATFORM"
+      ? account.organizationLogoUrl
+      : hostContext?.organizationId
+        ? hostContext.organizationLogoUrl
+        : null;
+  const authSchoolSubtitle =
+    account && account.scopeType !== "PLATFORM"
+      ? account.branchName || portalSubtitle || "School Portal"
+      : hostContext?.branchName
+        ? `${hostContext.branchName} · School Portal`
+        : hostContext?.organizationId
+          ? "School Academic Portal"
+          : "School Management Platform";
 
   // Standalone Auth Shell: clean centered layout without dashboard sidebar links
   if (
@@ -662,14 +697,26 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
     return (
       <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <header className="sticky top-0 z-30 h-[56px] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
+              {authSchoolLogo ? (
+                <img
+                  src={authSchoolLogo}
+                  alt={authSchoolName ?? "School Logo"}
+                  className="w-full h-full object-cover"
+                />
+              ) : authSchoolName ? (
+                <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
+              ) : (
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+              )}
             </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-bold leading-none tracking-tight">BOLXOLVE</span>
-              <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5">
-                School Management Platform
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm font-bold leading-none tracking-tight truncate">
+                {authSchoolName ?? hostContext?.platformName ?? "BOLXOLVE"}
+              </span>
+              <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
+                {authSchoolSubtitle}
               </span>
             </div>
           </div>
@@ -716,19 +763,32 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 overflow-hidden">
               <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
-                {account?.organizationLogoUrl && account.scopeType !== "PLATFORM" ? (
+                {isSchoolWorkspace && account?.organizationLogoUrl ? (
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
                     className="w-full h-full object-cover"
                   />
+                ) : isSchoolWorkspace ? (
+                  <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
                 ) : (
                   <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
                 )}
               </div>
               {!collapsed && (
                 <div className="flex flex-col truncate">
-                  <span className="text-sm font-bold leading-none tracking-tight">BOLXOLVE</span>
+                  {account ? (
+                    <span className="text-sm font-bold leading-none tracking-tight truncate">
+                      {isSchoolWorkspace
+                        ? account.organizationName ?? "School Portal"
+                        : "BOLXOLVE"}
+                    </span>
+                  ) : (
+                    <span
+                      className="h-3.5 w-24 rounded bg-[var(--bg-surface-container)] animate-pulse inline-block"
+                      aria-hidden="true"
+                    />
+                  )}
                   {portalSubtitle ? (
                     <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
                       {portalSubtitle}
@@ -848,17 +908,27 @@ export function AppShell({ children, activeNav = "platform", account, topMeta }:
           />
           <aside className="relative z-10 w-[260px] bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] flex flex-col">
             <div className="h-[56px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2">
-                {account?.organizationLogoUrl && account.scopeType !== "PLATFORM" ? (
+              <div className="flex items-center gap-2 min-w-0">
+                {isSchoolWorkspace && account?.organizationLogoUrl ? (
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
-                    className="w-8 h-8 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]"
+                    className="w-8 h-8 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)] shrink-0"
                   />
+                ) : isSchoolWorkspace ? (
+                  <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                    <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
+                  </div>
                 ) : (
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block shrink-0" />
                 )}
-                <span className="text-sm font-bold">BOLXOLVE</span>
+                <span className="text-sm font-bold truncate">
+                  {isSchoolWorkspace
+                    ? account?.organizationName ?? "School Portal"
+                    : account
+                      ? "BOLXOLVE"
+                      : "Loading..."}
+                </span>
               </div>
               <button
                 type="button"

@@ -1,0 +1,5 @@
+ALTER TABLE "school_organization"
+  ADD COLUMN IF NOT EXISTS "portal_layout" VARCHAR(32) NOT NULL DEFAULT 'SPLIT_SHOWCASE',
+  ADD COLUMN IF NOT EXISTS "portal_headline" VARCHAR(160),
+  ADD COLUMN IF NOT EXISTS "portal_description" VARCHAR(500),
+  ADD COLUMN IF NOT EXISTS "portal_accent_color" VARCHAR(20);

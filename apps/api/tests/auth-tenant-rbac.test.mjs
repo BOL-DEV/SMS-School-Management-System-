@@ -309,18 +309,16 @@ test(
       assert.equal((await branchClient.request("GET", "/api/v1/organizations")).status, 403);
       assert.equal((await branchClient.request("GET", `/api/v1/branches/${branchBId}`)).status, 403);
 
-      // Dynamic branch subdomain resolution + Org Owner read-only domains enforcement
-      const branchSubHost = `lekki-${suffix}.${orgASlug}.bolxolve.com`;
-      const branchSubLookup = await new HttpSessionClient(baseUrl).request(
+      // No wildcard multi-level branch subdomain on platform domain; branch domains use custom domains
+      const wildcardSubLookup = await new HttpSessionClient(baseUrl).request(
         "GET",
         "/api/v1/tenant-context",
         undefined,
-        { headers: { "x-forwarded-host": branchSubHost } },
+        { headers: { "x-forwarded-host": `lekki-${suffix}.${orgASlug}.bolxolve.com` } },
       );
-      assert.equal(branchSubLookup.status, 200);
-      assert.equal(branchSubLookup.data.mode, "BRANCH");
-      assert.equal(branchSubLookup.data.organizationId, orgAId);
-      assert.equal(branchSubLookup.data.branchId, branchAId);
+      assert.equal(wildcardSubLookup.status, 200);
+      assert.equal(wildcardSubLookup.data.mode, "PLATFORM");
+      assert.equal(wildcardSubLookup.data.organizationId, null);
 
       // Org Owner can view domains read-only (200) but cannot mutate them (403)
       const orgOwnerDomRead = await orgAClient.request(
@@ -329,9 +327,7 @@ test(
       );
       assert.equal(orgOwnerDomRead.status, 200);
       assert.equal(orgOwnerDomRead.data.defaultSubdomain, `${orgASlug}.bolxolve.com`);
-      assert.ok(
-        orgOwnerDomRead.data.branchSubdomains.some((b) => b.hostname === branchSubHost),
-      );
+      assert.equal(orgOwnerDomRead.data.branchSubdomains, undefined);
 
       const orgOwnerDomCreate = await orgAClient.request(
         "POST",
@@ -339,6 +335,32 @@ test(
         { hostname: `owner-denied-${suffix}.school.edu.ng` },
       );
       assert.equal(orgOwnerDomCreate.status, 403);
+
+      // Super Admin connects a branch-dedicated custom subdomain on the school's own domain
+      const branchCustomHost = `lekki-${suffix}.greenfield.edu.ng`;
+      const regBranchDom = await platClient.request(
+        "POST",
+        `/api/v1/organizations/${orgAId}/domains`,
+        { hostname: branchCustomHost, branchId: branchAId },
+      );
+      assert.equal(regBranchDom.status, 201);
+      const verBranchDom = await platClient.request(
+        "POST",
+        `/api/v1/organizations/${orgAId}/domains/${regBranchDom.data.domain.id}/verify`,
+        { verificationToken: regBranchDom.data.dnsInstructions.txtValue },
+      );
+      assert.equal(verBranchDom.status, 200);
+
+      const branchSubLookup = await new HttpSessionClient(baseUrl).request(
+        "GET",
+        "/api/v1/tenant-context",
+        undefined,
+        { headers: { "x-forwarded-host": branchCustomHost } },
+      );
+      assert.equal(branchSubLookup.status, 200);
+      assert.equal(branchSubLookup.data.mode, "BRANCH");
+      assert.equal(branchSubLookup.data.organizationId, orgAId);
+      assert.equal(branchSubLookup.data.branchId, branchAId);
 
       // Host-based login enforcement: Platform Super Admin rejected on Org A host (403)
       const crossTenantPlatLogin = await new HttpSessionClient(baseUrl).request(
@@ -349,12 +371,12 @@ test(
       );
       assert.equal(crossTenantPlatLogin.status, 403);
 
-      // Branch Head succeeds on assigned branch subdomain, rejected on Org B host
+      // Branch Head succeeds on assigned branch custom subdomain, rejected on Org B host
       const branchOnOwnSub = await new HttpSessionClient(baseUrl).request(
         "POST",
         "/api/v1/auth/login",
         { username: branchHeadUsername, password: "BranchHeadFinal#999" },
-        { headers: { "x-forwarded-host": branchSubHost } },
+        { headers: { "x-forwarded-host": branchCustomHost } },
       );
       assert.equal(branchOnOwnSub.status, 200);
 

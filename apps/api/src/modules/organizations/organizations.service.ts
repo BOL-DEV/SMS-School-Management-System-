@@ -29,36 +29,10 @@ export async function resolveTenantContextByHost(
   const hostname = rawHost.split(":")[0]?.trim().toLowerCase() || "localhost";
   const prisma = getPrismaClient();
 
-  const customDomain = await prisma.organizationDomain.findFirst({
-    where: {
-      hostname,
-      status: "ACTIVE",
-      organization: { status: { in: ["SETUP", "ACTIVE"] } },
-      OR: [{ branchId: null }, { branch: { status: "ACTIVE" } }],
-    },
-    include: {
-      organization: { select: { id: true, slug: true, name: true, logoUrl: true } },
-      branch: { select: { id: true, slug: true, name: true } },
-    },
-  });
-
-  if (customDomain) {
-    return {
-      hostname,
-      mode: customDomain.branch ? "BRANCH" : "ORGANIZATION",
-      organizationId: customDomain.organization.id,
-      organizationSlug: customDomain.organization.slug,
-      organizationName: customDomain.organization.name,
-      organizationLogoUrl: customDomain.organization.logoUrl ?? null,
-      branchId: customDomain.branch?.id ?? null,
-      branchSlug: customDomain.branch?.slug ?? null,
-      branchName: customDomain.branch?.name ?? null,
-    };
-  }
-
   const configRow = await prisma.platformConfig.findFirst({
-    select: { platformBaseDomain: true },
+    select: { platformName: true, platformBaseDomain: true },
   });
+  const platformName = configRow?.platformName?.trim() || "BOLXOLVE";
   const baseDomain = (
     configRow?.platformBaseDomain ||
     process.env.PLATFORM_BASE_DOMAIN ||
@@ -67,60 +41,136 @@ export async function resolveTenantContextByHost(
     .trim()
     .toLowerCase();
 
+  const buildOrgLocationLabel = (
+    profile: {
+      streetAddress: string | null;
+      city: string | null;
+      stateOrRegion: string | null;
+    } | null,
+  ): string | null => {
+    if (!profile) return null;
+    const parts = [profile.city, profile.stateOrRegion].filter(
+      (v): v is string => Boolean(v && v.trim()),
+    );
+    if (parts.length > 0) return parts.join(", ");
+    return profile.streetAddress?.trim() || null;
+  };
+
+  const toPortalLayout = (
+    val: string | null | undefined,
+  ): "CLASSIC_ACADEMIC" | "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" => {
+    if (val === "CLASSIC_ACADEMIC" || val === "MINIMAL_PORTAL") return val;
+    return "SPLIT_SHOWCASE";
+  };
+
+  const customDomain = await prisma.organizationDomain.findFirst({
+    where: {
+      hostname,
+      status: "ACTIVE",
+      organization: { status: { in: ["SETUP", "ACTIVE"] } },
+      OR: [{ branchId: null }, { branch: { status: "ACTIVE" } }],
+    },
+    include: {
+      organization: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          logoUrl: true,
+          portalLayout: true,
+          portalHeadline: true,
+          portalDescription: true,
+          portalAccentColor: true,
+          billingProfile: {
+            select: {
+              billingEmail: true,
+              billingPhone: true,
+              streetAddress: true,
+              city: true,
+              stateOrRegion: true,
+            },
+          },
+        },
+      },
+      branch: {
+        select: { id: true, slug: true, name: true, address: true, phoneNumber: true },
+      },
+    },
+  });
+
+  if (customDomain) {
+    return {
+      hostname,
+      mode: customDomain.branch ? "BRANCH" : "ORGANIZATION",
+      platformName,
+      platformBaseDomain: baseDomain,
+      organizationId: customDomain.organization.id,
+      organizationSlug: customDomain.organization.slug,
+      organizationName: customDomain.organization.name,
+      organizationLogoUrl: customDomain.organization.logoUrl ?? null,
+      portalLayout: toPortalLayout(customDomain.organization.portalLayout),
+      portalHeadline: customDomain.organization.portalHeadline ?? null,
+      portalDescription: customDomain.organization.portalDescription ?? null,
+      portalAccentColor: customDomain.organization.portalAccentColor ?? null,
+      contactEmail: customDomain.organization.billingProfile?.billingEmail ?? null,
+      contactPhone:
+        customDomain.branch?.phoneNumber ??
+        customDomain.organization.billingProfile?.billingPhone ??
+        null,
+      locationLabel:
+        customDomain.branch?.address?.trim() ||
+        buildOrgLocationLabel(customDomain.organization.billingProfile),
+      branchId: customDomain.branch?.id ?? null,
+      branchSlug: customDomain.branch?.slug ?? null,
+      branchName: customDomain.branch?.name ?? null,
+    };
+  }
+
   if (hostname.endsWith(`.${baseDomain}`)) {
     const sub = hostname.slice(0, -(`.${baseDomain}`).length);
-    const parts = sub.split(".").filter(Boolean);
-
-    if (parts.length === 1 && parts[0] && !RESERVED_PLATFORM_SLUGS.has(parts[0])) {
+    if (sub && !sub.includes(".") && !RESERVED_PLATFORM_SLUGS.has(sub)) {
       const org = await prisma.schoolOrganization.findFirst({
-        where: { slug: parts[0], status: { in: ["SETUP", "ACTIVE"] } },
-        select: { id: true, slug: true, name: true, logoUrl: true },
+        where: { slug: sub, status: { in: ["SETUP", "ACTIVE"] } },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          logoUrl: true,
+          portalLayout: true,
+          portalHeadline: true,
+          portalDescription: true,
+          portalAccentColor: true,
+          billingProfile: {
+            select: {
+              billingEmail: true,
+              billingPhone: true,
+              streetAddress: true,
+              city: true,
+              stateOrRegion: true,
+            },
+          },
+        },
       });
       if (org) {
         return {
           hostname,
           mode: "ORGANIZATION",
+          platformName,
+          platformBaseDomain: baseDomain,
           organizationId: org.id,
           organizationSlug: org.slug,
           organizationName: org.name,
           organizationLogoUrl: org.logoUrl ?? null,
+          portalLayout: toPortalLayout(org.portalLayout),
+          portalHeadline: org.portalHeadline ?? null,
+          portalDescription: org.portalDescription ?? null,
+          portalAccentColor: org.portalAccentColor ?? null,
+          contactEmail: org.billingProfile?.billingEmail ?? null,
+          contactPhone: org.billingProfile?.billingPhone ?? null,
+          locationLabel: buildOrgLocationLabel(org.billingProfile),
           branchId: null,
           branchSlug: null,
           branchName: null,
-        };
-      }
-    } else if (
-      parts.length === 2 &&
-      parts[0] &&
-      parts[1] &&
-      !RESERVED_PLATFORM_SLUGS.has(parts[1])
-    ) {
-      const branch = await prisma.branch.findFirst({
-        where: {
-          slug: parts[0],
-          status: "ACTIVE",
-          organization: { slug: parts[1], status: { in: ["SETUP", "ACTIVE"] } },
-        },
-        select: {
-          id: true,
-          slug: true,
-          name: true,
-          organization: {
-            select: { id: true, slug: true, name: true, logoUrl: true },
-          },
-        },
-      });
-      if (branch) {
-        return {
-          hostname,
-          mode: "BRANCH",
-          organizationId: branch.organization.id,
-          organizationSlug: branch.organization.slug,
-          organizationName: branch.organization.name,
-          organizationLogoUrl: branch.organization.logoUrl ?? null,
-          branchId: branch.id,
-          branchSlug: branch.slug,
-          branchName: branch.name,
         };
       }
     }
@@ -129,6 +179,8 @@ export async function resolveTenantContextByHost(
   return {
     hostname,
     mode: "PLATFORM",
+    platformName,
+    platformBaseDomain: baseDomain,
     organizationId: null,
     organizationSlug: null,
     organizationName: null,
@@ -471,6 +523,14 @@ export async function updateOrganization(
         ...(input.country !== undefined ? { country: input.country } : {}),
         ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
         ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+        ...(input.portalLayout !== undefined ? { portalLayout: input.portalLayout } : {}),
+        ...(input.portalHeadline !== undefined ? { portalHeadline: input.portalHeadline } : {}),
+        ...(input.portalDescription !== undefined
+          ? { portalDescription: input.portalDescription }
+          : {}),
+        ...(input.portalAccentColor !== undefined
+          ? { portalAccentColor: input.portalAccentColor }
+          : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
       },
       include: { billingProfile: true },

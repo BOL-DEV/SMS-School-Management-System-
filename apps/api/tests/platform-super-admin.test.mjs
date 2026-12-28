@@ -377,7 +377,7 @@ test(
       // SSL must NOT silently pretend ACTIVE without provisioning confirmation
       assert.notEqual(verifyDomRes.data.domain.sslStatus, "ACTIVE");
 
-      // Branch-targeted custom domain + platform-managed subdomain + delete
+      // Branch-targeted custom domain + platform-managed single-org subdomain + portal branding
       const branchDomRes = await client.request(
         "POST",
         `/api/v1/organizations/${orgSlug}/domains`,
@@ -392,16 +392,26 @@ test(
       );
       assert.equal(verifyBranchDomRes.status, 200);
 
+      // Update school portal layout preset + accent color + welcome copy
+      const brandingRes = await client.request(
+        "PATCH",
+        `/api/v1/organizations/${orgSlug}`,
+        {
+          portalLayout: "CLASSIC_ACADEMIC",
+          portalHeadline: `Welcome ${suffix}`,
+          portalDescription: "Excellence and Integrity",
+          portalAccentColor: "#16A34A",
+        },
+      );
+      assert.equal(brandingRes.status, 200);
+
       const listDomRes = await client.request(
         "GET",
         `/api/v1/organizations/${orgSlug}/domains`,
       );
       assert.equal(listDomRes.status, 200);
-      assert.ok(
-        listDomRes.data.branchSubdomains.some(
-          (b) => b.branchId === branchId && b.hostname.startsWith(`${branchSlug}.${orgSlug}.`),
-        ),
-      );
+      assert.equal(listDomRes.data.defaultSubdomain, `${orgSlug}.bolxolve.com`);
+      assert.equal(listDomRes.data.branchSubdomains, undefined);
 
       const branchHostLookup = await new HttpSessionClient(baseUrl).request(
         "GET",
@@ -412,11 +422,23 @@ test(
       assert.equal(branchHostLookup.status, 200);
       assert.equal(branchHostLookup.data.mode, "BRANCH");
       assert.equal(branchHostLookup.data.branchId, branchId);
+      assert.equal(branchHostLookup.data.portalLayout, "CLASSIC_ACADEMIC");
+      assert.equal(branchHostLookup.data.portalHeadline, `Welcome ${suffix}`);
+      assert.equal(branchHostLookup.data.portalAccentColor, "#16A34A");
 
-      const platSubRes = await client.request(
+      // Platform domain cannot target a branch (branch domains require school custom domains)
+      const platBranchDeniedRes = await client.request(
         "POST",
         `/api/v1/organizations/${orgSlug}/domains`,
         { hostname: `alias-${suffix}.bolxolve.com`, branchId },
+      );
+      assert.equal(platBranchDeniedRes.status, 422);
+
+      // Org-wide platform subdomain activates cleanly without external TXT verification
+      const platSubRes = await client.request(
+        "POST",
+        `/api/v1/organizations/${orgSlug}/domains`,
+        { hostname: `alias-${suffix}.bolxolve.com` },
       );
       assert.equal(platSubRes.status, 201);
       assert.equal(platSubRes.data.domain.status, "ACTIVE");

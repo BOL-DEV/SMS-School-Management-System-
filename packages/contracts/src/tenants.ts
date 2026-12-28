@@ -16,6 +16,12 @@ export const cumulativeVisibilityModeSchema = z.enum([
   "ANNUAL_ONLY",
 ]);
 export const annualResultModeSchema = z.enum(["REQUIRED", "OPTIONAL"]);
+export const portalLayoutSchema = z.enum([
+  "CLASSIC_ACADEMIC",
+  "SPLIT_SHOWCASE",
+  "MINIMAL_PORTAL",
+]);
+export type PortalLayoutDto = z.infer<typeof portalLayoutSchema>;
 
 export const createOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(180),
@@ -71,6 +77,28 @@ export const updateOrganizationSchema = z.object({
   streetAddress: z.string().trim().max(240).nullable().optional(),
   city: z.string().trim().max(100).nullable().optional(),
   stateOrRegion: z.string().trim().max(100).nullable().optional(),
+  portalLayout: portalLayoutSchema.optional(),
+  portalHeadline: z
+    .string()
+    .trim()
+    .max(160)
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional(),
+  portalDescription: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional(),
+  portalAccentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Accent color must be a 6-digit hex code (e.g. #16A34A)")
+    .or(z.literal("").transform(() => null))
+    .nullable()
+    .optional(),
   status: organizationStatusSchema.optional(),
 });
 export type UpdateOrganizationDto = z.infer<typeof updateOrganizationSchema>;

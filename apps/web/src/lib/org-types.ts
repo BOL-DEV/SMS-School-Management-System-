@@ -57,6 +57,10 @@ export interface OrgOwnerOverviewDto {
     slug: string;
     status: string;
     logoUrl: string | null;
+    portalLayout?: "CLASSIC_ACADEMIC" | "SPLIT_SHOWCASE" | "MINIMAL_PORTAL";
+    portalHeadline?: string | null;
+    portalDescription?: string | null;
+    portalAccentColor?: string | null;
     country: string;
     timezone: string;
     createdAt: string;
