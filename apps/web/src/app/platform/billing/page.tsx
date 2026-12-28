@@ -196,34 +196,70 @@ export default function PlatformBillingRevenuePage() {
         <SectionCard
           title="Configure Standard Term Price"
           description="Applies to future enrollments without altering historical charges."
+          actions={
+            activeStandardRate ? (
+              <StatusBadge status="ACTIVE">ACTIVE</StatusBadge>
+            ) : (
+              <StatusBadge tone="warning">UNSET</StatusBadge>
+            )
+          }
           className="lg:col-span-4"
         >
-          <form onSubmit={handleSaveStandardRate} className="space-y-3">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Price Per Student / Term (₦)</label>
-              <input
-                type="text"
-                required
-                value={stdAmountMajor}
-                onChange={(e) => setStdAmountMajor(e.target.value)}
-                placeholder="Enter unit amount"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
-              />
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/60 space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Current Active Standard Price
+              </div>
+              <div className="text-2xl font-bold font-mono-tabular text-[var(--brand-primary)]">
+                {activeStandardRate
+                  ? formatMinorCurrency(
+                      activeStandardRate.unitAmountMinor,
+                      activeStandardRate.currencyCode,
+                    )
+                  : "Unconfigured"}
+                <span className="text-xs font-normal text-[var(--text-muted)] ml-1.5">
+                  / student · term
+                </span>
+              </div>
+              {activeStandardRate && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Effective {activeStandardRate.effectiveFrom.slice(0, 10)}
+                  {activeStandardRate.notes ? ` · ${activeStandardRate.notes}` : ""}
+                </p>
+              )}
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Audit Notes (Optional)</label>
-              <input
-                type="text"
-                value={stdNotes}
-                onChange={(e) => setStdNotes(e.target.value)}
-                placeholder="Pricing effective notice or justification"
-                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-              />
-            </div>
-            <PrimaryButton type="submit" disabled={!stdAmountMajor.trim()} className="w-full">
-              Publish Standard Rate
-            </PrimaryButton>
-          </form>
+
+            <form onSubmit={handleSaveStandardRate} className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">New Price Per Student / Term (₦)</label>
+                <input
+                  type="text"
+                  required
+                  value={stdAmountMajor}
+                  onChange={(e) => setStdAmountMajor(e.target.value)}
+                  placeholder={
+                    activeStandardRate
+                      ? `Current: ${(activeStandardRate.unitAmountMinor / 100).toFixed(2)}`
+                      : "Enter unit amount"
+                  }
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Audit Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={stdNotes}
+                  onChange={(e) => setStdNotes(e.target.value)}
+                  placeholder="Pricing effective notice or justification"
+                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+                />
+              </div>
+              <PrimaryButton type="submit" disabled={!stdAmountMajor.trim()} className="w-full">
+                Publish Standard Rate
+              </PrimaryButton>
+            </form>
+          </div>
         </SectionCard>
 
         <div className="lg:col-span-8 space-y-4">
