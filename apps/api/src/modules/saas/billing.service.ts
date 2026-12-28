@@ -425,13 +425,16 @@ export async function assertOrganizationResultAccessAllowed(
   db: LifecycleDb,
   organizationId: string,
   scope?: ResultBillingScope,
+  options?: { audience?: "STAFF" | "STUDENT" },
 ) {
   const lifecycle = await getOrganizationBillingLifecycleState(db, organizationId);
   if (lifecycle.organizationSuspended) {
     throw new ApiHttpError(
       403,
       ERROR_CODES.SUBSCRIPTION_SUSPENDED,
-      `Result access is suspended for ${lifecycle.organizationName}. Please contact support.`,
+      options?.audience === "STUDENT"
+        ? "Result access is currently restricted by your school administration. Please contact your school office for assistance."
+        : `Result access is suspended for ${lifecycle.organizationName}. Please contact support.`,
     );
   }
   if (!lifecycle.resultViewingBlocked) return;
@@ -505,6 +508,13 @@ export async function assertOrganizationResultAccessAllowed(
   }
 
   const affected = [...new Set(affectedLabels)].join(", ");
+  if (options?.audience === "STUDENT") {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.SUBSCRIPTION_SUSPENDED,
+      `Result access for ${affected || "this period"} is currently restricted by your school administration. Please contact your school office for assistance.`,
+    );
+  }
   throw new ApiHttpError(
     403,
     ERROR_CODES.SUBSCRIPTION_SUSPENDED,

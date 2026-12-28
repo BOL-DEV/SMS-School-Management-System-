@@ -172,12 +172,28 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
       nextCatchup[item.sessionId] = item.pendingCount;
     }
     setCatchupCountBySession(nextCatchup);
-    const activeSes = sRes.sessions.find((s) => s.status === "ACTIVE") ?? sRes.sessions[0];
-    if (!termSessionId && activeSes) {
+    const writableSesList = sRes.sessions.filter(
+      (s) => s.status === "ACTIVE" || s.status === "DRAFT",
+    );
+    const activeSes =
+      writableSesList.find((s) => s.status === "ACTIVE") ?? writableSesList[0];
+    if (
+      activeSes &&
+      (!termSessionId || !writableSesList.some((s) => s.id === termSessionId))
+    ) {
       setTermSessionId(activeSes.id);
       setTermStart(resolveDefaultTermStartDate(activeSes));
     }
-    if (!subjectSessionId && activeSes) setSubjectSessionId(activeSes.id);
+    if (
+      activeSes &&
+      (!subjectSessionId || !writableSesList.some((s) => s.id === subjectSessionId))
+    ) {
+      setSubjectSessionId(activeSes.id);
+    }
+    if (!activeSes) {
+      setTermSessionId("");
+      setSubjectSessionId("");
+    }
     return sRes.sessions;
   }, [termSessionId, subjectSessionId]);
 
@@ -511,6 +527,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
   };
 
   const activeSession = sessions.find((s) => s.status === "ACTIVE");
+  const writableSessions = sessions.filter((s) => s.status === "ACTIVE" || s.status === "DRAFT");
   const totalTerms = sessions.reduce((acc, s) => acc + s.terms.length, 0);
   const activeTerm = activeSession?.terms.find((t) => t.status === "ACTIVE");
   const graduatingCount = classes.filter((c) => c.isGraduatingClass).length;
@@ -629,7 +646,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     >
                       <option value="">Select session...</option>
-                      {sessions.map((s) => (
+                      {writableSessions.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} ({s.status})
                         </option>
@@ -965,11 +982,15 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                       onChange={(e) => setSubjectSessionId(e.target.value)}
                       className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                     >
-                      {sessions.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.status})
-                        </option>
-                      ))}
+                      {writableSessions.length === 0 ? (
+                        <option value="">No active or draft session available</option>
+                      ) : (
+                        writableSessions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.status})
+                          </option>
+                        ))
+                      )}
                     </select>
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
@@ -1019,8 +1040,8 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                         !subjectSessionId
                       }
                       disabledReason={
-                        sessions.length === 0
-                          ? "Create a session and term first."
+                        writableSessions.length === 0
+                          ? "Create or keep an active or draft session first."
                           : classes.length === 0
                             ? "Add at least one class first."
                             : !subjectName.trim()

@@ -642,9 +642,12 @@ export async function getOwnStudentPositions(
   const { portalAccount, portalSettings, branchSettings, organizationId } =
     await resolveOwnStudentPortalContext(actor);
   if (organizationId) {
-    await assertOrganizationResultAccessAllowed(getPrismaClient(), organizationId, {
-      academicTermIds: input.academicTermIds,
-    });
+    await assertOrganizationResultAccessAllowed(
+      getPrismaClient(),
+      organizationId,
+      { academicTermIds: input.academicTermIds },
+      { audience: "STUDENT" },
+    );
   }
   if (!portalSettings.showPublishedResults) {
     return { classPosition: null, subjectPositions: {} as Record<string, string> };
@@ -716,9 +719,12 @@ export async function downloadOwnCustomReportPdf(
     );
   }
   if (organizationId) {
-    await assertOrganizationResultAccessAllowed(getPrismaClient(), organizationId, {
-      academicTermIds: input.academicTermIds,
-    });
+    await assertOrganizationResultAccessAllowed(
+      getPrismaClient(),
+      organizationId,
+      { academicTermIds: input.academicTermIds },
+      { audience: "STUDENT" },
+    );
   }
   return buildCustomStudentReportPdfForEnrollment({
     branchId: portalAccount.branchId,
@@ -783,10 +789,15 @@ export async function getOwnReportCardDownloadUrl(actor: AuthAccountDto, cardId:
     );
   }
   if (organizationId) {
-    await assertOrganizationResultAccessAllowed(prisma, organizationId, {
-      academicTermId: card.academicTermId,
-      academicSessionId: card.academicSessionId,
-    });
+    await assertOrganizationResultAccessAllowed(
+      prisma,
+      organizationId,
+      {
+        academicTermId: card.academicTermId,
+        academicSessionId: card.academicSessionId,
+      },
+      { audience: "STUDENT" },
+    );
   }
 
   return {

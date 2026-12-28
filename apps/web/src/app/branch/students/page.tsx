@@ -743,6 +743,12 @@ export default function BranchStudentsPage() {
               if (!admNo && account?.branchAdmissionPrefix) {
                 setAdmNo(`${account.branchAdmissionPrefix}-`);
               }
+              const defaultAdmitSes =
+                sessions.find((s) => s.status === "ACTIVE") ??
+                sessions.find((s) => s.status === "DRAFT");
+              if (!sessionId && defaultAdmitSes) {
+                setSessionId(defaultAdmitSes.id);
+              }
               setAdmitModalOpen(true);
             }}
           >
@@ -885,7 +891,18 @@ export default function BranchStudentsPage() {
               title="No matching student records"
               description="Admit a student to this branch or adjust your class filter."
               action={
-                <PrimaryButton type="button" onClick={() => setAdmitModalOpen(true)}>
+                <PrimaryButton
+                  type="button"
+                  onClick={() => {
+                    const defaultAdmitSes =
+                      sessions.find((s) => s.status === "ACTIVE") ??
+                      sessions.find((s) => s.status === "DRAFT");
+                    if (!sessionId && defaultAdmitSes) {
+                      setSessionId(defaultAdmitSes.id);
+                    }
+                    setAdmitModalOpen(true);
+                  }}
+                >
                   Admit Student
                 </PrimaryButton>
               }
@@ -1235,11 +1252,13 @@ export default function BranchStudentsPage() {
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               >
                 <option value="">Select session...</option>
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
+                {sessions
+                  .filter((s) => s.status === "ACTIVE" || s.status === "DRAFT")
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.status})
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="space-y-1">
@@ -1270,8 +1289,8 @@ export default function BranchStudentsPage() {
               type="submit"
               disabled={!admNo.trim() || !gender || !firstName.trim() || !lastName.trim() || !sessionId || !classId}
               disabledReason={
-                sessions.length === 0
-                  ? "Create an academic session and term first."
+                sessions.filter((s) => s.status === "ACTIVE" || s.status === "DRAFT").length === 0
+                  ? "Create an active or draft academic session first."
                   : classes.length === 0
                     ? "Create at least one class first."
                     : "Fill in all required student, session, and class fields."

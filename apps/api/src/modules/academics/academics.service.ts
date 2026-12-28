@@ -1391,7 +1391,7 @@ export async function createSubjectUnderClasses(
   const [session, classes] = await Promise.all([
     prisma.academicSession.findFirst({
       where: { id: input.academicSessionId, branchId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, status: true },
     }),
     prisma.schoolClass.findMany({
       where: { branchId, id: { in: uniqueClassIds } },
@@ -1404,6 +1404,13 @@ export async function createSubjectUnderClasses(
       422,
       ERROR_CODES.CONSTRAINT_VIOLATION,
       "Selected academic session does not belong to this branch.",
+    );
+  }
+  if (session.status === "COMPLETED" || session.status === "ARCHIVED") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot add subjects to ${session.name} because it is ${session.status.toLowerCase()}. Select an active or draft session.`,
     );
   }
   if (classes.length !== uniqueClassIds.length) {
@@ -1593,6 +1600,21 @@ export async function deleteClassSubjectOffering(
 export async function assignClassSubject(actor: AuthAccountDto, input: AssignClassSubjectDto) {
   const branchId = await resolveOperationalBranchId(actor, input.branchId);
   const prisma = getPrismaClient();
+
+  const session = await prisma.academicSession.findFirst({
+    where: { id: input.academicSessionId, branchId },
+    select: { id: true, name: true, status: true },
+  });
+  if (!session) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+  if (session.status === "COMPLETED" || session.status === "ARCHIVED") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot add subjects to ${session.name} because it is ${session.status.toLowerCase()}. Select an active or draft session.`,
+    );
+  }
 
   return prisma.classSubject.create({
     data: {

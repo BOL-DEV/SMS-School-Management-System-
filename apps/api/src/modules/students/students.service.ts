@@ -199,6 +199,20 @@ export async function registerStudent(actor: AuthAccountDto, input: RegisterStud
         "Missing students.enroll permission for initial enrollment",
       );
     }
+    const targetSession = await prisma.academicSession.findFirst({
+      where: { id: input.initialEnrollment.academicSessionId, branchId },
+      select: { id: true, name: true, status: true },
+    });
+    if (!targetSession) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+    }
+    if (targetSession.status === "COMPLETED" || targetSession.status === "ARCHIVED") {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Cannot admit students into ${targetSession.name} because it is ${targetSession.status.toLowerCase()}. Select an active or draft session.`,
+      );
+    }
   }
 
   const created = await prisma.$transaction(async (tx) => {
@@ -271,12 +285,28 @@ export async function enrollExistingStudent(
   const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
   const prisma = getPrismaClient();
 
-  const student = await prisma.student.findFirst({
-    where: { id: studentId, branchId },
-    select: { id: true },
-  });
+  const [student, targetSession] = await Promise.all([
+    prisma.student.findFirst({
+      where: { id: studentId, branchId },
+      select: { id: true },
+    }),
+    prisma.academicSession.findFirst({
+      where: { id: input.academicSessionId, branchId },
+      select: { id: true, name: true, status: true },
+    }),
+  ]);
   if (!student) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+  }
+  if (!targetSession) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+  if (targetSession.status === "COMPLETED" || targetSession.status === "ARCHIVED") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot enroll students into ${targetSession.name} because it is ${targetSession.status.toLowerCase()}. Select an active or draft session.`,
+    );
   }
 
   const enrollDate = parseIsoDateUtc(input.enrollmentDate);

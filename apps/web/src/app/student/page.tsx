@@ -553,10 +553,10 @@ function StudentPortalContent() {
           {((activeEnrollment?.lockedTermNames?.length ?? 0) > 0 ||
             overview.billingLocks?.hasLockedTerms) && (
             <div className="rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning)] px-4 py-3 text-xs">
-              <strong className="font-semibold">Term Results Paused: </strong>
+              <strong className="font-semibold">Results Temporarily Restricted: </strong>
               {(activeEnrollment?.lockedTermNames?.length ?? 0) > 0
-                ? `${activeEnrollment!.lockedTermNames!.join(", ")} in ${activeEnrollment!.academicSession.name} ${activeEnrollment!.lockedTermNames!.length === 1 ? "is" : "are"} currently paused pending school billing settlement. Earlier settled terms remain accessible below.`
-                : `One or more unpaid active billing period(s) (${overview.billingLocks?.lockedPeriodNames.join(", ")}) are currently paused pending school settlement. Previously settled terms remain available.`}
+                ? `Results for ${activeEnrollment!.lockedTermNames!.join(", ")} in ${activeEnrollment!.academicSession.name} are currently restricted by your school administration. Please contact your school office for assistance. Earlier available terms remain accessible below.`
+                : `Results for ${overview.billingLocks?.lockedPeriodNames.join(", ")} are currently restricted by your school administration. Please contact your school office for assistance. Earlier available terms remain accessible below.`}
             </div>
           )}
 
