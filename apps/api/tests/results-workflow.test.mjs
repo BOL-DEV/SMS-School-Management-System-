@@ -488,6 +488,25 @@ test(
       const firstStudent = overviewCombined.data.students.find((s) => s.scoredSubjectCount > 0);
       assert.ok(firstStudent);
       assert.ok(firstStudent.subjects.length >= 2);
+
+      // Opening a sheet in a brand-new Term 3 without re-applying Scales & Assessments auto-inherits the branch standard
+      const term3Res = await head.request(
+        "POST",
+        `/api/v1/academics/sessions/${session.id}/terms`,
+        {
+          name: "Third Term",
+          startDate: "2027-04-20",
+          endDate: "2027-07-20",
+          isPromotionTerm: true,
+        },
+      );
+      assert.equal(term3Res.status, 201);
+      const openInheritedT3 = await stClient.request("POST", "/api/v1/results/sheets/open", {
+        classSubjectId: csMath.id,
+        academicTermId: term3Res.data.term.id,
+      });
+      assert.equal(openInheritedT3.status, 200);
+      assert.equal(openInheritedT3.data.sheet.assessmentStructure.components.length, 3);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

@@ -187,20 +187,22 @@ export default function BranchAssessmentsPage() {
       const currentActiveTerm =
         activeSessTerms.find((t) => t.status === "ACTIVE") ??
         sessRes.sessions.flatMap((s) => s.terms).find((t) => t.status === "ACTIVE");
-      if (currentActiveTerm) {
-        const existingForTerm = stRes.structures.find(
-          (st) => st.academicTerm.id === currentActiveTerm.id && st.components.length > 0,
+      const existingForTerm = currentActiveTerm
+        ? stRes.structures.find(
+            (st) => st.academicTerm.id === currentActiveTerm.id && st.components.length > 0,
+          )
+        : undefined;
+      const inheritedStructure =
+        existingForTerm ?? stRes.structures.find((st) => st.components.length > 0);
+      if (inheritedStructure) {
+        setAssessmentLayout(inheritedStructure.components.length >= 3 ? "2CA" : "1CA");
+        setComponents(
+          inheritedStructure.components.map((c) => ({
+            name: c.name,
+            code: c.code,
+            maxScore: String(Number(c.maxScore)),
+          })),
         );
-        if (existingForTerm) {
-          setAssessmentLayout(existingForTerm.components.length >= 3 ? "2CA" : "1CA");
-          setComponents(
-            existingForTerm.components.map((c) => ({
-              name: c.name,
-              code: c.code,
-              maxScore: String(Number(c.maxScore)),
-            })),
-          );
-        }
       }
       setInitializedDefaults(true);
     }

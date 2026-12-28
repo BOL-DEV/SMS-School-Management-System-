@@ -799,32 +799,94 @@ export async function openOrEnsureResultSheet(
     });
   }
 
-  const structure = await prisma.assessmentStructure.findFirst({
-    where: {
-      branchId,
-      classSubjectId: cs.id,
-      academicTermId: term.id,
-      status: { in: ["ACTIVE", "LOCKED"] },
-    },
-    select: { id: true },
-  });
-  if (!structure) {
-    throw new ApiHttpError(
-      409,
-      ERROR_CODES.CONFLICT,
-      "Branch assessment standard has not been applied for this term yet. Configure it under Scales & Assessments first.",
-    );
-  }
+  const { sheetId } = await prisma.$transaction(async (tx) => {
+    let structure = await tx.assessmentStructure.findFirst({
+      where: {
+        branchId,
+        classSubjectId: cs.id,
+        academicTermId: term.id,
+      },
+      include: { components: true },
+    });
 
-  const { sheetId } = await prisma.$transaction((tx) =>
-    ensureResultSheetWithRosterTx(tx, {
+    if (structure && structure.status === "DRAFT") {
+      structure = await tx.assessmentStructure.update({
+        where: { id: structure.id },
+        data: { status: "ACTIVE" },
+        include: { components: true },
+      });
+    }
+
+    if (!structure) {
+      const sameTermTemplate = await tx.assessmentStructure.findFirst({
+        where: {
+          branchId,
+          academicTermId: term.id,
+          status: { in: ["ACTIVE", "LOCKED"] },
+        },
+        include: { components: { orderBy: { displayOrder: "asc" } } },
+        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+      });
+      const branchTemplate =
+        sameTermTemplate ??
+        (await tx.assessmentStructure.findFirst({
+          where: {
+            branchId,
+            status: { in: ["ACTIVE", "LOCKED"] },
+          },
+          include: { components: { orderBy: { displayOrder: "asc" } } },
+          orderBy: [{ academicTerm: { startDate: "desc" } }, { updatedAt: "desc" }],
+        }));
+
+      if (!branchTemplate || branchTemplate.components.length === 0) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.CONFLICT,
+          "Branch assessment standard has not been configured yet. Configure it under Scales & Assessments first.",
+        );
+      }
+
+      const activeScale = await tx.gradingScale.findFirst({
+        where: { branchId, status: "ACTIVE" },
+        select: { id: true },
+        orderBy: { version: "desc" },
+      });
+
+      const createdStructure = await tx.assessmentStructure.create({
+        data: {
+          branchId,
+          classSubjectId: cs.id,
+          academicTermId: term.id,
+          gradingScaleId: activeScale?.id ?? branchTemplate.gradingScaleId,
+          name: branchTemplate.name ?? "Branch Standard",
+          status: "ACTIVE",
+        },
+      });
+      await tx.assessmentComponent.createMany({
+        data: branchTemplate.components.map((c, idx) => ({
+          branchId,
+          assessmentStructureId: createdStructure.id,
+          name: c.name,
+          code: c.code,
+          maxScore: c.maxScore,
+          displayOrder: c.displayOrder ?? idx + 1,
+          isRequired: c.isRequired,
+        })),
+      });
+      structure = await tx.assessmentStructure.findUniqueOrThrow({
+        where: { id: createdStructure.id },
+        include: { components: true },
+      });
+    }
+
+    return ensureResultSheetWithRosterTx(tx, {
       branchId,
       classSubjectId: cs.id,
       academicTermId: term.id,
       assessmentStructureId: structure.id,
       actorAccountId: actor.id,
-    }),
-  );
+    });
+  });
 
   return getResultSheetDetail(actor, sheetId, branchId);
 }
