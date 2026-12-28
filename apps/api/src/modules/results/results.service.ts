@@ -9,6 +9,7 @@ import {
 } from "@bolxolve/contracts";
 import {
   CALCULATION_POLICY_VERSION,
+  computeCompetitionPositions,
   evaluateGradingScale,
   roundHalfUp2dp,
   type GradingBandInput,
@@ -1670,4 +1671,436 @@ export async function withdrawSubmittedResultSheet(
   });
 
   return withdrawn;
+}
+
+export async function getBranchStudentResultsOverview(
+  actor: AuthAccountDto,
+  filters: {
+    branchId?: string;
+    academicSessionId?: string;
+    termIds?: string[];
+    schoolClassId?: string;
+  },
+) {
+  const branchId = await resolveOperationalBranchId(actor, filters.branchId);
+  const prisma = getPrismaClient();
+
+  const hasBranchOversight =
+    actor.scopeType === "ORGANIZATION" ||
+    actor.scopeType === "PLATFORM" ||
+    actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
+    actor.permissions.includes(PERMISSIONS.RESULTS_PUBLISH) ||
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.BRANCHES_VIEW) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW);
+
+  let allowedClassIds: Set<string> | null = null;
+  if (!hasBranchOversight) {
+    const profile = await prisma.teacherProfile.findFirst({
+      where: { branchId, accountId: actor.id },
+      select: {
+        classTeacherAssignments: {
+          where: { status: "ACTIVE" },
+          select: { schoolClassId: true },
+        },
+        teachingAssignments: {
+          where: { status: "ACTIVE" },
+          select: { classSubject: { select: { schoolClassId: true } } },
+        },
+      },
+    });
+    allowedClassIds = new Set<string>([
+      ...(profile?.classTeacherAssignments.map((c) => c.schoolClassId) ?? []),
+      ...(profile?.teachingAssignments.map((t) => t.classSubject.schoolClassId) ?? []),
+    ]);
+  }
+
+  const sessions = await prisma.academicSession.findMany({
+    where: { branchId },
+    orderBy: { startDate: "desc" },
+    include: {
+      terms: { orderBy: { sequenceNumber: "asc" } },
+    },
+  });
+
+  const targetSession =
+    (filters.academicSessionId
+      ? sessions.find((s) => s.id === filters.academicSessionId)
+      : undefined) ??
+    sessions.find((s) => s.status === "ACTIVE") ??
+    sessions.find((s) => s.terms.length > 0) ??
+    sessions[0] ??
+    null;
+
+  if (!targetSession) {
+    return {
+      session: null,
+      availableTerms: [],
+      selectedTermIds: [] as string[],
+      students: [],
+    };
+  }
+
+  const requestedSet = new Set(filters.termIds ?? []);
+  let selectedTerms = targetSession.terms.filter((t) => requestedSet.has(t.id));
+  if (selectedTerms.length === 0 && targetSession.terms.length > 0) {
+    const defaultTerm =
+      targetSession.terms.find((t) => t.status === "ACTIVE") ??
+      targetSession.terms.find((t) => t.status === "COMPLETED") ??
+      targetSession.terms[0];
+    if (defaultTerm) {
+      selectedTerms = [defaultTerm];
+    }
+  }
+  const selectedTermIds = selectedTerms.map((t) => t.id);
+
+  const [activeScale, enrollments, classSubjects, sheets] = await Promise.all([
+    prisma.gradingScale.findFirst({
+      where: { branchId, status: "ACTIVE" },
+      include: { bands: { orderBy: { displayOrder: "asc" } } },
+      orderBy: { version: "desc" },
+    }),
+    prisma.studentEnrollment.findMany({
+      where: {
+        branchId,
+        academicSessionId: targetSession.id,
+        ...(filters.schoolClassId
+          ? { classPlacements: { some: { schoolClassId: filters.schoolClassId } } }
+          : {}),
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            admissionNumber: true,
+            firstName: true,
+            lastName: true,
+            status: true,
+          },
+        },
+        classPlacements: {
+          orderBy: [{ effectiveFrom: "desc" }, { createdAt: "desc" }],
+          include: {
+            schoolClass: { select: { id: true, name: true, code: true, displayOrder: true } },
+            classArm: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }],
+    }),
+    prisma.classSubject.findMany({
+      where: {
+        branchId,
+        academicSessionId: targetSession.id,
+        status: "ACTIVE",
+        ...(filters.schoolClassId ? { schoolClassId: filters.schoolClassId } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { subject: { name: "asc" } },
+    }),
+    selectedTermIds.length > 0
+      ? prisma.resultSheet.findMany({
+          where: {
+            branchId,
+            academicTermId: { in: selectedTermIds },
+            ...(filters.schoolClassId
+              ? { classSubject: { schoolClassId: filters.schoolClassId } }
+              : {}),
+          },
+          include: {
+            classSubject: {
+              include: {
+                schoolClass: { select: { id: true, name: true, code: true } },
+                subject: { select: { id: true, name: true, code: true } },
+              },
+            },
+            academicTerm: {
+              select: { id: true, name: true, sequenceNumber: true, status: true },
+            },
+            assessmentStructure: {
+              include: {
+                components: { orderBy: { displayOrder: "asc" } },
+                gradingScale: { include: { bands: { orderBy: { displayOrder: "asc" } } } },
+              },
+            },
+            studentSubjectResults: {
+              select: {
+                studentEnrollmentId: true,
+                subjectTermStatus: true,
+                totalScore: true,
+                percentage: true,
+                gradeLabel: true,
+                gradeRemark: true,
+                assessmentScores: {
+                  select: {
+                    assessmentComponentId: true,
+                    entryStatus: true,
+                    score: true,
+                  },
+                },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  let gradingBands: GradingBandInput[] =
+    activeScale?.bands.map((b) => ({
+      minPercentage: Number(b.minPercentage),
+      maxPercentage: Number(b.maxPercentage),
+      gradeLabel: b.gradeLabel,
+      remark: b.remark,
+    })) ?? [];
+  if (gradingBands.length === 0) {
+    const firstSheetWithBands = sheets.find(
+      (sh) => (sh.assessmentStructure.gradingScale?.bands.length ?? 0) > 0,
+    );
+    gradingBands =
+      firstSheetWithBands?.assessmentStructure.gradingScale?.bands.map((b) => ({
+        minPercentage: Number(b.minPercentage),
+        maxPercentage: Number(b.maxPercentage),
+        gradeLabel: b.gradeLabel,
+        remark: b.remark,
+      })) ?? [];
+  }
+
+  const subjectsByClassId = new Map<
+    string,
+    Array<{ classSubjectId: string; subjectId: string; name: string; code: string }>
+  >();
+  for (const cs of classSubjects) {
+    const list = subjectsByClassId.get(cs.schoolClassId) ?? [];
+    list.push({
+      classSubjectId: cs.id,
+      subjectId: cs.subject.id,
+      name: cs.subject.name,
+      code: cs.subject.code,
+    });
+    subjectsByClassId.set(cs.schoolClassId, list);
+  }
+
+  // Index result rows by enrollmentId -> classSubjectId -> termId
+  const rowMap = new Map<
+    string,
+    Map<
+      string,
+      Map<
+        string,
+        {
+          sheetId: string;
+          sheetStatus: string;
+          subjectTermStatus: string;
+          totalScore: number | null;
+          percentage: number | null;
+          gradeLabel: string | null;
+          gradeRemark: string | null;
+          components: Array<{
+            id: string;
+            code: string;
+            name: string;
+            maxScore: number;
+            entryStatus: string;
+            score: number | null;
+          }>;
+        }
+      >
+    >
+  >();
+
+  for (const sh of sheets) {
+    for (const ssr of sh.studentSubjectResults) {
+      let bySubject = rowMap.get(ssr.studentEnrollmentId);
+      if (!bySubject) {
+        bySubject = new Map();
+        rowMap.set(ssr.studentEnrollmentId, bySubject);
+      }
+      let byTerm = bySubject.get(sh.classSubjectId);
+      if (!byTerm) {
+        byTerm = new Map();
+        bySubject.set(sh.classSubjectId, byTerm);
+      }
+      byTerm.set(sh.academicTermId, {
+        sheetId: sh.id,
+        sheetStatus: sh.status,
+        subjectTermStatus: ssr.subjectTermStatus,
+        totalScore: ssr.totalScore !== null ? Number(ssr.totalScore) : null,
+        percentage: ssr.percentage !== null ? Number(ssr.percentage) : null,
+        gradeLabel: ssr.gradeLabel,
+        gradeRemark: ssr.gradeRemark,
+        components: sh.assessmentStructure.components.map((c) => {
+          const scoreRow = ssr.assessmentScores.find((sc) => sc.assessmentComponentId === c.id);
+          return {
+            id: c.id,
+            code: c.code,
+            name: c.name,
+            maxScore: Number(c.maxScore),
+            entryStatus: scoreRow?.entryStatus ?? ssr.subjectTermStatus,
+            score:
+              scoreRow?.entryStatus === "SCORED" && scoreRow.score !== null
+                ? Number(scoreRow.score)
+                : null,
+          };
+        }),
+      });
+    }
+  }
+
+  const studentDrafts = enrollments
+    .map((enr) => {
+      const activePlacement =
+        enr.classPlacements.find((p) => p.effectiveTo === null) ?? enr.classPlacements[0] ?? null;
+      if (!activePlacement) return null;
+      if (allowedClassIds && !allowedClassIds.has(activePlacement.schoolClassId)) return null;
+      if (filters.schoolClassId && activePlacement.schoolClassId !== filters.schoolClassId) {
+        return null;
+      }
+
+      const classId = activePlacement.schoolClassId;
+      const offered = subjectsByClassId.get(classId) ?? [];
+      const enrRows = rowMap.get(enr.id);
+
+      const subjectList = offered.map((sub) => {
+        const byTerm = enrRows?.get(sub.classSubjectId);
+        const termEntries = selectedTerms.map((term) => {
+          const r = byTerm?.get(term.id);
+          return {
+            termId: term.id,
+            termName: term.name,
+            sheetStatus: r?.sheetStatus ?? "NOT_STARTED",
+            subjectTermStatus: r?.subjectTermStatus ?? "MISSING",
+            totalScore: r?.totalScore ?? null,
+            percentage: r?.percentage ?? null,
+            gradeLabel: r?.gradeLabel ?? null,
+            gradeRemark: r?.gradeRemark ?? null,
+            components: r?.components ?? [],
+          };
+        });
+
+        const scoredTerms = termEntries.filter((te) => te.percentage !== null);
+        const combinedPercentage =
+          scoredTerms.length > 0
+            ? scoredTerms.reduce((sum, te) => sum + (te.percentage ?? 0), 0) / scoredTerms.length
+            : null;
+        const singleTermMatch =
+          selectedTerms.length === 1 && termEntries[0]?.gradeLabel
+            ? {
+                gradeLabel: termEntries[0].gradeLabel,
+                remark: termEntries[0].gradeRemark,
+              }
+            : null;
+        const evaluated =
+          singleTermMatch ??
+          (combinedPercentage !== null && gradingBands.length > 0
+            ? evaluateGradingScale(combinedPercentage, gradingBands)
+            : null);
+
+        return {
+          classSubjectId: sub.classSubjectId,
+          subjectId: sub.subjectId,
+          subjectName: sub.name,
+          subjectCode: sub.code,
+          termScores: termEntries,
+          combinedPercentage:
+            combinedPercentage !== null ? Number(combinedPercentage.toFixed(1)) : null,
+          combinedPercentageRaw: combinedPercentage,
+          combinedGradeLabel: evaluated?.gradeLabel ?? null,
+          combinedGradeRemark: evaluated?.remark ?? null,
+          subjectPosition: null as string | null,
+        };
+      });
+
+      const scoredSubjects = subjectList.filter((s) => s.combinedPercentageRaw !== null);
+      const overallAverageRaw =
+        scoredSubjects.length > 0
+          ? scoredSubjects.reduce((sum, s) => sum + (s.combinedPercentageRaw ?? 0), 0) /
+            scoredSubjects.length
+          : null;
+      const overallEval =
+        overallAverageRaw !== null && gradingBands.length > 0
+          ? evaluateGradingScale(overallAverageRaw, gradingBands)
+          : null;
+
+      return {
+        studentId: enr.student.id,
+        enrollmentId: enr.id,
+        admissionNumber: enr.student.admissionNumber,
+        firstName: enr.student.firstName,
+        lastName: enr.student.lastName,
+        fullName: `${enr.student.lastName} ${enr.student.firstName}`,
+        studentStatus: enr.student.status,
+        enrollmentStatus: enr.status,
+        schoolClass: activePlacement.schoolClass,
+        classArm: activePlacement.classArm,
+        offeredSubjectCount: subjectList.length,
+        scoredSubjectCount: scoredSubjects.length,
+        overallAverage: overallAverageRaw !== null ? Number(overallAverageRaw.toFixed(1)) : null,
+        overallAverageRaw,
+        overallGrade: overallEval?.gradeLabel ?? null,
+        classPosition: null as string | null,
+        subjects: subjectList,
+      };
+    })
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+  // Rank students within each class for class position & each subject position
+  const byClassMap = new Map<string, typeof studentDrafts>();
+  for (const stu of studentDrafts) {
+    const arr = byClassMap.get(stu.schoolClass.id) ?? [];
+    arr.push(stu);
+    byClassMap.set(stu.schoolClass.id, arr);
+  }
+
+  for (const classStudents of byClassMap.values()) {
+    const classRanks = computeCompetitionPositions(
+      classStudents
+        .filter((s) => s.overallAverageRaw !== null)
+        .map((s) => ({ key: s.enrollmentId, score: s.overallAverageRaw! })),
+    );
+    for (const s of classStudents) {
+      s.classPosition = classRanks.get(s.enrollmentId)?.ordinal ?? null;
+    }
+
+    const csIds = new Set(classStudents.flatMap((s) => s.subjects.map((sub) => sub.classSubjectId)));
+    for (const csId of csIds) {
+      const subRanks = computeCompetitionPositions(
+        classStudents
+          .map((s) => {
+            const sub = s.subjects.find((x) => x.classSubjectId === csId);
+            return sub && sub.combinedPercentageRaw !== null
+              ? { key: s.enrollmentId, score: sub.combinedPercentageRaw }
+              : null;
+          })
+          .filter((x): x is { key: string; score: number } => Boolean(x)),
+      );
+      for (const s of classStudents) {
+        const sub = s.subjects.find((x) => x.classSubjectId === csId);
+        if (sub) {
+          sub.subjectPosition = subRanks.get(s.enrollmentId)?.ordinal ?? null;
+        }
+      }
+    }
+  }
+
+  return {
+    session: {
+      id: targetSession.id,
+      name: targetSession.name,
+      status: targetSession.status,
+    },
+    availableTerms: targetSession.terms.map((t) => ({
+      id: t.id,
+      name: t.name,
+      sequenceNumber: t.sequenceNumber,
+      status: t.status,
+      isPromotionTerm: t.isPromotionTerm,
+    })),
+    selectedTermIds,
+    students: studentDrafts.map(({ overallAverageRaw: _raw, subjects, ...rest }) => ({
+      ...rest,
+      subjects: subjects.map(({ combinedPercentageRaw: _sRaw, ...sRest }) => sRest),
+    })),
+  };
 }

@@ -19,6 +19,7 @@ import {
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
   bulkTransferStudentPlacements,
+  deleteStudent,
   enrollExistingStudent,
   getStudentDetail,
   listStudents,
@@ -121,6 +122,30 @@ router.patch(
         branchId,
       );
       res.status(200).json({ student });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/:studentId",
+  requirePermission(
+    PERMISSIONS.STUDENTS_UPDATE,
+    PERMISSIONS.STUDENTS_CREATE,
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteStudent(
+        authReq.auth!.account,
+        String(req.params.studentId),
+        branchId,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

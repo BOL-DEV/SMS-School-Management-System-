@@ -471,6 +471,23 @@ test(
       );
       assert.equal(mathSheetT2AfterReg.status, 200);
       assert.equal(mathSheetT2AfterReg.data.sheet.studentSubjectResults.length, 3);
+
+      // Per-student overview defaults to active session terms and supports combined terms (term1 + term2)
+      const overviewDefault = await head.request("GET", "/api/v1/results/student-overview");
+      assert.equal(overviewDefault.status, 200);
+      assert.equal(overviewDefault.data.session.id, session.id);
+      assert.ok(overviewDefault.data.selectedTermIds.length >= 1);
+      assert.equal(overviewDefault.data.students.length, 3);
+
+      const overviewCombined = await head.request(
+        "GET",
+        `/api/v1/results/student-overview?academicSessionId=${session.id}&termIds=${term1.id},${term2Res.data.term.id}`,
+      );
+      assert.equal(overviewCombined.status, 200);
+      assert.equal(overviewCombined.data.selectedTermIds.length, 2);
+      const firstStudent = overviewCombined.data.students.find((s) => s.scoredSubjectCount > 0);
+      assert.ok(firstStudent);
+      assert.ok(firstStudent.subjects.length >= 2);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

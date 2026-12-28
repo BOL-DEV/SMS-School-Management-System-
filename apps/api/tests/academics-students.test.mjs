@@ -225,6 +225,23 @@ test(
         (await head.request("DELETE", `/api/v1/academics/classes/${tempClassRes.data.schoolClass.id}`)).status,
         200,
       );
+
+      // Safe student deletion: un-scored, un-billed student can be permanently deleted (200)
+      const tempStuRes = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-DEL-${suffix}`,
+        firstName: "Delete",
+        lastName: "Candidate",
+        initialEnrollment: {
+          academicSessionId: s1Id,
+          schoolClassId: jss1Id,
+          enrollmentDate: "2026-09-01",
+        },
+      });
+      assert.equal(tempStuRes.status, 201);
+      assert.equal(
+        (await head.request("DELETE", `/api/v1/students/${tempStuRes.data.student.id}`)).status,
+        200,
+      );
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

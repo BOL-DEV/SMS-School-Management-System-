@@ -127,6 +127,8 @@ function TeacherClassesContent() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [withdrawingStudent, setWithdrawingStudent] = useState(false);
+  const [confirmDeleteStudent, setConfirmDeleteStudent] = useState(false);
+  const [deletingStudent, setDeletingStudent] = useState(false);
 
   const openStudentProfileModal = (st: ScopedStudentItem) => {
     setSelectedStudent(st);
@@ -138,6 +140,7 @@ function TeacherClassesContent() {
     setEditUsernameValid(true);
     setEditPassword("");
     setConfirmWithdraw(false);
+    setConfirmDeleteStudent(false);
   };
 
   const hasStudentProfileChanges = useMemo(() => {
@@ -248,6 +251,26 @@ function TeacherClassesContent() {
       setError(err instanceof ApiClientError ? err.message : "Failed to withdraw student");
     } finally {
       setWithdrawingStudent(false);
+    }
+  };
+
+  const handleDeleteClassStudent = async () => {
+    if (!selectedStudent) return;
+    setDeletingStudent(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/students/${selectedStudent.studentId}`, {
+        method: "DELETE",
+      });
+      setNotice(`Deleted student ${selectedStudent.fullName} (${selectedStudent.admissionNumber}).`);
+      setSelectedStudent(null);
+      setConfirmDeleteStudent(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to delete student");
+    } finally {
+      setDeletingStudent(false);
     }
   };
 
@@ -1496,15 +1519,18 @@ function TeacherClassesContent() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-              <div>
+              <div className="flex flex-wrap items-center gap-3">
                 {!confirmWithdraw ? (
                   <button
                     type="button"
-                    disabled={savingProfile || withdrawingStudent}
-                    onClick={() => setConfirmWithdraw(true)}
-                    className="text-xs font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50"
+                    disabled={savingProfile || withdrawingStudent || deletingStudent}
+                    onClick={() => {
+                      setConfirmDeleteStudent(false);
+                      setConfirmWithdraw(true);
+                    }}
+                    className="text-xs font-medium text-amber-400 hover:text-amber-300 disabled:opacity-50"
                   >
-                    Withdraw Student
+                    Withdraw
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -1512,7 +1538,7 @@ function TeacherClassesContent() {
                       type="button"
                       disabled={withdrawingStudent}
                       onClick={() => void handleWithdrawStudent()}
-                      className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold"
+                      className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold"
                     >
                       {withdrawingStudent ? "Withdrawing..." : "Confirm Withdraw"}
                     </button>
@@ -1520,6 +1546,38 @@ function TeacherClassesContent() {
                       type="button"
                       disabled={withdrawingStudent}
                       onClick={() => setConfirmWithdraw(false)}
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {!confirmDeleteStudent ? (
+                  <button
+                    type="button"
+                    disabled={savingProfile || withdrawingStudent || deletingStudent}
+                    onClick={() => {
+                      setConfirmWithdraw(false);
+                      setConfirmDeleteStudent(true);
+                    }}
+                    className="text-xs font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50"
+                  >
+                    Delete Student
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingStudent}
+                      onClick={() => void handleDeleteClassStudent()}
+                      className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold"
+                    >
+                      {deletingStudent ? "Deleting..." : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingStudent}
+                      onClick={() => setConfirmDeleteStudent(false)}
                       className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
                       Cancel
@@ -1536,6 +1594,7 @@ function TeacherClassesContent() {
                   disabled={
                     savingProfile ||
                     withdrawingStudent ||
+                    deletingStudent ||
                     !hasStudentProfileChanges ||
                     !editFirstName.trim() ||
                     !editLastName.trim() ||

@@ -27,6 +27,7 @@ import {
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
   decideAsBranchApprover,
+  getBranchStudentResultsOverview,
   getResultSheetDetail,
   initializeResultSheet,
   listResultSheets,
@@ -41,6 +42,40 @@ import {
 
 const router = Router();
 router.use(authenticateSession, requireCsrf);
+
+router.get(
+  "/student-overview",
+  requirePermission(
+    PERMISSIONS.RESULTS_VIEW,
+    PERMISSIONS.BRANCHES_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const rawTermIds = typeof req.query.termIds === "string" ? req.query.termIds : undefined;
+      const termIds = rawTermIds
+        ? rawTermIds
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        : undefined;
+      const overview = await getBranchStudentResultsOverview(authReq.auth!.account, {
+        branchId: typeof req.query.branchId === "string" ? req.query.branchId : undefined,
+        academicSessionId:
+          typeof req.query.academicSessionId === "string"
+            ? req.query.academicSessionId
+            : undefined,
+        termIds,
+        schoolClassId:
+          typeof req.query.schoolClassId === "string" ? req.query.schoolClassId : undefined,
+      });
+      res.status(200).json(overview);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get(
   "/sheets",

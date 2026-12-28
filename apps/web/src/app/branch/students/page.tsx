@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  Trash2,
   TrendingUp,
   UserPlus,
 } from "lucide-react";
@@ -141,6 +142,11 @@ export default function BranchStudentsPage() {
     studentName: string;
     admissionNumber: string;
     sessionName: string;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    studentName: string;
+    admissionNumber: string;
   } | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<{
     studentId: string;
@@ -354,6 +360,25 @@ export default function BranchStudentsPage() {
       await refreshData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to undo withdrawal");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleConfirmDeleteStudent = async () => {
+    if (!deleteTarget) return;
+    setSubmittingAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/students/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      setNotice(`Deleted student ${deleteTarget.studentName} (${deleteTarget.admissionNumber}).`);
+      setDeleteTarget(null);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to delete student");
     } finally {
       setSubmittingAction(false);
     }
@@ -646,6 +671,20 @@ export default function BranchStudentsPage() {
         label: "Undo Withdraw",
         icon: <RotateCcw className="w-3.5 h-3.5" />,
         onClick: () => void handleReinstateEnrollment(viewEnrollment.id, studentName),
+      });
+    }
+
+    if (canSuspendStudent) {
+      items.push({
+        label: "Delete",
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        tone: "danger",
+        onClick: () =>
+          setDeleteTarget({
+            id: st.id,
+            studentName,
+            admissionNumber: st.admissionNumber,
+          }),
       });
     }
 
@@ -1520,6 +1559,37 @@ export default function BranchStudentsPage() {
             </PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Student"
+        subtitle={
+          deleteTarget
+            ? `${deleteTarget.studentName} · ${deleteTarget.admissionNumber}`
+            : undefined
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Permanently remove <strong>{deleteTarget?.studentName}</strong>? Students with recorded
+            scores, billing charges, promotions, or report cards cannot be deleted—use{" "}
+            <strong>Withdraw</strong> or <strong>Suspend</strong> instead.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={submittingAction}
+              onClick={() => void handleConfirmDeleteStudent()}
+            >
+              {submittingAction ? "Deleting..." : "Delete Student"}
+            </PrimaryButton>
+          </div>
+        </div>
       </ModalDialog>
 
       <ModalDialog

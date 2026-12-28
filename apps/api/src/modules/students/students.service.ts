@@ -985,3 +985,130 @@ export async function updateStudentProfile(
 
   return result.student;
 }
+
+export async function deleteStudent(
+  actor: AuthAccountDto,
+  studentId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const deleted = await prisma.$transaction(async (tx) => {
+    const existing = await tx.student.findFirst({
+      where: { id: studentId, branchId },
+      include: {
+        portalAccount: { select: { id: true, accountId: true } },
+        _count: { select: { promotionRecords: true } },
+        enrollments: {
+          include: {
+            promotionRecordsAsTarget: { select: { id: true } },
+            _count: {
+              select: {
+                promotionRecordsAsSource: true,
+                reportCardComments: true,
+                generatedReportCards: true,
+                cumulativeResultSnapshots: true,
+                annualResults: true,
+                termEnrollmentCharges: true,
+              },
+            },
+            subjectResults: {
+              select: {
+                id: true,
+                subjectTermStatus: true,
+                resultSheet: { select: { status: true } },
+                _count: { select: { assessmentScores: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!existing) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Student not found in branch");
+    }
+
+    await assertCanManageBranchStudent(actor, tx, branchId, existing.id, [
+      PERMISSIONS.STUDENTS_UPDATE,
+      PERMISSIONS.STUDENTS_CREATE,
+      PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    ]);
+
+    const hasBillingOrReportDeps =
+      existing._count.promotionRecords > 0 ||
+      existing.enrollments.some(
+        (enr) =>
+          Boolean(enr.promotionRecordsAsTarget) ||
+          enr._count.promotionRecordsAsSource > 0 ||
+          enr._count.reportCardComments > 0 ||
+          enr._count.generatedReportCards > 0 ||
+          enr._count.cumulativeResultSnapshots > 0 ||
+          enr._count.annualResults > 0 ||
+          enr._count.termEnrollmentCharges > 0,
+      );
+
+    if (hasBillingOrReportDeps) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Cannot delete ${existing.firstName} ${existing.lastName} (${existing.admissionNumber}) because billing charges, promotions, or report cards already reference them. Use Withdraw or Suspend instead.`,
+      );
+    }
+
+    const editableStatuses = new Set(["DRAFT", "RETURNED_FOR_CORRECTION", "REOPENED"]);
+    const hasLockedOrScoredResults = existing.enrollments.some((enr) =>
+      enr.subjectResults.some(
+        (sr) =>
+          sr.subjectTermStatus !== "MISSING" ||
+          sr._count.assessmentScores > 0 ||
+          !editableStatuses.has(sr.resultSheet.status),
+      ),
+    );
+    if (hasLockedOrScoredResults) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Cannot delete ${existing.firstName} ${existing.lastName} (${existing.admissionNumber}) because result scores or locked result sheets already reference them. Use Withdraw or Suspend instead.`,
+      );
+    }
+
+    const enrollmentIds = existing.enrollments.map((e) => e.id);
+    if (enrollmentIds.length > 0) {
+      await tx.studentSubjectResult.deleteMany({
+        where: { branchId, studentEnrollmentId: { in: enrollmentIds } },
+      });
+      await tx.studentClassPlacement.deleteMany({
+        where: { branchId, studentEnrollmentId: { in: enrollmentIds } },
+      });
+      await tx.studentEnrollment.deleteMany({
+        where: { branchId, id: { in: enrollmentIds } },
+      });
+    }
+
+    if (existing.portalAccount) {
+      const portalAccId = existing.portalAccount.accountId;
+      await tx.studentPortalAccount.delete({
+        where: { id: existing.portalAccount.id },
+      });
+      await tx.authSession.deleteMany({ where: { accountId: portalAccId } });
+      await tx.inAppNotification.deleteMany({ where: { recipientAccountId: portalAccId } });
+      await tx.accountRole.deleteMany({ where: { accountId: portalAccId } });
+      await tx.userAccount.delete({ where: { id: portalAccId } });
+    }
+
+    await tx.student.delete({ where: { id: existing.id } });
+
+    return existing;
+  });
+
+  await recordBranchAudit(actor, branchId, {
+    actionType: "STUDENT_DELETED",
+    severity: "WARNING",
+    targetType: "STUDENT",
+    targetId: deleted.id,
+    summary: `Deleted student ${deleted.firstName} ${deleted.lastName} (${deleted.admissionNumber})`,
+  });
+
+  return { removed: true, id: deleted.id };
+}

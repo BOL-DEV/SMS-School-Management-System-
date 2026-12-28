@@ -437,7 +437,7 @@ router.post(
 
 router.post(
   "/custom-pdf",
-  requirePermission(PERMISSIONS.REPORTS_VIEW),
+  requirePermission(PERMISSIONS.REPORTS_VIEW, PERMISSIONS.BRANCHES_VIEW),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;

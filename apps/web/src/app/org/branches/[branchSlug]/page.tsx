@@ -7,12 +7,12 @@ import {
   BRANCH_ADMIN_PERMISSION_DEFINITIONS,
   type AuthAccountDto,
 } from "@bolxolve/contracts";
-import { computeCompetitionPositions } from "@bolxolve/utils";
 import {
   ArrowLeft,
   BookOpen,
   Calendar,
   ClipboardCheck,
+  Download,
   Eye,
   GraduationCap,
   Info,
@@ -22,6 +22,7 @@ import {
   School,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -57,56 +58,65 @@ import { resolveDefaultTermStartDate } from "@/lib/academic-calendar";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
 import type { OrgBranchControlDetailDto } from "@/lib/org-types";
 
-interface OwnerResultSheetSummary {
-  id: string;
-  status: string;
-  teacherName?: string | null;
-  scoredCount?: number;
-  classSubject: {
-    schoolClass: { id: string; name: string; code: string };
-    subject: { id: string; name: string; code: string };
-  };
-  academicTerm: {
-    id: string;
-    name: string;
-    status?: string;
-    academicSession?: { id: string; name: string; status: string };
-  };
-  _count: { studentSubjectResults: number; versions: number };
-}
-
-interface OwnerResultSheetDetail {
-  id: string;
-  status: string;
-  currentVersion: number;
-  teacherName?: string | null;
-  classSubject?: {
-    schoolClass: { name: string };
-    subject: { name: string; code: string };
-  };
-  academicTerm?: {
-    name: string;
-    academicSession?: { name: string };
-  };
-  assessmentStructure: {
-    components: Array<{ id: string; code: string; name: string; maxScore: string }>;
-  };
-  studentSubjectResults: Array<{
-    id: string;
+interface OwnerStudentResultSubject {
+  classSubjectId: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  combinedPercentage: number | null;
+  combinedGradeLabel: string | null;
+  combinedGradeRemark: string | null;
+  subjectPosition: string | null;
+  termScores: Array<{
+    termId: string;
+    termName: string;
+    sheetStatus: string;
     subjectTermStatus: string;
-    totalScore: string | null;
-    percentage: string | null;
+    totalScore: number | null;
+    percentage: number | null;
     gradeLabel: string | null;
     gradeRemark: string | null;
-    studentEnrollment: {
-      student: { admissionNumber: string; firstName: string; lastName: string };
-    };
-    assessmentScores: Array<{
-      assessmentComponentId: string;
+    components: Array<{
+      id: string;
+      code: string;
+      name: string;
+      maxScore: number;
       entryStatus: string;
-      score: string | null;
+      score: number | null;
     }>;
   }>;
+}
+
+interface OwnerStudentResultRow {
+  studentId: string;
+  enrollmentId: string;
+  admissionNumber: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  studentStatus: string;
+  enrollmentStatus: string;
+  schoolClass: { id: string; name: string; code: string };
+  classArm: { id: string; name: string } | null;
+  offeredSubjectCount: number;
+  scoredSubjectCount: number;
+  overallAverage: number | null;
+  overallGrade: string | null;
+  classPosition: string | null;
+  subjects: OwnerStudentResultSubject[];
+}
+
+interface OwnerStudentOverviewResponse {
+  session: { id: string; name: string; status: string } | null;
+  availableTerms: Array<{
+    id: string;
+    name: string;
+    sequenceNumber: number;
+    status: string;
+    isPromotionTerm: boolean;
+  }>;
+  selectedTermIds: string[];
+  students: OwnerStudentResultRow[];
 }
 
 type BranchTab =
@@ -343,13 +353,24 @@ export default function OrganizationBranchDetailsPage() {
   const [editTermEnd, setEditTermEnd] = useState("");
   const [editTermPromo, setEditTermPromo] = useState(false);
 
-  const [ownerSheets, setOwnerSheets] = useState<OwnerResultSheetSummary[]>([]);
+  const [deleteStudentTarget, setDeleteStudentTarget] = useState<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+  } | null>(null);
+
+  const [resultsSessionId, setResultsSessionId] = useState<string>("");
+  const [selectedResultTermIds, setSelectedResultTermIds] = useState<string[]>([]);
   const [ownerClassFilter, setOwnerClassFilter] = useState("ALL");
-  const [ownerTermFilter, setOwnerTermFilter] = useState("ALL");
-  const [ownerSheetSearch, setOwnerSheetSearch] = useState("");
-  const [ownerSheetModalOpen, setOwnerSheetModalOpen] = useState(false);
-  const [ownerSheetLoading, setOwnerSheetLoading] = useState(false);
-  const [selectedOwnerSheet, setSelectedOwnerSheet] = useState<OwnerResultSheetDetail | null>(null);
+  const [ownerStudentResultSearch, setOwnerStudentResultSearch] = useState("");
+  const [studentOverview, setStudentOverview] = useState<OwnerStudentOverviewResponse | null>(null);
+  const [studentOverviewLoading, setStudentOverviewLoading] = useState(false);
+  const [selectedOwnerStudentResult, setSelectedOwnerStudentResult] =
+    useState<OwnerStudentResultRow | null>(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const resultsSessionRef = { current: resultsSessionId };
+  const selectedTermIdsRef = { current: selectedResultTermIds };
+  const ownerClassFilterRef = { current: ownerClassFilter };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -367,20 +388,44 @@ export default function OrganizationBranchDetailsPage() {
     }
   }, []);
 
+  const loadStudentOverview = useCallback(
+    async (
+      branchId: string,
+      opts?: { sessionId?: string; termIds?: string[]; classId?: string },
+    ) => {
+      setStudentOverviewLoading(true);
+      try {
+        const params = new URLSearchParams({ branchId });
+        if (opts?.sessionId) params.set("academicSessionId", opts.sessionId);
+        if (opts?.termIds && opts.termIds.length > 0) {
+          params.set("termIds", opts.termIds.join(","));
+        }
+        if (opts?.classId && opts.classId !== "ALL") {
+          params.set("schoolClassId", opts.classId);
+        }
+        const overview = await apiFetch<OwnerStudentOverviewResponse>(
+          `/api/v1/results/student-overview?${params.toString()}`,
+        );
+        setStudentOverview(overview);
+        if (overview.session?.id) {
+          setResultsSessionId(overview.session.id);
+        }
+        setSelectedResultTermIds(overview.selectedTermIds);
+      } catch {
+        setStudentOverview(null);
+      } finally {
+        setStudentOverviewLoading(false);
+      }
+    },
+    [],
+  );
+
   const loadDetail = useCallback(
     async (orgId: string) => {
       const res = await apiFetch<OrgBranchControlDetailDto>(
         `/api/v1/organizations/${orgId}/branches/${branchSlug}/detail`,
       );
       setDetail(res);
-      try {
-        const sheetsRes = await apiFetch<{ sheets: OwnerResultSheetSummary[] }>(
-          `/api/v1/results/sheets?branchId=${encodeURIComponent(res.branch.id)}`,
-        );
-        setOwnerSheets(sheetsRes.sheets);
-      } catch {
-        setOwnerSheets([]);
-      }
 
       if (res.academicSessions.length > 0) {
         const activeSes =
@@ -390,6 +435,18 @@ export default function OrganizationBranchDetailsPage() {
         setAssignClassSessionId((prev) => prev || activeSes.id);
         setAssignSubSessionId((prev) => prev || activeSes.id);
         setSubjectSessionId((prev) => prev || activeSes.id);
+        const defaultResSession =
+          res.academicSessions.find((s) => s.status === "ACTIVE") ??
+          res.academicSessions.find((s) => s.terms.length > 0) ??
+          res.academicSessions[0];
+        await loadStudentOverview(res.branch.id, {
+          sessionId: resultsSessionRef.current || defaultResSession.id,
+          termIds:
+            selectedTermIdsRef.current.length > 0 ? selectedTermIdsRef.current : undefined,
+          classId: ownerClassFilterRef.current,
+        });
+      } else {
+        setStudentOverview(null);
       }
       if (res.schoolClasses.length > 0) {
         setNewStudentClassId((prev) => prev || res.schoolClasses[0].id);
@@ -401,7 +458,8 @@ export default function OrganizationBranchDetailsPage() {
         setAssignSubSubjectId((prev) => prev || res.subjects[0].id);
       }
     },
-    [branchSlug],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [branchSlug, loadStudentOverview],
   );
 
   useEffect(() => {
@@ -454,43 +512,111 @@ export default function OrganizationBranchDetailsPage() {
       st.lastName.toLowerCase().includes(q)
     );
   });
-  const filteredOwnerSheets = ownerSheets.filter((s) => {
-    const matchesSession =
-      orgSessionFilter === "ALL" || s.academicTerm.academicSession?.id === orgSessionFilter;
-    const matchesTerm = ownerTermFilter === "ALL" || s.academicTerm.id === ownerTermFilter;
+  const filteredOwnerStudentResults = (studentOverview?.students ?? []).filter((stu) => {
     const matchesClass =
-      ownerClassFilter === "ALL" || s.classSubject.schoolClass.id === ownerClassFilter;
-    const q = ownerSheetSearch.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      s.classSubject.schoolClass.name.toLowerCase().includes(q) ||
-      s.classSubject.subject.name.toLowerCase().includes(q) ||
-      s.classSubject.subject.code.toLowerCase().includes(q) ||
-      (s.teacherName ?? "").toLowerCase().includes(q);
-    return matchesSession && matchesTerm && matchesClass && matchesSearch;
+      ownerClassFilter === "ALL" || stu.schoolClass.id === ownerClassFilter;
+    if (!matchesClass) return false;
+    const q = ownerStudentResultSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      stu.fullName.toLowerCase().includes(q) ||
+      stu.admissionNumber.toLowerCase().includes(q) ||
+      stu.schoolClass.name.toLowerCase().includes(q)
+    );
   });
   const adminsPagination = usePagination(adminAccounts, 10);
   const teachersPagination = usePagination(filteredTeachers, 10);
   const studentsPagination = usePagination(filteredStudents, 10);
-  const ownerSheetsPagination = usePagination(filteredOwnerSheets, 12);
+  const ownerStudentResultsPagination = usePagination(filteredOwnerStudentResults, 12);
 
-  const openOwnerSheetModal = async (sheetId: string) => {
+  const handleToggleResultTerm = async (termId: string) => {
     if (!detail) return;
-    setOwnerSheetModalOpen(true);
-    setOwnerSheetLoading(true);
-    setSelectedOwnerSheet(null);
+    const exists = selectedResultTermIds.includes(termId);
+    const nextIds = exists
+      ? selectedResultTermIds.filter((id) => id !== termId)
+      : [...selectedResultTermIds, termId];
+    if (nextIds.length === 0) return;
+    setSelectedResultTermIds(nextIds);
+    await loadStudentOverview(detail.branch.id, {
+      sessionId: resultsSessionId,
+      termIds: nextIds,
+      classId: ownerClassFilter,
+    });
+  };
+
+  const handleSelectAllResultTerms = async () => {
+    if (!detail || !studentOverview?.availableTerms.length) return;
+    const allIds = studentOverview.availableTerms.map((t) => t.id);
+    setSelectedResultTermIds(allIds);
+    await loadStudentOverview(detail.branch.id, {
+      sessionId: resultsSessionId,
+      termIds: allIds,
+      classId: ownerClassFilter,
+    });
+  };
+
+  const handleDownloadStudentCustomPdf = async (stu: OwnerStudentResultRow) => {
+    if (!detail || selectedResultTermIds.length === 0) return;
+    setDownloadingPdfId(stu.enrollmentId);
     try {
-      const res = await apiFetch<{ sheet: OwnerResultSheetDetail }>(
-        `/api/v1/results/sheets/${encodeURIComponent(sheetId)}?branchId=${encodeURIComponent(detail.branch.id)}`,
-      );
-      setSelectedOwnerSheet(res.sheet);
+      const csrfMatch = document.cookie
+        .split("; ")
+        .find((row) => row.startsWith("bolxolve_csrf="));
+      const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch.split("=")[1] ?? "") : "";
+      const res = await fetch("/api/v1/reports/custom-pdf", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "content-type": "application/json",
+          ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+        },
+        body: JSON.stringify({
+          branchId: detail.branch.id,
+          studentEnrollmentId: stu.enrollmentId,
+          academicTermIds: selectedResultTermIds,
+          includeSubjectPosition: true,
+          includeClassPosition: true,
+        }),
+      });
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(errPayload?.error?.message ?? "Failed to download PDF");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${stu.admissionNumber}-results.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      feedback.error(
-        err instanceof ApiClientError ? err.message : "Failed to load class subject results",
-      );
-      setOwnerSheetModalOpen(false);
+      feedback.error(err instanceof Error ? err.message : "Failed to download report PDF");
     } finally {
-      setOwnerSheetLoading(false);
+      setDownloadingPdfId(null);
+    }
+  };
+
+  const handleDeleteStudent = async () => {
+    if (!detail || !deleteStudentTarget) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(
+        `/api/v1/students/${encodeURIComponent(deleteStudentTarget.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      feedback.success(
+        `Deleted student ${deleteStudentTarget.fullName} (${deleteStudentTarget.admissionNumber}).`,
+      );
+      setDeleteStudentTarget(null);
+      await reload();
+    } catch (err) {
+      feedback.error(err instanceof ApiClientError ? err.message : "Failed to delete student");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -2559,6 +2685,22 @@ export default function OrganizationBranchDetailsPage() {
                                   </SecondaryButton>
                                 )
                               )}
+                              {(canUpdateStudent || canCreateStudent) && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteStudentTarget({
+                                      id: st.id,
+                                      fullName: `${st.lastName} ${st.firstName}`,
+                                      admissionNumber: st.admissionNumber,
+                                    })
+                                  }
+                                  className="py-1 px-2 text-[11px] text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Delete</span>
+                                </SecondaryButton>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2792,34 +2934,39 @@ export default function OrganizationBranchDetailsPage() {
         </SectionCard>
       )}
 
-      {/* 7. RESULTS OVERVIEW (Read-only Class & Subject Results Explorer) */}
+      {/* 7. RESULTS OVERVIEW (Per-Student Term & Combined Results Explorer) */}
       {activeTab === "results" && (() => {
-        const sessionTerms = academicSessions
-          .filter((ses) => orgSessionFilter === "ALL" || ses.id === orgSessionFilter)
-          .flatMap((ses) =>
-            ses.terms.map((t) => ({
-              id: t.id,
-              label: `${ses.name} · ${t.name}`,
-            })),
-          );
+        const availableTerms = studentOverview?.availableTerms ?? [];
+        const selectedTermNames = availableTerms
+          .filter((t) => selectedResultTermIds.includes(t.id))
+          .map((t) => t.name);
+        const isCombinedMode = selectedResultTermIds.length > 1;
         return (
         <SectionCard
-          title={`Class & Subject Results (${filteredOwnerSheets.length})`}
-          description="Read-only visibility into each class's subject sheets, submission status, and recorded student scores."
+          title={`Student Results (${filteredOwnerStudentResults.length})`}
+          description={
+            isCombinedMode
+              ? `Combined results across ${selectedTermNames.join(" + ")} (${studentOverview?.session?.name ?? ""}).`
+              : `Student results for ${selectedTermNames[0] ?? "selected session"} (${studentOverview?.session?.name ?? ""}). Select 2+ terms below to view combined results.`
+          }
           noPadding
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {academicSessions.length > 0 && (
                 <select
-                  aria-label="Filter results by session"
-                  value={orgSessionFilter}
+                  aria-label="Filter student results by session"
+                  value={resultsSessionId}
                   onChange={(e) => {
-                    setOrgSessionFilter(e.target.value);
-                    setOwnerTermFilter("ALL");
+                    const nextSid = e.target.value;
+                    setResultsSessionId(nextSid);
+                    setSelectedResultTermIds([]);
+                    void loadStudentOverview(detail.branch.id, {
+                      sessionId: nextSid,
+                      classId: ownerClassFilter,
+                    });
                   }}
                   className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
                 >
-                  <option value="ALL">Session: All</option>
                   {academicSessions.map((ses) => (
                     <option key={ses.id} value={ses.id}>
                       {ses.name} ({ses.status})
@@ -2827,26 +2974,19 @@ export default function OrganizationBranchDetailsPage() {
                   ))}
                 </select>
               )}
-              {sessionTerms.length > 0 && (
-                <select
-                  aria-label="Filter results by term"
-                  value={ownerTermFilter}
-                  onChange={(e) => setOwnerTermFilter(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
-                >
-                  <option value="ALL">Term: All</option>
-                  {sessionTerms.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              )}
               {detail.schoolClasses.length > 0 && (
                 <select
-                  aria-label="Filter results by class"
+                  aria-label="Filter student results by class"
                   value={ownerClassFilter}
-                  onChange={(e) => setOwnerClassFilter(e.target.value)}
+                  onChange={(e) => {
+                    const nextCid = e.target.value;
+                    setOwnerClassFilter(nextCid);
+                    void loadStudentOverview(detail.branch.id, {
+                      sessionId: resultsSessionId,
+                      termIds: selectedResultTermIds,
+                      classId: nextCid,
+                    });
+                  }}
                   className="px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-medium"
                 >
                   <option value="ALL">Class: All</option>
@@ -2861,21 +3001,70 @@ export default function OrganizationBranchDetailsPage() {
                 <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
-                  value={ownerSheetSearch}
-                  onChange={(e) => setOwnerSheetSearch(e.target.value)}
-                  placeholder="Subject or teacher..."
+                  value={ownerStudentResultSearch}
+                  onChange={(e) => setOwnerStudentResultSearch(e.target.value)}
+                  placeholder="Student or Adm #..."
                   className="w-full pl-8 pr-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
                 />
               </div>
             </div>
           }
         >
-          {filteredOwnerSheets.length === 0 ? (
+          {availableTerms.length > 0 && (
+            <div className="px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[var(--text-muted)]">Terms to Show:</span>
+                {availableTerms.map((term) => {
+                  const checked = selectedResultTermIds.includes(term.id);
+                  return (
+                    <button
+                      key={term.id}
+                      type="button"
+                      onClick={() => void handleToggleResultTerm(term.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold transition cursor-pointer ${
+                        checked
+                          ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/15 text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <span>{term.name}</span>
+                      {term.status === "ACTIVE" && (
+                        <span className="text-[10px] text-emerald-400">ACTIVE</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {availableTerms.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => void handleSelectAllResultTerms()}
+                  className="text-[11px] font-semibold text-[var(--brand-secondary)] hover:underline cursor-pointer"
+                >
+                  Combine All ({availableTerms.length} Terms)
+                </button>
+              )}
+            </div>
+          )}
+
+          {studentOverviewLoading ? (
+            <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+              Loading student results...
+            </div>
+          ) : availableTerms.length === 0 ? (
             <div className="p-6">
               <EmptyState
                 icon={<ClipboardCheck className="w-5 h-5" />}
-                title="No matching class result sheets"
-                description="Class subject result sheets appear here once teachers or branch admins open assessments for the selected session, term, and class."
+                title="No terms configured in selected session"
+                description={`Add terms under Sessions & Terms for ${studentOverview?.session?.name ?? "this session"}, or switch to a previous session above to inspect recorded student results.`}
+              />
+            </div>
+          ) : filteredOwnerStudentResults.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<ClipboardCheck className="w-5 h-5" />}
+                title="No matching student results"
+                description="Enroll students into classes in this session to see their term or combined results here."
               />
             </div>
           ) : (
@@ -2884,50 +3073,66 @@ export default function OrganizationBranchDetailsPage() {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
                     <tr>
-                      <th className="px-5 py-3">Class</th>
-                      <th className="px-4 py-3">Subject</th>
-                      <th className="px-4 py-3">Session &amp; Term</th>
-                      <th className="px-4 py-3">Teacher</th>
-                      <th className="px-4 py-3 text-right">Scored</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Results</th>
+                      <th className="px-5 py-3">Pos</th>
+                      <th className="px-4 py-3">Student</th>
+                      <th className="px-4 py-3">Class</th>
+                      <th className="px-4 py-3 text-right">Subjects Scored</th>
+                      <th className="px-4 py-3 text-right">
+                        {isCombinedMode ? "Combined Avg" : "Term Avg"}
+                      </th>
+                      <th className="px-4 py-3">Grade</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {ownerSheetsPagination.paginatedItems.map((sh) => (
-                      <tr key={sh.id} className="hover:bg-[var(--bg-surface-container)]/40">
-                        <td className="px-5 py-3 font-semibold">
-                          {sh.classSubject.schoolClass.name}
+                    {ownerStudentResultsPagination.paginatedItems.map((stu) => (
+                      <tr key={stu.enrollmentId} className="hover:bg-[var(--bg-surface-container)]/40">
+                        <td className="px-5 py-3 font-mono-tabular font-semibold text-[var(--text-muted)]">
+                          {stu.classPosition ?? "—"}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-medium">{sh.classSubject.subject.name}</span>
-                          <span className="ml-1.5 font-mono-tabular text-[10px] text-[var(--text-muted)]">
-                            {sh.classSubject.subject.code}
-                          </span>
+                          <p className="font-semibold text-sm">{stu.fullName}</p>
+                          <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                            {stu.admissionNumber}
+                          </p>
                         </td>
-                        <td className="px-4 py-3 font-mono-tabular text-[var(--text-muted)]">
-                          {sh.academicTerm.academicSession?.name ?? ""} · {sh.academicTerm.name}
-                        </td>
-                        <td className="px-4 py-3 text-[var(--text-muted)]">
-                          {sh.teacherName ?? "Unassigned"}
+                        <td className="px-4 py-3 font-medium">
+                          {stu.schoolClass.name}
+                          {stu.classArm ? ` (${stu.classArm.name})` : ""}
                         </td>
                         <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
-                          {sh.scoredCount ?? 0}/{sh._count.studentSubjectResults}
+                          {stu.scoredSubjectCount}/{stu.offeredSubjectCount}
                         </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge status={sh.status} dot>
-                            {sh.status}
-                          </StatusBadge>
+                        <td className="px-4 py-3 text-right font-mono-tabular font-semibold">
+                          {stu.overallAverage !== null ? `${stu.overallAverage.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="px-4 py-3 font-semibold">
+                          {stu.overallGrade ?? "—"}
                         </td>
                         <td className="px-5 py-3 text-right">
-                          <SecondaryButton
-                            type="button"
-                            onClick={() => void openOwnerSheetModal(sh.id)}
-                            className="py-1 px-2.5 text-[11px]"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>View Scores</span>
-                          </SecondaryButton>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => setSelectedOwnerStudentResult(stu)}
+                              className="py-1 px-2.5 text-[11px]"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View Result</span>
+                            </SecondaryButton>
+                            {selectedResultTermIds.length > 0 && (
+                              <SecondaryButton
+                                type="button"
+                                disabled={downloadingPdfId === stu.enrollmentId}
+                                onClick={() => void handleDownloadStudentCustomPdf(stu)}
+                                className="py-1 px-2 text-[11px]"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>
+                                  {downloadingPdfId === stu.enrollmentId ? "..." : "PDF"}
+                                </span>
+                              </SecondaryButton>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2935,14 +3140,14 @@ export default function OrganizationBranchDetailsPage() {
                 </table>
               </div>
               <TablePagination
-                page={ownerSheetsPagination.page}
-                pageSize={ownerSheetsPagination.pageSize}
-                totalItems={ownerSheetsPagination.totalItems}
-                totalPages={ownerSheetsPagination.totalPages}
-                startItem={ownerSheetsPagination.startItem}
-                endItem={ownerSheetsPagination.endItem}
-                onPageChange={ownerSheetsPagination.setPage}
-                onPageSizeChange={ownerSheetsPagination.setPageSize}
+                page={ownerStudentResultsPagination.page}
+                pageSize={ownerStudentResultsPagination.pageSize}
+                totalItems={ownerStudentResultsPagination.totalItems}
+                totalPages={ownerStudentResultsPagination.totalPages}
+                startItem={ownerStudentResultsPagination.startItem}
+                endItem={ownerStudentResultsPagination.endItem}
+                onPageChange={ownerStudentResultsPagination.setPage}
+                onPageSizeChange={ownerStudentResultsPagination.setPageSize}
               />
             </>
           )}
@@ -4393,125 +4598,226 @@ export default function OrganizationBranchDetailsPage() {
       />
 
       <ModalDialog
-        open={ownerSheetModalOpen}
-        onClose={() => setOwnerSheetModalOpen(false)}
-        title={
-          selectedOwnerSheet
-            ? `${selectedOwnerSheet.classSubject?.schoolClass.name ?? ""} · ${selectedOwnerSheet.classSubject?.subject.name ?? "Class Results"}`
-            : "Class Subject Results"
-        }
+        open={Boolean(deleteStudentTarget)}
+        onClose={() => setDeleteStudentTarget(null)}
+        title="Delete Student"
         subtitle={
-          selectedOwnerSheet
-            ? `${selectedOwnerSheet.academicTerm?.academicSession?.name ?? ""} · ${selectedOwnerSheet.academicTerm?.name ?? ""} · Teacher: ${selectedOwnerSheet.teacherName ?? "Unassigned"}`
-            : "Loading class result sheet..."
+          deleteStudentTarget
+            ? `${deleteStudentTarget.fullName} · ${deleteStudentTarget.admissionNumber}`
+            : undefined
         }
       >
-        {ownerSheetLoading ? (
-          <p className="text-xs text-[var(--text-muted)] py-6 text-center">
-            Loading student scores...
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Permanently delete <strong>{deleteStudentTarget?.fullName}</strong>? Students with
+            recorded scores, billing charges, promotions, or report cards cannot be deleted—use{" "}
+            <strong>Suspend</strong> or <strong>Withdraw</strong> instead.
           </p>
-        ) : !selectedOwnerSheet ? (
-          <p className="text-xs text-[var(--text-muted)] py-4">
-            Result sheet could not be loaded.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <StatusBadge status={selectedOwnerSheet.status} dot>
-                {selectedOwnerSheet.status}
-              </StatusBadge>
-              <span className="text-[var(--text-muted)] font-mono-tabular">
-                {selectedOwnerSheet.studentSubjectResults.length} student row(s)
-              </span>
-            </div>
-            <div className="max-h-[60vh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-3 py-2.5">Pos</th>
-                    <th className="px-3 py-2.5">Student</th>
-                    {selectedOwnerSheet.assessmentStructure.components.map((comp) => (
-                      <th key={comp.id} className="px-2.5 py-2.5 text-right font-mono-tabular">
-                        {comp.code} ({comp.maxScore})
-                      </th>
-                    ))}
-                    <th className="px-3 py-2.5 text-right">Total</th>
-                    <th className="px-3 py-2.5 text-right">%</th>
-                    <th className="px-3 py-2.5">Grade</th>
-                    <th className="px-3 py-2.5">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(() => {
-                    const positions = computeCompetitionPositions(
-                      selectedOwnerSheet.studentSubjectResults
-                        .filter(
-                          (row) => row.subjectTermStatus === "SCORED" && row.totalScore !== null,
-                        )
-                        .map((row) => ({
-                          key: row.id,
-                          score: Number(row.totalScore),
-                        })),
-                    );
-                    return selectedOwnerSheet.studentSubjectResults.map((row) => {
-                      const pos = positions.get(row.id) ?? null;
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton type="button" onClick={() => setDeleteStudentTarget(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleDeleteStudent()}
+            >
+              {submitting ? "Deleting..." : "Delete Student"}
+            </PrimaryButton>
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(selectedOwnerStudentResult)}
+        onClose={() => setSelectedOwnerStudentResult(null)}
+        title={
+          selectedOwnerStudentResult
+            ? `${selectedOwnerStudentResult.fullName} (${selectedOwnerStudentResult.admissionNumber})`
+            : "Student Result"
+        }
+        subtitle={
+          selectedOwnerStudentResult
+            ? `${selectedOwnerStudentResult.schoolClass.name}${
+                selectedOwnerStudentResult.classArm
+                  ? ` (${selectedOwnerStudentResult.classArm.name})`
+                  : ""
+              } · ${studentOverview?.session?.name ?? ""} · ${
+                (studentOverview?.availableTerms ?? [])
+                  .filter((t) => selectedResultTermIds.includes(t.id))
+                  .map((t) => t.name)
+                  .join(" + ") || "Selected Term"
+              }`
+            : undefined
+        }
+      >
+        {selectedOwnerStudentResult && (() => {
+          const activeTerms = (studentOverview?.availableTerms ?? []).filter((t) =>
+            selectedResultTermIds.includes(t.id),
+          );
+          const isSingleTerm = activeTerms.length === 1;
+          const singleTermComps = isSingleTerm
+            ? Array.from(
+                new Map(
+                  selectedOwnerStudentResult.subjects.flatMap((sub) =>
+                    (sub.termScores[0]?.components ?? []).map((c) => [c.code, c]),
+                  ),
+                ).values(),
+              )
+            : [];
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-3 gap-3 p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Class Position
+                  </p>
+                  <p className="text-sm font-bold font-mono-tabular mt-0.5">
+                    {selectedOwnerStudentResult.classPosition ?? "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Overall Average
+                  </p>
+                  <p className="text-sm font-bold font-mono-tabular mt-0.5">
+                    {selectedOwnerStudentResult.overallAverage !== null
+                      ? `${selectedOwnerStudentResult.overallAverage.toFixed(1)}%`
+                      : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Overall Grade
+                  </p>
+                  <p className="text-sm font-bold mt-0.5">
+                    {selectedOwnerStudentResult.overallGrade ?? "—"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="max-h-[55vh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Subject</th>
+                      {isSingleTerm ? (
+                        <>
+                          {singleTermComps.map((c) => (
+                            <th key={c.code} className="px-2.5 py-2.5 text-right font-mono-tabular">
+                              {c.code} ({c.maxScore})
+                            </th>
+                          ))}
+                          <th className="px-3 py-2.5 text-right">Total</th>
+                        </>
+                      ) : (
+                        <>
+                          {activeTerms.map((t) => (
+                            <th key={t.id} className="px-3 py-2.5 text-right whitespace-nowrap">
+                              {t.name}
+                            </th>
+                          ))}
+                          <th className="px-3 py-2.5 text-right">Combined</th>
+                        </>
+                      )}
+                      <th className="px-3 py-2.5">Grade</th>
+                      <th className="px-3 py-2.5 text-right">Pos</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {selectedOwnerStudentResult.subjects.map((sub) => {
+                      const singleEntry = isSingleTerm ? sub.termScores[0] : null;
                       return (
-                        <tr key={row.id} className="hover:bg-[var(--bg-surface-container)]/40">
-                          <td className="px-3 py-2.5 font-mono-tabular text-[var(--text-muted)]">
-                            {pos ? pos.ordinal : "—"}
+                        <tr key={sub.classSubjectId} className="hover:bg-[var(--bg-surface-container)]/35">
+                          <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap">
+                            {sub.subjectName}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <p className="font-semibold">
-                              {row.studentEnrollment.student.lastName}{" "}
-                              {row.studentEnrollment.student.firstName}
-                            </p>
-                            <p className="text-[10px] font-mono-tabular text-[var(--text-muted)]">
-                              {row.studentEnrollment.student.admissionNumber}
-                            </p>
-                          </td>
-                          {selectedOwnerSheet.assessmentStructure.components.map((comp) => {
-                            const sc = row.assessmentScores.find(
-                              (a) => a.assessmentComponentId === comp.id,
-                            );
-                            return (
-                              <td
-                                key={comp.id}
-                                className="px-2.5 py-2.5 text-right font-mono-tabular"
-                              >
-                                {sc?.entryStatus === "SCORED" && sc.score !== null
-                                  ? Number(sc.score)
-                                  : sc?.entryStatus ?? "—"}
+                          {isSingleTerm ? (
+                            <>
+                              {singleTermComps.map((comp) => {
+                                const found = singleEntry?.components.find(
+                                  (c) => c.code === comp.code,
+                                );
+                                return (
+                                  <td
+                                    key={comp.code}
+                                    className="px-2.5 py-2.5 text-right font-mono-tabular"
+                                  >
+                                    {found?.entryStatus === "SCORED" && found.score !== null
+                                      ? found.score
+                                      : found?.entryStatus ?? "—"}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-2.5 text-right font-mono-tabular font-semibold">
+                                {singleEntry?.totalScore !== null &&
+                                singleEntry?.totalScore !== undefined
+                                  ? singleEntry.totalScore
+                                  : "—"}
                               </td>
-                            );
-                          })}
-                          <td className="px-3 py-2.5 text-right font-mono-tabular font-semibold">
-                            {row.totalScore !== null ? Number(row.totalScore) : "—"}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono-tabular">
-                            {row.percentage !== null ? `${Number(row.percentage).toFixed(1)}%` : "—"}
-                          </td>
+                            </>
+                          ) : (
+                            <>
+                              {activeTerms.map((term) => {
+                                const te = sub.termScores.find((x) => x.termId === term.id);
+                                return (
+                                  <td
+                                    key={term.id}
+                                    className="px-3 py-2.5 text-right font-mono-tabular"
+                                  >
+                                    {te?.percentage !== null && te?.percentage !== undefined
+                                      ? `${te.percentage.toFixed(1)}%`
+                                      : "—"}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-2.5 text-right font-mono-tabular font-bold">
+                                {sub.combinedPercentage !== null
+                                  ? `${sub.combinedPercentage.toFixed(1)}%`
+                                  : "—"}
+                              </td>
+                            </>
+                          )}
                           <td className="px-3 py-2.5 font-semibold">
-                            {row.gradeLabel ?? "—"}
+                            {sub.combinedGradeLabel ?? "—"}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <StatusBadge status={row.subjectTermStatus}>
-                              {row.subjectTermStatus}
-                            </StatusBadge>
+                          <td className="px-3 py-2.5 text-right font-mono-tabular text-[var(--text-muted)]">
+                            {sub.subjectPosition ?? "—"}
                           </td>
                         </tr>
                       );
-                    });
-                  })()}
-                </tbody>
-              </table>
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {selectedResultTermIds.length > 0 ? (
+                  <PrimaryButton
+                    type="button"
+                    disabled={downloadingPdfId === selectedOwnerStudentResult.enrollmentId}
+                    onClick={() => void handleDownloadStudentCustomPdf(selectedOwnerStudentResult)}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {downloadingPdfId === selectedOwnerStudentResult.enrollmentId
+                        ? "Preparing PDF..."
+                        : "Download PDF"}
+                    </span>
+                  </PrimaryButton>
+                ) : (
+                  <span />
+                )}
+                <SecondaryButton
+                  type="button"
+                  onClick={() => setSelectedOwnerStudentResult(null)}
+                >
+                  Close
+                </SecondaryButton>
+              </div>
             </div>
-            <div className="flex justify-end">
-              <SecondaryButton type="button" onClick={() => setOwnerSheetModalOpen(false)}>
-                Close
-              </SecondaryButton>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </ModalDialog>
     </AppShell>
   );
