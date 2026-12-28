@@ -53,6 +53,7 @@ interface ClassesSubjectsSectionProps {
   ) => Promise<void> | void;
   onUpdateSubject?: (subjectId: string, name: string) => Promise<void>;
   onEditClass?: (cls: ClassesSubjectsClassItem) => void;
+  onDeleteClass?: (cls: ClassesSubjectsClassItem) => Promise<void> | void;
   onReorderClasses?: (orderedClassIds: string[]) => Promise<void>;
 }
 
@@ -73,6 +74,7 @@ export function ClassesSubjectsSection({
   onRemoveClassSubject,
   onUpdateSubject,
   onEditClass,
+  onDeleteClass,
   onReorderClasses,
 }: ClassesSubjectsSectionProps) {
   const [classSearch, setClassSearch] = useState("");
@@ -80,6 +82,8 @@ export function ClassesSubjectsSection({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
   const [optimisticOrderIds, setOptimisticOrderIds] = useState<string[] | null>(null);
+  const [deleteClassTarget, setDeleteClassTarget] = useState<ClassesSubjectsClassItem | null>(null);
+  const [deleteClassBusy, setDeleteClassBusy] = useState(false);
 
   const [selectedSubject, setSelectedSubject] = useState<{
     classSubjectId: string;
@@ -416,6 +420,15 @@ export function ClassesSubjectsSection({
                               Edit
                             </SecondaryButton>
                           )}
+                          {canManageAcademics && onDeleteClass && (
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => setDeleteClassTarget(cl)}
+                              className="py-1 px-2.5 text-[11px] whitespace-nowrap text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                            >
+                              Delete
+                            </SecondaryButton>
+                          )}
                           {canManageSubjects && (
                             <SecondaryButton
                               type="button"
@@ -537,6 +550,50 @@ export function ClassesSubjectsSection({
               </div>
             </div>
           </form>
+        )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(deleteClassTarget)}
+        onClose={() => {
+          if (!deleteClassBusy) setDeleteClassTarget(null);
+        }}
+        title="Delete Class"
+        subtitle={deleteClassTarget?.name}
+      >
+        {deleteClassTarget && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[var(--text-muted)] leading-relaxed">
+              Delete <strong>{deleteClassTarget.name}</strong> ({deleteClassTarget.code})? Classes
+              referenced by student placements, subjects, teacher assignments, or report records
+              cannot be deleted.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <SecondaryButton
+                type="button"
+                disabled={deleteClassBusy}
+                onClick={() => setDeleteClassTarget(null)}
+              >
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                disabled={deleteClassBusy}
+                onClick={async () => {
+                  if (!onDeleteClass) return;
+                  setDeleteClassBusy(true);
+                  try {
+                    await onDeleteClass(deleteClassTarget);
+                    setDeleteClassTarget(null);
+                  } finally {
+                    setDeleteClassBusy(false);
+                  }
+                }}
+              >
+                {deleteClassBusy ? "Deleting..." : "Delete Class"}
+              </PrimaryButton>
+            </div>
+          </div>
         )}
       </ModalDialog>
     </SectionCard>

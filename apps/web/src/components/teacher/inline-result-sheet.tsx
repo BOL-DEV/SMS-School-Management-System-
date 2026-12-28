@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, RefreshCw, RotateCcw, Send } from "lucide-react";
+import { Lock, RotateCcw, Send } from "lucide-react";
 import {
   computeCompetitionPositions,
   evaluateGradingScale,
@@ -498,20 +498,6 @@ export function InlineResultSheet({
           )}
           {canActuallyEdit && (
             <>
-              <SecondaryButton
-                type="button"
-                disabled={submitting}
-                onClick={() =>
-                  void handleTransition(
-                    `/api/v1/results/sheets/${sheet.id}/sync-roster`,
-                    "Sync Roster",
-                  )
-                }
-                className="py-1.5 px-2.5 text-xs"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Sync Roster</span>
-              </SecondaryButton>
               <SecondaryButton
                 type="button"
                 disabled={saving || submitting}

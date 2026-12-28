@@ -153,6 +153,22 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
   const [subjectSessionId, setSubjectSessionId] = useState("");
   const [selectedSubjectClassIds, setSelectedSubjectClassIds] = useState<string[]>([]);
 
+  const [deleteClassTarget, setDeleteClassTarget] = useState<{
+    id: string;
+    name: string;
+    code: string;
+  } | null>(null);
+  const [deleteClassBusy, setDeleteClassBusy] = useState(false);
+
+  const [selectedSubjectModal, setSelectedSubjectModal] = useState<{
+    classSubjectId?: string;
+    subjectId: string;
+    subjectName: string;
+    className?: string;
+  } | null>(null);
+  const [editSubjectName, setEditSubjectName] = useState("");
+  const [subjectModalBusy, setSubjectModalBusy] = useState(false);
+
   const refreshData = useCallback(async () => {
     const [sRes, cRes, subRes, csRes, catchupRes] = await Promise.all([
       apiFetch<{ sessions: SessionItem[] }>("/api/v1/academics/sessions"),
@@ -526,6 +542,70 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
     }
   };
 
+  const handleDeleteClass = async () => {
+    if (!deleteClassTarget) return;
+    setError(null);
+    setNotice(null);
+    setDeleteClassBusy(true);
+    try {
+      await apiFetch(`/api/v1/academics/classes/${deleteClassTarget.id}`, {
+        method: "DELETE",
+      });
+      setNotice(`Deleted class ${deleteClassTarget.name}.`);
+      setDeleteClassTarget(null);
+      await refreshData();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : `Failed to delete class ${deleteClassTarget.name}`,
+      );
+    } finally {
+      setDeleteClassBusy(false);
+    }
+  };
+
+  const handleUpdateSubject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSubjectModal) return;
+    const trimmed = editSubjectName.trim();
+    if (!trimmed || trimmed === selectedSubjectModal.subjectName.trim()) return;
+    setError(null);
+    setNotice(null);
+    setSubjectModalBusy(true);
+    try {
+      await apiFetch(`/api/v1/academics/subjects/${selectedSubjectModal.subjectId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setNotice(`Updated subject to ${trimmed}.`);
+      setSelectedSubjectModal(null);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update subject");
+    } finally {
+      setSubjectModalBusy(false);
+    }
+  };
+
+  const handleDeleteCatalogSubject = async (subjectId: string, name: string) => {
+    setError(null);
+    setNotice(null);
+    setSubjectModalBusy(true);
+    try {
+      await apiFetch(`/api/v1/academics/subjects/${subjectId}`, {
+        method: "DELETE",
+      });
+      setNotice(`Deleted subject ${name}.`);
+      setSelectedSubjectModal(null);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : `Failed to delete subject ${name}`);
+    } finally {
+      setSubjectModalBusy(false);
+    }
+  };
+
   const activeSession = sessions.find((s) => s.status === "ACTIVE");
   const writableSessions = sessions.filter((s) => s.status === "ACTIVE" || s.status === "DRAFT");
   const totalTerms = sessions.reduce((acc, s) => acc + s.terms.length, 0);
@@ -780,16 +860,14 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                               >
                                 Complete
                               </SecondaryButton>
-                            ) : (
+                            ) : s.status === "DRAFT" ? (
                               <>
-                                {s.status === "DRAFT" && (
-                                  <PrimaryButton
-                                    type="button"
-                                    onClick={() => void handleActivateSession(s.id)}
-                                  >
-                                    Activate Session
-                                  </PrimaryButton>
-                                )}
+                                <PrimaryButton
+                                  type="button"
+                                  onClick={() => void handleActivateSession(s.id)}
+                                >
+                                  Activate Session
+                                </PrimaryButton>
                                 <SecondaryButton
                                   type="button"
                                   onClick={() =>
@@ -804,7 +882,7 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                                   Delete
                                 </SecondaryButton>
                               </>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                         {s.terms.length > 0 && (
@@ -1111,8 +1189,27 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                               {classOfferings.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">
                                   {classOfferings.map((cs) => (
-                                    <StatusBadge key={cs.id} tone="info">
-                                      <span>{cs.subject.name}</span>
+                                    <StatusBadge
+                                      key={cs.id}
+                                      tone="info"
+                                      className="cursor-pointer hover:brightness-110 transition [&_*]:cursor-pointer"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedSubjectModal({
+                                            classSubjectId: cs.id,
+                                            subjectId: cs.subject.id,
+                                            subjectName: cs.subject.name,
+                                            className: c.name,
+                                          });
+                                          setEditSubjectName(cs.subject.name);
+                                        }}
+                                        title={`Click to edit or remove ${cs.subject.name}`}
+                                        className="text-left focus:outline-none cursor-pointer"
+                                      >
+                                        {cs.subject.name}
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -1166,6 +1263,19 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                                 >
                                   Edit
                                 </SecondaryButton>
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteClassTarget({
+                                      id: c.id,
+                                      name: c.name,
+                                      code: c.code,
+                                    })
+                                  }
+                                  className="py-1.5 px-2.5 text-xs text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                                >
+                                  Delete
+                                </SecondaryButton>
                               </div>
                             </td>
                           </tr>
@@ -1175,6 +1285,42 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
                   </table>
                 </div>
               </SectionCard>
+
+              {subjects.length > 0 && (
+                <SectionCard
+                  title={`Branch Subject Catalog (${subjects.length})`}
+                  description="Edit subject names or permanently delete unused subjects from the branch catalog."
+                  className="lg:col-span-3"
+                >
+                  <div className="flex flex-wrap gap-2">
+                    {subjects.map((sub) => {
+                      const inUse = classSubjects.some((cs) => cs.subject.id === sub.id);
+                      return (
+                        <StatusBadge
+                          key={sub.id}
+                          tone={inUse ? "neutral" : "warning"}
+                          className="cursor-pointer hover:brightness-110 transition [&_*]:cursor-pointer"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSubjectModal({
+                                subjectId: sub.id,
+                                subjectName: sub.name,
+                              });
+                              setEditSubjectName(sub.name);
+                            }}
+                            title={`Edit${inUse ? "" : " or delete"} ${sub.name}`}
+                            className="text-left focus:outline-none cursor-pointer"
+                          >
+                            {sub.name}
+                          </button>
+                        </StatusBadge>
+                      );
+                    })}
+                  </div>
+                </SectionCard>
+              )}
             </div>
           )}
         </>
@@ -1500,6 +1646,129 @@ export function BranchAcademicsWorkspace({ mode }: { mode: "sessions" | "classes
         busy={readinessBusy}
         onClose={() => setSessionReadinessPrompt(null)}
       />
+
+      <ModalDialog
+        open={Boolean(deleteClassTarget)}
+        onClose={() => {
+          if (!deleteClassBusy) setDeleteClassTarget(null);
+        }}
+        title="Delete Class"
+        subtitle={deleteClassTarget?.name}
+      >
+        {deleteClassTarget && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[var(--text-muted)] leading-relaxed">
+              Delete <strong>{deleteClassTarget.name}</strong> ({deleteClassTarget.code})? Classes
+              referenced by student placements, subjects, teacher assignments, or report records
+              cannot be deleted.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <SecondaryButton
+                type="button"
+                disabled={deleteClassBusy}
+                onClick={() => setDeleteClassTarget(null)}
+              >
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                disabled={deleteClassBusy}
+                onClick={() => void handleDeleteClass()}
+              >
+                {deleteClassBusy ? "Deleting..." : "Delete Class"}
+              </PrimaryButton>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(selectedSubjectModal)}
+        onClose={() => {
+          if (!subjectModalBusy) setSelectedSubjectModal(null);
+        }}
+        title={selectedSubjectModal?.subjectName ?? "Manage Subject"}
+        subtitle={
+          selectedSubjectModal?.className
+            ? `Class Offering · ${selectedSubjectModal.className}`
+            : "Branch Subject Catalog"
+        }
+      >
+        {selectedSubjectModal && (
+          <form onSubmit={handleUpdateSubject} className="space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-semibold block">Subject Name</label>
+              <input
+                type="text"
+                required
+                value={editSubjectName}
+                onChange={(e) => setEditSubjectName(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Renaming updates the subject across classes offering it.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              {selectedSubjectModal.classSubjectId && selectedSubjectModal.className ? (
+                <SecondaryButton
+                  type="button"
+                  disabled={subjectModalBusy}
+                  onClick={async () => {
+                    setSubjectModalBusy(true);
+                    try {
+                      await handleRemoveClassSubject(
+                        selectedSubjectModal.classSubjectId!,
+                        selectedSubjectModal.subjectName,
+                        selectedSubjectModal.className!,
+                      );
+                      setSelectedSubjectModal(null);
+                    } finally {
+                      setSubjectModalBusy(false);
+                    }
+                  }}
+                  className="text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                >
+                  Remove from {selectedSubjectModal.className}
+                </SecondaryButton>
+              ) : (
+                <SecondaryButton
+                  type="button"
+                  disabled={subjectModalBusy}
+                  onClick={() =>
+                    void handleDeleteCatalogSubject(
+                      selectedSubjectModal.subjectId,
+                      selectedSubjectModal.subjectName,
+                    )
+                  }
+                  className="text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                >
+                  Delete from Catalog
+                </SecondaryButton>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
+                <SecondaryButton
+                  type="button"
+                  disabled={subjectModalBusy}
+                  onClick={() => setSelectedSubjectModal(null)}
+                >
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={
+                    subjectModalBusy ||
+                    !editSubjectName.trim() ||
+                    editSubjectName.trim() === selectedSubjectModal.subjectName.trim()
+                  }
+                >
+                  {subjectModalBusy ? "Saving..." : "Save Changes"}
+                </PrimaryButton>
+              </div>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
     </AppShell>
   );
 }

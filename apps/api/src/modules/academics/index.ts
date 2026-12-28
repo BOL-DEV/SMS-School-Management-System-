@@ -32,8 +32,10 @@ import {
   createSessionTerm,
   createSubject,
   createSubjectUnderClasses,
+  deleteClass,
   deleteClassSubjectOffering,
   deleteSession,
+  deleteSubject,
   getSessionCompletionReadiness,
   listClasses,
   listClassSubjects,
@@ -387,7 +389,13 @@ router.put(
 
 router.patch(
   "/classes/:classId",
-  requirePermission(PERMISSIONS.ACADEMICS_MANAGE, PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE),
+  requirePermission(
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.BRANCHES_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    PERMISSIONS.TEACHERS_VIEW,
+    PERMISSIONS.RESULTS_VIEW,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -400,6 +408,31 @@ router.patch(
         branchId,
       );
       res.status(200).json({ schoolClass });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/classes/:classId",
+  requirePermission(
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.BRANCHES_UPDATE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    PERMISSIONS.TEACHERS_VIEW,
+    PERMISSIONS.RESULTS_VIEW,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteClass(
+        authReq.auth!.account,
+        String(req.params.classId),
+        branchId,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }
@@ -462,6 +495,8 @@ router.patch(
     PERMISSIONS.SUBJECTS_MANAGE,
     PERMISSIONS.ACADEMICS_MANAGE,
     PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    PERMISSIONS.TEACHERS_VIEW,
+    PERMISSIONS.RESULTS_VIEW,
   ),
   async (req, res, next) => {
     try {
@@ -475,6 +510,31 @@ router.patch(
         branchId,
       );
       res.status(200).json({ subject });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/subjects/:subjectId",
+  requirePermission(
+    PERMISSIONS.SUBJECTS_MANAGE,
+    PERMISSIONS.ACADEMICS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+    PERMISSIONS.TEACHERS_VIEW,
+    PERMISSIONS.RESULTS_VIEW,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+      const result = await deleteSubject(
+        authReq.auth!.account,
+        String(req.params.subjectId),
+        branchId,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

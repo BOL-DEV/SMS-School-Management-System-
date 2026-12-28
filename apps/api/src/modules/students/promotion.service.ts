@@ -11,6 +11,7 @@ import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { copyClassSubjectsToSessionTx, parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
 import { resolveGradingBandsForSession } from "../results/cumulative.service.js";
+import { syncOpenResultSheetsForEnrollmentTx } from "../results/results.service.js";
 import { syncAllActiveTermsForEnrollmentTx } from "../saas/billing.service.js";
 
 function canAdminCatchupCompletedSession(actor: AuthAccountDto): boolean {
@@ -19,56 +20,6 @@ function canAdminCatchupCompletedSession(actor: AuthAccountDto): boolean {
     actor.permissions.includes(PERMISSIONS.TEACHERS_ASSIGN) ||
     actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE)
   );
-}
-
-async function syncPromotedStudentIntoOpenSheetsTx(
-  tx: Prisma.TransactionClient,
-  params: {
-    branchId: string;
-    targetSessionId: string;
-    targetClassId: string;
-    targetArmId: string | null;
-    targetEnrollmentId: string;
-    targetPlacementId: string;
-  },
-): Promise<void> {
-  const openSheets = await tx.resultSheet.findMany({
-    where: {
-      branchId: params.branchId,
-      status: {
-        in: ["DRAFT", "RETURNED_FOR_CORRECTION", "REOPENED", "UNDER_BRANCH_REVIEW"],
-      },
-      classSubject: {
-        academicSessionId: params.targetSessionId,
-        schoolClassId: params.targetClassId,
-      },
-      ...(params.targetArmId
-        ? { OR: [{ classArmId: null }, { classArmId: params.targetArmId }] }
-        : { classArmId: null }),
-    },
-    select: { id: true },
-  });
-
-  for (const sheet of openSheets) {
-    const existingRow = await tx.studentSubjectResult.findFirst({
-      where: {
-        resultSheetId: sheet.id,
-        studentEnrollmentId: params.targetEnrollmentId,
-      },
-      select: { id: true },
-    });
-    if (existingRow) continue;
-
-    await tx.studentSubjectResult.create({
-      data: {
-        branchId: params.branchId,
-        resultSheetId: sheet.id,
-        studentEnrollmentId: params.targetEnrollmentId,
-        studentClassPlacementId: params.targetPlacementId,
-        subjectTermStatus: "MISSING",
-      },
-    });
-  }
 }
 
 function deriveNextSessionNameAndDates(source: { name: string; endDate: Date }) {
@@ -377,13 +328,14 @@ export async function promoteStudentsManual(
       });
 
       await syncAllActiveTermsForEnrollmentTx(tx, targetEnrollment.id, actor.id);
-      await syncPromotedStudentIntoOpenSheetsTx(tx, {
+      await syncOpenResultSheetsForEnrollmentTx(tx, {
         branchId,
-        targetSessionId: targetSessionRecord.id,
-        targetClassId: item.targetClassId,
-        targetArmId: resolvedTargetArmId,
-        targetEnrollmentId: targetEnrollment.id,
-        targetPlacementId: targetPlacement.id,
+        academicSessionId: targetSessionRecord.id,
+        schoolClassId: item.targetClassId,
+        classArmId: resolvedTargetArmId,
+        studentEnrollmentId: targetEnrollment.id,
+        studentClassPlacementId: targetPlacement.id,
+        actorAccountId: actor.id,
       });
     }
 

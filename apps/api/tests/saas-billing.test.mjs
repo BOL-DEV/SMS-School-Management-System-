@@ -680,6 +680,31 @@ test(
       });
       assert.equal(overdueAdmissionAttempt.status, 403);
 
+      // Overdue orgs (Org Owner or Branch Head) also cannot create sessions or terms until settled
+      const overdueCreateSessionOwner = await ws2.orgClient.request(
+        "POST",
+        "/api/v1/academics/sessions",
+        {
+          branchId: ws2.branchAId,
+          name: "2028/2029",
+          startDate: "2028-09-01",
+          endDate: "2029-07-31",
+        },
+      );
+      assert.equal(overdueCreateSessionOwner.status, 403);
+
+      const overdueCreateTermHead = await ws2.branchHeadClient.request(
+        "POST",
+        `/api/v1/academics/sessions/${sessOrg2.data.session.id}/terms`,
+        {
+          name: "Third Term",
+          sequenceNumber: 3,
+          startDate: "2027-04-20",
+          endDate: "2027-07-20",
+        },
+      );
+      assert.equal(overdueCreateTermHead.status, 403);
+
       // 3. Auto withdrawal decision: withdrawing ws2St2 (0 inputted scores) in active Term 2 auto-waives Term 2 charge without manual review
       const withdrawSt2Res = await ws2.branchHeadClient.request(
         "POST",

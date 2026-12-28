@@ -13,6 +13,7 @@ import { ApiHttpError } from "../../middleware/error-handler.js";
 import { resolveOperationalBranchId } from "../../security/tenant-guard.js";
 import { parseIsoDateUtc } from "../academics/academics.service.js";
 import { recordBranchAudit } from "../platform/audit.service.js";
+import { syncOpenResultSheetsForEnrollmentTx } from "../results/results.service.js";
 import {
   assertOrganizationWriteOperationsAllowed,
   handleWithdrawalBillingDecisionTx,
@@ -261,6 +262,15 @@ export async function registerStudent(actor: AuthAccountDto, input: RegisterStud
       });
 
       await syncAllActiveTermsForEnrollmentTx(tx, enrollment.id, actor.id);
+      await syncOpenResultSheetsForEnrollmentTx(tx, {
+        branchId,
+        academicSessionId: input.initialEnrollment.academicSessionId,
+        schoolClassId: input.initialEnrollment.schoolClassId,
+        classArmId: input.initialEnrollment.classArmId ?? null,
+        studentEnrollmentId: enrollment.id,
+        studentClassPlacementId: placement.id,
+        actorAccountId: actor.id,
+      });
     }
 
     return { student, enrollment, placement };
@@ -334,6 +344,15 @@ export async function enrollExistingStudent(
     });
 
     await syncAllActiveTermsForEnrollmentTx(tx, enrollment.id, actor.id);
+    await syncOpenResultSheetsForEnrollmentTx(tx, {
+      branchId,
+      academicSessionId: input.academicSessionId,
+      schoolClassId: input.schoolClassId,
+      classArmId: input.classArmId ?? null,
+      studentEnrollmentId: enrollment.id,
+      studentClassPlacementId: placement.id,
+      actorAccountId: actor.id,
+    });
 
     return { enrollment, placement };
   });
@@ -365,6 +384,7 @@ async function transferPlacementTx(
         studentEnrollment: {
           select: {
             id: true,
+            academicSessionId: true,
             status: true,
             student: {
               select: { id: true, firstName: true, lastName: true, admissionNumber: true },
@@ -425,6 +445,16 @@ async function transferPlacementTx(
       },
     });
 
+    await syncOpenResultSheetsForEnrollmentTx(tx, {
+      branchId,
+      academicSessionId: enrollment.academicSessionId,
+      schoolClassId: targetClass.id,
+      classArmId: nextArmId,
+      studentEnrollmentId: enrollment.id,
+      studentClassPlacementId: created.id,
+      actorAccountId: actor.id,
+    });
+
     return {
       closedPlacement: null,
       newPlacement: created,
@@ -472,6 +502,16 @@ async function transferPlacementTx(
       },
     });
 
+    await syncOpenResultSheetsForEnrollmentTx(tx, {
+      branchId,
+      academicSessionId: current.studentEnrollment.academicSessionId,
+      schoolClassId: targetClass.id,
+      classArmId: nextArmId,
+      studentEnrollmentId: enrollmentId,
+      studentClassPlacementId: updatedPlacement.id,
+      actorAccountId: actor.id,
+    });
+
     return {
       closedPlacement: null,
       newPlacement: updatedPlacement,
@@ -500,6 +540,16 @@ async function transferPlacementTx(
       schoolClass: { select: { id: true, name: true, code: true } },
       classArm: { select: { id: true, name: true, code: true } },
     },
+  });
+
+  await syncOpenResultSheetsForEnrollmentTx(tx, {
+    branchId,
+    academicSessionId: current.studentEnrollment.academicSessionId,
+    schoolClassId: targetClass.id,
+    classArmId: nextArmId,
+    studentEnrollmentId: enrollmentId,
+    studentClassPlacementId: created.id,
+    actorAccountId: actor.id,
   });
 
   return {
@@ -709,6 +759,17 @@ export async function reinstateStudentEnrollment(
     }
 
     await syncAllActiveTermsForEnrollmentTx(tx, updated.id, actor.id);
+    if (activePlacement) {
+      await syncOpenResultSheetsForEnrollmentTx(tx, {
+        branchId,
+        academicSessionId: updated.academicSessionId,
+        schoolClassId: activePlacement.schoolClassId,
+        classArmId: activePlacement.classArmId,
+        studentEnrollmentId: updated.id,
+        studentClassPlacementId: activePlacement.id,
+        actorAccountId: actor.id,
+      });
+    }
 
     return { enrollment: updated, placement: activePlacement, alreadyActive: false };
   });

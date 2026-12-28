@@ -283,6 +283,15 @@ export async function createSession(actor: AuthAccountDto, input: CreateAcademic
   }
 
   const prisma = getPrismaClient();
+  const branch = await prisma.branch.findUnique({
+    where: { id: branchId },
+    select: { organizationId: true },
+  });
+  if (!branch) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Branch not found");
+  }
+  await assertOrganizationWriteOperationsAllowed(prisma, branch.organizationId);
+
   const duplicateByName = await prisma.academicSession.findFirst({
     where: { branchId, name: input.name },
     select: { id: true, name: true },
@@ -677,11 +686,11 @@ export async function deleteSession(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
   }
 
-  if (existing.status === "ACTIVE") {
+  if (existing.status !== "DRAFT" && actor.scopeType !== "PLATFORM") {
     throw new ApiHttpError(
-      409,
-      ERROR_CODES.CONFLICT,
-      `Cannot delete active session "${existing.name}". Mark it completed first if it has no academic or billing records.`,
+      403,
+      ERROR_CODES.FORBIDDEN,
+      `Only DRAFT academic sessions can be deleted by organization or branch administrators. Contact Platform Super Admin to remove a ${existing.status.toLowerCase()} session.`,
     );
   }
 
@@ -797,10 +806,18 @@ export async function createSessionTerm(
   const prisma = getPrismaClient();
   const session = await prisma.academicSession.findFirst({
     where: { id: sessionId, branchId },
-    select: { id: true },
+    select: { id: true, name: true, status: true, branch: { select: { organizationId: true } } },
   });
   if (!session) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic session not found in branch");
+  }
+  await assertOrganizationWriteOperationsAllowed(prisma, session.branch.organizationId);
+  if (session.status === "COMPLETED" || session.status === "ARCHIVED") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot add terms to ${session.name} because it is ${session.status.toLowerCase()}.`,
+    );
   }
 
   const createdTerm = await prisma.$transaction(async (tx) => {
@@ -1098,6 +1115,36 @@ export async function createClass(actor: AuthAccountDto, input: CreateSchoolClas
   return createdClass;
 }
 
+async function assertCanManageBranchClass(
+  prisma: ReturnType<typeof getPrismaClient>,
+  actor: AuthAccountDto,
+  branchId: string,
+  classId: string,
+) {
+  const hasAdminManage =
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.BRANCHES_UPDATE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+  if (hasAdminManage) return;
+
+  const cta = await prisma.classTeacherAssignment.findFirst({
+    where: {
+      branchId,
+      schoolClassId: classId,
+      status: "ACTIVE",
+      teacherProfile: { accountId: actor.id },
+    },
+    select: { id: true },
+  });
+  if (!cta) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only branch administrators or the active Class Teacher assigned to this class can update or delete it.",
+    );
+  }
+}
+
 export async function updateClass(
   actor: AuthAccountDto,
   classId: string,
@@ -1113,6 +1160,8 @@ export async function updateClass(
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class not found in branch");
   }
+
+  await assertCanManageBranchClass(prisma, actor, branchId, existing.id);
 
   const nextIsGraduating =
     input.isGraduatingClass !== undefined ? input.isGraduatingClass : existing.isGraduatingClass;
@@ -1159,6 +1208,93 @@ export async function updateClass(
   });
 
   return updatedClass;
+}
+
+export async function deleteClass(
+  actor: AuthAccountDto,
+  classId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.schoolClass.findFirst({
+    where: { id: classId, branchId },
+    include: {
+      _count: {
+        select: {
+          studentPlacements: true,
+          classSubjects: true,
+          classTeacherAssignments: true,
+          reportCardGenerationBatches: true,
+        },
+      },
+      arms: {
+        select: {
+          id: true,
+          _count: {
+            select: {
+              studentPlacements: true,
+              classTeacherAssignments: true,
+              teachingAssignments: true,
+              resultSheets: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Class not found in branch");
+  }
+
+  await assertCanManageBranchClass(prisma, actor, branchId, existing.id);
+
+  const hasArmDeps = existing.arms.some(
+    (arm) =>
+      arm._count.studentPlacements > 0 ||
+      arm._count.classTeacherAssignments > 0 ||
+      arm._count.teachingAssignments > 0 ||
+      arm._count.resultSheets > 0,
+  );
+  if (
+    existing._count.studentPlacements > 0 ||
+    existing._count.classSubjects > 0 ||
+    existing._count.classTeacherAssignments > 0 ||
+    existing._count.reportCardGenerationBatches > 0 ||
+    hasArmDeps
+  ) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot delete class "${existing.name}" because student placements, subjects, teacher assignments, or report records reference it.`,
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.schoolClass.updateMany({
+      where: { branchId, defaultNextClassId: existing.id },
+      data: { defaultNextClassId: null },
+    });
+    if (existing.arms.length > 0) {
+      await tx.classArm.deleteMany({
+        where: { branchId, schoolClassId: existing.id },
+      });
+    }
+    await tx.schoolClass.delete({
+      where: { id: existing.id },
+    });
+  });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SCHOOL_CLASS_DELETED",
+    severity: "WARNING",
+    targetType: "SchoolClass",
+    targetId: existing.id,
+    summary: `Deleted class "${existing.name}" (${existing.code})`,
+  });
+
+  return { removed: true, id: existing.id };
 }
 
 export async function reorderClasses(actor: AuthAccountDto, input: ReorderSchoolClassesDto) {
@@ -1289,6 +1425,44 @@ export async function createSubject(actor: AuthAccountDto, input: CreateSubjectD
   });
 }
 
+async function assertCanManageBranchSubject(
+  prisma: ReturnType<typeof getPrismaClient>,
+  actor: AuthAccountDto,
+  branchId: string,
+  subjectId: string,
+) {
+  const hasBranchSubjectManage =
+    actor.permissions.includes(PERMISSIONS.SUBJECTS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
+    actor.permissions.includes(PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE);
+
+  if (hasBranchSubjectManage) return;
+
+  const offeringForTeacher = await prisma.classSubject.findFirst({
+    where: {
+      branchId,
+      subjectId,
+      schoolClass: {
+        classTeacherAssignments: {
+          some: {
+            branchId,
+            status: "ACTIVE",
+            teacherProfile: { accountId: actor.id },
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  if (!offeringForTeacher) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only Branch Administrators or an active Class Teacher whose class offers this subject can manage it.",
+    );
+  }
+}
+
 export async function updateSubject(
   actor: AuthAccountDto,
   subjectId: string,
@@ -1304,6 +1478,8 @@ export async function updateSubject(
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Subject not found in branch");
   }
+
+  await assertCanManageBranchSubject(prisma, actor, branchId, existing.id);
 
   const nextName = input.name.trim();
   const duplicate = await prisma.subject.findFirst({
@@ -1335,6 +1511,51 @@ export async function updateSubject(
   });
 
   return updated;
+}
+
+export async function deleteSubject(
+  actor: AuthAccountDto,
+  subjectId: string,
+  requestedBranchId?: string,
+) {
+  const branchId = await resolveOperationalBranchId(actor, requestedBranchId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.subject.findFirst({
+    where: { id: subjectId, branchId },
+    include: {
+      _count: {
+        select: { classSubjects: true },
+      },
+    },
+  });
+  if (!existing) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Subject not found in branch");
+  }
+
+  await assertCanManageBranchSubject(prisma, actor, branchId, existing.id);
+
+  if (existing._count.classSubjects > 0) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Cannot delete subject "${existing.name}" while ${existing._count.classSubjects} class offering(s) still reference it. Remove it from all classes first.`,
+    );
+  }
+
+  await prisma.subject.delete({
+    where: { id: existing.id },
+  });
+
+  await recordAcademicAudit(actor, branchId, {
+    actionType: "SUBJECT_DELETED",
+    severity: "WARNING",
+    targetType: "Subject",
+    targetId: existing.id,
+    summary: `Deleted catalog subject "${existing.name}" (${existing.code})`,
+  });
+
+  return { removed: true, id: existing.id };
 }
 
 async function assertCanManageClassSubjects(

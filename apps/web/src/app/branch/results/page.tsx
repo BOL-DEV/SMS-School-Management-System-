@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
-  RefreshCw,
   Search,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -209,11 +208,6 @@ export default function ResultsConsolePage() {
   );
   const canPublishResults = Boolean(
     account?.permissions.includes("results.publish") ||
-      account?.permissions.includes("platform.organizations.manage"),
-  );
-  const canSyncRoster = Boolean(
-    account?.permissions.includes("results.sync_roster") ||
-      account?.permissions.includes("results.approve") ||
       account?.permissions.includes("platform.organizations.manage"),
   );
 
@@ -425,22 +419,6 @@ export default function ResultsConsolePage() {
             actions={
               selected ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {canSyncRoster && EDITABLE_STATUSES.has(selected.status) && (
-                    <SecondaryButton
-                      type="button"
-                      onClick={() =>
-                        void handleAction(
-                          `/api/v1/results/sheets/${selected.id}/sync-roster`,
-                          {},
-                          "Sync Roster",
-                        )
-                      }
-                      className="py-1.5 px-2.5 text-[11px]"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>Sync Roster</span>
-                    </SecondaryButton>
-                  )}
                   {canApproveResults && selected.status === "UNDER_BRANCH_REVIEW" && (
                     <>
                       <SecondaryButton

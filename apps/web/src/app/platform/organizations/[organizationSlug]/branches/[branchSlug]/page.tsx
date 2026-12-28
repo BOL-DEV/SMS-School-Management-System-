@@ -810,6 +810,23 @@ export default function PlatformBranchDetailPage() {
     }
   };
 
+  const handleDeleteClass = async (cls: { id: string; name: string }) => {
+    if (!detail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(
+        `/api/v1/academics/classes/${encodeURIComponent(cls.id)}?branchId=${encodeURIComponent(detail.branch.id)}`,
+        { method: "DELETE" },
+      );
+      setNotice(`Deleted class ${cls.name}.`);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : `Failed to delete class ${cls.name}`);
+      throw err;
+    }
+  };
+
   const handleUpdateSubject = async (subjectId: string, name: string) => {
     if (!detail) return;
     try {
@@ -1977,6 +1994,7 @@ export default function PlatformBranchDetailPage() {
                 void handleRemoveClassSubject(id, subjectName, className)
               }
               onUpdateSubject={handleUpdateSubject}
+              onDeleteClass={handleDeleteClass}
               onReorderClasses={handleReorderClasses}
             />
           )}
@@ -2055,31 +2073,29 @@ export default function PlatformBranchDetailPage() {
                               Complete
                             </SecondaryButton>
                           ) : (
-                            <>
-                              {ses.status === "DRAFT" && (
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() => void handleActivateSession(ses.id, ses.name)}
-                                  className="py-1 px-2 text-[11px]"
-                                >
-                                  Activate Session
-                                </SecondaryButton>
-                              )}
+                            ses.status === "DRAFT" && (
                               <SecondaryButton
                                 type="button"
-                                onClick={() =>
-                                  setDeleteSessionTarget({
-                                    id: ses.id,
-                                    name: ses.name,
-                                    termCount: ses.terms.length,
-                                  })
-                                }
-                                className="py-1 px-2 text-[11px] text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                                onClick={() => void handleActivateSession(ses.id, ses.name)}
+                                className="py-1 px-2 text-[11px]"
                               >
-                                Delete
+                                Activate Session
                               </SecondaryButton>
-                            </>
+                            )
                           )}
+                          <SecondaryButton
+                            type="button"
+                            onClick={() =>
+                              setDeleteSessionTarget({
+                                id: ses.id,
+                                name: ses.name,
+                                termCount: ses.terms.length,
+                              })
+                            }
+                            className="py-1 px-2 text-[11px] text-[var(--status-error)] hover:border-[var(--status-error)]/40"
+                          >
+                            Delete
+                          </SecondaryButton>
                           <SecondaryButton
                             type="button"
                             onClick={() => {

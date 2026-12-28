@@ -452,6 +452,25 @@ test(
       assert.equal(appliedTerm1.data.skippedLockedCount, 2);
       assert.equal(appliedTerm1.data.createdCount, 0);
       assert.equal(appliedTerm1.data.updatedCount, 0);
+
+      // Registering a new student automatically syncs into existing non-completed term sheets under the hood
+      const regAutoSync = await head.request("POST", "/api/v1/students", {
+        admissionNumber: `ADM-S3-${suffix}`,
+        firstName: "Bola",
+        lastName: "Adeyemi",
+        initialEnrollment: {
+          academicSessionId: session.id,
+          schoolClassId: cls.id,
+          enrollmentDate: "2026-09-10",
+        },
+      });
+      assert.equal(regAutoSync.status, 201);
+      const mathSheetT2AfterReg = await head.request(
+        "GET",
+        `/api/v1/results/sheets/${openSt.data.sheet.id}`,
+      );
+      assert.equal(mathSheetT2AfterReg.status, 200);
+      assert.equal(mathSheetT2AfterReg.data.sheet.studentSubjectResults.length, 3);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

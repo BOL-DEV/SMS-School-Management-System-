@@ -275,6 +275,8 @@ export async function listResultSheets(
   const prisma = getPrismaClient();
 
   const hasBranchOversight =
+    actor.scopeType === "ORGANIZATION" ||
+    actor.scopeType === "PLATFORM" ||
     actor.permissions.includes(PERMISSIONS.RESULTS_APPROVE) ||
     actor.permissions.includes(PERMISSIONS.RESULTS_PUBLISH) ||
     actor.permissions.includes(PERMISSIONS.ACADEMICS_MANAGE) ||
@@ -375,6 +377,21 @@ export async function listResultSheets(
         })
       : [];
 
+  const sheetIds = sheets.map((s) => s.id);
+  const scoredRows =
+    sheetIds.length > 0
+      ? await prisma.studentSubjectResult.groupBy({
+          by: ["resultSheetId"],
+          where: {
+            branchId,
+            resultSheetId: { in: sheetIds },
+            subjectTermStatus: "SCORED",
+          },
+          _count: { _all: true },
+        })
+      : [];
+  const scoredCountMap = new Map(scoredRows.map((row) => [row.resultSheetId, row._count._all]));
+
   return sheets.map((s) => {
     let teacherName: string | null = null;
     if (s.resultEntryModeSnapshot === "SUBJECT_TEACHER") {
@@ -397,6 +414,7 @@ export async function listResultSheets(
       ...s,
       classSubject: restClassSubject,
       teacherName,
+      scoredCount: scoredCountMap.get(s.id) ?? 0,
     };
   });
 }
@@ -535,6 +553,65 @@ async function syncRosterIntoSheetTx(
         resultSheetId: params.sheetId,
         studentEnrollmentId: placement.studentEnrollmentId,
         studentClassPlacementId: placement.id,
+        subjectTermStatus: "MISSING",
+      },
+    });
+    addedCount += 1;
+  }
+
+  return addedCount;
+}
+
+export async function syncOpenResultSheetsForEnrollmentTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    branchId: string;
+    academicSessionId: string;
+    schoolClassId: string;
+    classArmId: string | null;
+    studentEnrollmentId: string;
+    studentClassPlacementId: string;
+    actorAccountId?: string | null;
+  },
+): Promise<number> {
+  const sheets = await tx.resultSheet.findMany({
+    where: {
+      branchId: params.branchId,
+      academicTerm: {
+        academicSessionId: params.academicSessionId,
+        status: { not: "COMPLETED" },
+      },
+      classSubject: {
+        academicSessionId: params.academicSessionId,
+        schoolClassId: params.schoolClassId,
+      },
+      status: {
+        in: ["DRAFT", "RETURNED_FOR_CORRECTION", "REOPENED"],
+      },
+      ...(params.classArmId
+        ? { OR: [{ classArmId: null }, { classArmId: params.classArmId }] }
+        : { classArmId: null }),
+    },
+    select: { id: true },
+  });
+
+  let addedCount = 0;
+  for (const sheet of sheets) {
+    const existingRow = await tx.studentSubjectResult.findFirst({
+      where: {
+        resultSheetId: sheet.id,
+        studentEnrollmentId: params.studentEnrollmentId,
+      },
+      select: { id: true },
+    });
+    if (existingRow) continue;
+
+    await tx.studentSubjectResult.create({
+      data: {
+        branchId: params.branchId,
+        resultSheetId: sheet.id,
+        studentEnrollmentId: params.studentEnrollmentId,
+        studentClassPlacementId: params.studentClassPlacementId,
         subjectTermStatus: "MISSING",
       },
     });

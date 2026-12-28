@@ -42,7 +42,14 @@ import {
 const router = Router();
 router.use(authenticateSession, requireCsrf);
 
-router.get("/sheets", requirePermission(PERMISSIONS.RESULTS_VIEW), async (req, res, next) => {
+router.get(
+  "/sheets",
+  requirePermission(
+    PERMISSIONS.RESULTS_VIEW,
+    PERMISSIONS.BRANCHES_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+  ),
+  async (req, res, next) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const sheets = await listResultSheets(authReq.auth!.account, {
@@ -57,7 +64,14 @@ router.get("/sheets", requirePermission(PERMISSIONS.RESULTS_VIEW), async (req, r
   }
 });
 
-router.get("/sheets/:sheetId", requirePermission(PERMISSIONS.RESULTS_VIEW), async (req, res, next) => {
+router.get(
+  "/sheets/:sheetId",
+  requirePermission(
+    PERMISSIONS.RESULTS_VIEW,
+    PERMISSIONS.BRANCHES_VIEW,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_VIEW,
+  ),
+  async (req, res, next) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const branchId = typeof req.query.branchId === "string" ? req.query.branchId : undefined;

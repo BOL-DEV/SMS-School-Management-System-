@@ -102,6 +102,15 @@ function TeacherClassesContent() {
   const [addSubjectOpen, setAddSubjectOpen] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState("");
   const [submittingSubject, setSubmittingSubject] = useState(false);
+  const [editSubjectTarget, setEditSubjectTarget] = useState<{
+    subjectId: string;
+    initialName: string;
+  } | null>(null);
+  const [editSubjectName, setEditSubjectName] = useState("");
+  const [savingEditSubject, setSavingEditSubject] = useState(false);
+  const [editClassOpen, setEditClassOpen] = useState(false);
+  const [editClassName, setEditClassName] = useState("");
+  const [savingEditClass, setSavingEditClass] = useState(false);
   const [removingCsId, setRemovingCsId] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -418,6 +427,52 @@ function TeacherClassesContent() {
     }
   };
 
+  const handleSaveEditSubject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editSubjectTarget) return;
+    const trimmed = editSubjectName.trim();
+    if (trimmed.length < 2 || trimmed === editSubjectTarget.initialName.trim()) return;
+    setSavingEditSubject(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/subjects/${editSubjectTarget.subjectId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setNotice(`Updated subject to "${trimmed}".`);
+      setEditSubjectTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update subject");
+    } finally {
+      setSavingEditSubject(false);
+    }
+  };
+
+  const handleSaveEditClass = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeAssignment) return;
+    const trimmed = editClassName.trim();
+    if (trimmed.length < 2 || trimmed === activeAssignment.schoolClass.name.trim()) return;
+    setSavingEditClass(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/academics/classes/${activeAssignment.schoolClass.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setNotice(`Updated class name to "${trimmed}".`);
+      setEditClassOpen(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update class");
+    } finally {
+      setSavingEditClass(false);
+    }
+  };
+
   const canRegisterClassStudent = Boolean(
     account?.permissions.includes("students.enroll") ||
       account?.permissions.includes("students.create"),
@@ -502,6 +557,19 @@ function TeacherClassesContent() {
         actions={
           workspace ? (
             <div className="flex flex-wrap items-center gap-2">
+              {activeAssignment && canMutateClass && (
+                <SecondaryButton
+                  type="button"
+                  onClick={() => {
+                    setEditClassName(activeAssignment.schoolClass.name);
+                    setEditClassOpen(true);
+                  }}
+                  className="py-1.5 px-3 text-xs"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Class</span>
+                </SecondaryButton>
+              )}
               <TeacherSessionSwitcher
                 workspace={workspace}
                 selectedSessionId={selectedSessionId}
@@ -815,6 +883,21 @@ function TeacherClassesContent() {
                                 >
                                   <Edit3 className="w-3 h-3" />
                                   <span>{describeSheetActionLabel(sub)}</span>
+                                </SecondaryButton>
+                              )}
+                              {canMutateClass && (
+                                <SecondaryButton
+                                  type="button"
+                                  onClick={() => {
+                                    setEditSubjectTarget({
+                                      subjectId: sub.subjectId,
+                                      initialName: sub.subjectName,
+                                    });
+                                    setEditSubjectName(sub.subjectName);
+                                  }}
+                                  className="py-1 px-2.5 text-[11px]"
+                                >
+                                  <span>Edit Subject</span>
                                 </SecondaryButton>
                               )}
                               {canMutateClass && sub.sheetId === null && (
@@ -1149,6 +1232,90 @@ function TeacherClassesContent() {
               disabled={submittingSubject || newSubjectName.trim().length < 2}
             >
               {submittingSubject ? "Adding..." : "Add Subject"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editSubjectTarget)}
+        onClose={() => {
+          if (!savingEditSubject) setEditSubjectTarget(null);
+        }}
+        title="Edit Subject"
+        subtitle={editSubjectTarget?.initialName}
+      >
+        <form onSubmit={handleSaveEditSubject} autoComplete="off" className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Subject Name</label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              value={editSubjectName}
+              onChange={(e) => setEditSubjectName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton
+              type="button"
+              disabled={savingEditSubject}
+              onClick={() => setEditSubjectTarget(null)}
+            >
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                savingEditSubject ||
+                editSubjectName.trim().length < 2 ||
+                editSubjectName.trim() === editSubjectTarget?.initialName.trim()
+              }
+            >
+              {savingEditSubject ? "Saving..." : "Save Changes"}
+            </PrimaryButton>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={editClassOpen}
+        onClose={() => {
+          if (!savingEditClass) setEditClassOpen(false);
+        }}
+        title="Edit Class"
+        subtitle={activeAssignment?.schoolClass.name}
+      >
+        <form onSubmit={handleSaveEditClass} autoComplete="off" className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Class Name</label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              value={editClassName}
+              onChange={(e) => setEditClassName(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <SecondaryButton
+              type="button"
+              disabled={savingEditClass}
+              onClick={() => setEditClassOpen(false)}
+            >
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              type="submit"
+              disabled={
+                savingEditClass ||
+                editClassName.trim().length < 2 ||
+                editClassName.trim() === activeAssignment?.schoolClass.name.trim()
+              }
+            >
+              {savingEditClass ? "Saving..." : "Save Changes"}
             </PrimaryButton>
           </div>
         </form>

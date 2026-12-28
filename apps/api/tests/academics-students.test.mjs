@@ -185,6 +185,46 @@ test(
         `/api/v1/academics/sessions?branchId=${ws.branchBId}`,
       );
       assert.equal(crossBranch.status, 403);
+
+      // Non-DRAFT session delete is blocked for branch/org admins (403), while unused class & subject deletion succeed safely
+      const activeDeleteAttempt = await head.request("DELETE", `/api/v1/academics/sessions/${s1Id}`);
+      assert.equal(activeDeleteAttempt.status, 403);
+
+      const usedClassDeleteAttempt = await head.request("DELETE", `/api/v1/academics/classes/${jss1Id}`);
+      assert.equal(usedClassDeleteAttempt.status, 409);
+
+      const tempClassRes = await head.request("POST", "/api/v1/academics/classes", {
+        name: "Temp Class",
+        code: "TMPCLS",
+      });
+      assert.equal(tempClassRes.status, 201);
+      const tempSubRes = await head.request("POST", "/api/v1/academics/subjects", {
+        name: "Temp Subject",
+        code: "TMPSUB",
+      });
+      assert.equal(tempSubRes.status, 201);
+      const tempCsRes = await head.request("POST", "/api/v1/academics/class-subjects", {
+        schoolClassId: tempClassRes.data.schoolClass.id,
+        subjectId: tempSubRes.data.subject.id,
+        academicSessionId: s1Id,
+      });
+      assert.equal(tempCsRes.status, 201);
+      assert.equal(
+        (await head.request("DELETE", `/api/v1/academics/subjects/${tempSubRes.data.subject.id}`)).status,
+        409,
+      );
+      assert.equal(
+        (await head.request("DELETE", `/api/v1/academics/class-subjects/${tempCsRes.data.classSubject.id}`)).status,
+        200,
+      );
+      assert.equal(
+        (await head.request("DELETE", `/api/v1/academics/subjects/${tempSubRes.data.subject.id}`)).status,
+        200,
+      );
+      assert.equal(
+        (await head.request("DELETE", `/api/v1/academics/classes/${tempClassRes.data.schoolClass.id}`)).status,
+        200,
+      );
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {
