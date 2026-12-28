@@ -12,6 +12,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { OrgDomainsReadonlySection } from "@/components/org-domains-readonly";
 import { BranchReportTemplateStudio } from "@/components/reports/branch-template-studio";
 import {
   PageHeader,
@@ -222,6 +223,12 @@ export default function OrganizationSettingsPage() {
             Report Card Template
           </a>
           <a
+            href="#org-domains"
+            className="px-3 py-2 rounded-[var(--radius-sm)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
+          >
+            Domains &amp; Portal URLs
+          </a>
+          <a
             href="#org-security"
             className="px-3 py-2 rounded-[var(--radius-sm)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-container)]"
           >
@@ -421,6 +428,16 @@ export default function OrganizationSettingsPage() {
               canEdit={canUpdateOrg}
             />
           </section>
+
+          {org && (
+            <section id="org-domains">
+              <OrgDomainsReadonlySection
+                organizationId={org.id}
+                organizationName={org.name}
+                organizationStatus={org.status}
+              />
+            </section>
+          )}
 
           <section id="org-security">
             <SectionCard

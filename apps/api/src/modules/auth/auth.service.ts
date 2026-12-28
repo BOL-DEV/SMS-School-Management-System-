@@ -24,6 +24,7 @@ import {
   normalizeUsername,
 } from "../../security/username.js";
 import { recordPlatformAudit } from "../platform/audit.service.js";
+import { resolveTenantContextByHost } from "../organizations/organizations.service.js";
 
 const LOGIN_RATE_LIMIT = 15;
 const LOGIN_RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -75,6 +76,11 @@ export async function loginWithPassword(
   loginRateLimiter.assertAllowed(rateKey, LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_MS);
 
   const prisma = getPrismaClient();
+  const hostContext =
+    hostHeader && hostHeader.trim()
+      ? await resolveTenantContextByHost(hostHeader)
+      : null;
+
   let account = await prisma.userAccount.findUnique({
     where: { username },
     include: AUTH_ACCOUNT_INCLUDE,
@@ -98,28 +104,14 @@ export async function loginWithPassword(
   }
 
   if (!account) {
-    const normalizedHost = hostHeader
-      ?.split(":")[0]
-      ?.trim()
-      .toLowerCase();
-    const matchedDomain = normalizedHost
-      ? await prisma.organizationDomain.findFirst({
-          where: {
-            hostname: normalizedHost,
-            status: "ACTIVE",
-          },
-          select: { organizationId: true, branchId: true },
-        })
-      : null;
-
     const admissionMatches = await prisma.student.findMany({
       where: {
         admissionNumber: { equals: rawIdentifier, mode: "insensitive" },
         portalAccount: { is: { deactivatedAt: null } },
-        ...(matchedDomain?.branchId
-          ? { branchId: matchedDomain.branchId }
-          : matchedDomain?.organizationId
-            ? { branch: { organizationId: matchedDomain.organizationId } }
+        ...(hostContext?.branchId
+          ? { branchId: hostContext.branchId }
+          : hostContext?.organizationId
+            ? { branch: { organizationId: hostContext.organizationId } }
             : {}),
       },
       select: {
@@ -222,6 +214,55 @@ export async function loginWithPassword(
         403,
         ERROR_CODES.SUBSCRIPTION_SUSPENDED,
         `School organization access is ${account.branch.organization.status.toLowerCase()}.`,
+      );
+    }
+  }
+
+  if (hostContext?.organizationId) {
+    const accountOrgId =
+      account.scopeType === "ORGANIZATION"
+        ? account.organizationId
+        : account.scopeType === "BRANCH"
+          ? (account.branch?.organization.id ?? account.organizationId)
+          : null;
+
+    if (account.scopeType === "PLATFORM" || accountOrgId !== hostContext.organizationId) {
+      await recordPlatformAudit({
+        actorAccountId: account.id,
+        actorUsername: account.username,
+        organizationId: accountOrgId,
+        branchId: account.branchId ?? null,
+        actionType: "AUTH_LOGIN_BLOCKED",
+        severity: "WARNING",
+        summary: `Blocked cross-tenant sign-in on host "${hostContext.hostname}" for "${account.username}"`,
+        ipAddress: clientIp,
+      });
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        `This portal is dedicated to ${hostContext.organizationName ?? "another school"}. Sign in via your authorized school or platform portal URL.`,
+      );
+    }
+
+    if (
+      hostContext.branchId &&
+      account.scopeType === "BRANCH" &&
+      account.branchId !== hostContext.branchId
+    ) {
+      await recordPlatformAudit({
+        actorAccountId: account.id,
+        actorUsername: account.username,
+        organizationId: accountOrgId,
+        branchId: account.branchId ?? null,
+        actionType: "AUTH_LOGIN_BLOCKED",
+        severity: "WARNING",
+        summary: `Blocked cross-branch sign-in on host "${hostContext.hostname}" for "${account.username}"`,
+        ipAddress: clientIp,
+      });
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        `This portal is dedicated to ${hostContext.branchName ?? "a different campus branch"}. Sign in via your assigned branch portal URL.`,
       );
     }
   }

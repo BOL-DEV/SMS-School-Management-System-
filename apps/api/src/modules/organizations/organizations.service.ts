@@ -21,18 +21,23 @@ import {
 } from "../access-control/role-defaults.js";
 import { recordPlatformAudit } from "../platform/audit.service.js";
 
-const RESERVED_PLATFORM_SLUGS = new Set(["app", "www", "api", "admin"]);
+const RESERVED_PLATFORM_SLUGS = new Set(["app", "www", "api", "admin", "platform"]);
 
 export async function resolveTenantContextByHost(
   rawHost: string,
 ): Promise<TenantHostContextDto> {
-  const hostname = rawHost.split(":")[0]?.trim().toLowerCase() ?? "localhost";
+  const hostname = rawHost.split(":")[0]?.trim().toLowerCase() || "localhost";
   const prisma = getPrismaClient();
 
   const customDomain = await prisma.organizationDomain.findFirst({
-    where: { hostname, status: "ACTIVE" },
+    where: {
+      hostname,
+      status: "ACTIVE",
+      organization: { status: { in: ["SETUP", "ACTIVE"] } },
+      OR: [{ branchId: null }, { branch: { status: "ACTIVE" } }],
+    },
     include: {
-      organization: { select: { id: true, slug: true, name: true } },
+      organization: { select: { id: true, slug: true, name: true, logoUrl: true } },
       branch: { select: { id: true, slug: true, name: true } },
     },
   });
@@ -40,23 +45,36 @@ export async function resolveTenantContextByHost(
   if (customDomain) {
     return {
       hostname,
-      mode: "ORGANIZATION",
+      mode: customDomain.branch ? "BRANCH" : "ORGANIZATION",
       organizationId: customDomain.organization.id,
       organizationSlug: customDomain.organization.slug,
       organizationName: customDomain.organization.name,
-      branchId: null,
-      branchSlug: null,
-      branchName: null,
+      organizationLogoUrl: customDomain.organization.logoUrl ?? null,
+      branchId: customDomain.branch?.id ?? null,
+      branchSlug: customDomain.branch?.slug ?? null,
+      branchName: customDomain.branch?.name ?? null,
     };
   }
 
-  const baseDomain = (process.env.PLATFORM_BASE_DOMAIN ?? "bolxolve.com").toLowerCase();
+  const configRow = await prisma.platformConfig.findFirst({
+    select: { platformBaseDomain: true },
+  });
+  const baseDomain = (
+    configRow?.platformBaseDomain ||
+    process.env.PLATFORM_BASE_DOMAIN ||
+    "bolxolve.com"
+  )
+    .trim()
+    .toLowerCase();
+
   if (hostname.endsWith(`.${baseDomain}`)) {
     const sub = hostname.slice(0, -(`.${baseDomain}`).length);
-    if (sub && !sub.includes(".") && !RESERVED_PLATFORM_SLUGS.has(sub)) {
+    const parts = sub.split(".").filter(Boolean);
+
+    if (parts.length === 1 && parts[0] && !RESERVED_PLATFORM_SLUGS.has(parts[0])) {
       const org = await prisma.schoolOrganization.findFirst({
-        where: { slug: sub, status: { in: ["SETUP", "ACTIVE"] } },
-        select: { id: true, slug: true, name: true },
+        where: { slug: parts[0], status: { in: ["SETUP", "ACTIVE"] } },
+        select: { id: true, slug: true, name: true, logoUrl: true },
       });
       if (org) {
         return {
@@ -65,9 +83,44 @@ export async function resolveTenantContextByHost(
           organizationId: org.id,
           organizationSlug: org.slug,
           organizationName: org.name,
+          organizationLogoUrl: org.logoUrl ?? null,
           branchId: null,
           branchSlug: null,
           branchName: null,
+        };
+      }
+    } else if (
+      parts.length === 2 &&
+      parts[0] &&
+      parts[1] &&
+      !RESERVED_PLATFORM_SLUGS.has(parts[1])
+    ) {
+      const branch = await prisma.branch.findFirst({
+        where: {
+          slug: parts[0],
+          status: "ACTIVE",
+          organization: { slug: parts[1], status: { in: ["SETUP", "ACTIVE"] } },
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          organization: {
+            select: { id: true, slug: true, name: true, logoUrl: true },
+          },
+        },
+      });
+      if (branch) {
+        return {
+          hostname,
+          mode: "BRANCH",
+          organizationId: branch.organization.id,
+          organizationSlug: branch.organization.slug,
+          organizationName: branch.organization.name,
+          organizationLogoUrl: branch.organization.logoUrl ?? null,
+          branchId: branch.id,
+          branchSlug: branch.slug,
+          branchName: branch.name,
         };
       }
     }
@@ -79,6 +132,7 @@ export async function resolveTenantContextByHost(
     organizationId: null,
     organizationSlug: null,
     organizationName: null,
+    organizationLogoUrl: null,
     branchId: null,
     branchSlug: null,
     branchName: null,

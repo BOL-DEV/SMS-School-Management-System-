@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { LoginResponseDto, TenantHostContextDto } from "@bolxolve/contracts";
-import { LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
+import { Building2, LockKeyhole, LogIn, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   PasswordInput,
@@ -67,15 +67,40 @@ export default function LoginPage() {
     <AppShell activeNav="login">
       <div className="max-w-md mx-auto py-8 sm:py-12">
         <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 space-y-5 shadow-sm">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <StatusBadge tone="lime">
-                {hostContext?.mode === "PLATFORM" || !hostContext
-                  ? "BOLXOLVE AUTHENTICATION"
-                  : `${hostContext.organizationName ?? "SCHOOL"} PORTAL`}
-              </StatusBadge>
-              <LockKeyhole className="w-4 h-4 text-[var(--text-muted)]" />
-            </div>
+          <div className="space-y-3">
+            {hostContext?.organizationId ? (
+              <div className="flex items-center gap-3 pb-1">
+                <div className="w-11 h-11 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
+                  {hostContext.organizationLogoUrl ? (
+                    <img
+                      src={hostContext.organizationLogoUrl}
+                      alt={`${hostContext.organizationName ?? "School"} logo`}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Building2 className="w-5 h-5 text-[var(--text-muted)]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <StatusBadge tone="lime">
+                      {hostContext.mode === "BRANCH" && hostContext.branchName
+                        ? `${hostContext.branchName} PORTAL`
+                        : `${hostContext.organizationName ?? "SCHOOL"} PORTAL`}
+                    </StatusBadge>
+                    <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  </div>
+                  <p className="text-xs font-semibold truncate mt-1">
+                    {hostContext.organizationName}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <StatusBadge tone="lime">BOLXOLVE AUTHENTICATION</StatusBadge>
+                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)]" />
+              </div>
+            )}
             <h2 className="text-xl font-bold tracking-tight">Sign in to your workspace</h2>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               Sign in with your username, staff email, or student admission number.

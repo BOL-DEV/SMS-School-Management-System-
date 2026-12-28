@@ -791,15 +791,22 @@ export async function resetPlatformAdminPassword(
   return updated;
 }
 
+const RESERVED_SUBDOMAIN_LABELS = new Set(["app", "www", "api", "admin", "platform"]);
+
 export async function listOrganizationDomains(actor: AuthAccountDto, orgIdOrSlug: string) {
   const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
   const prisma = getPrismaClient();
-  const [org, config, domains] = await Promise.all([
+  const [org, config, branches, domains] = await Promise.all([
     prisma.schoolOrganization.findUniqueOrThrow({
       where: { id: orgId },
       select: { id: true, name: true, slug: true, status: true },
     }),
     getPlatformConfig(),
+    prisma.branch.findMany({
+      where: { organizationId: orgId, status: { not: "ARCHIVED" } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, code: true, slug: true, status: true },
+    }),
     prisma.organizationDomain.findMany({
       where: { organizationId: orgId },
       orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
@@ -809,9 +816,20 @@ export async function listOrganizationDomains(actor: AuthAccountDto, orgIdOrSlug
     }),
   ]);
 
+  const baseDomain = config.platformBaseDomain.trim().toLowerCase();
+
   return {
-    defaultSubdomain: `${org.slug}.${config.platformBaseDomain}`,
+    defaultSubdomain: `${org.slug}.${baseDomain}`,
+    platformBaseDomain: baseDomain,
     allowCustomDomains: config.allowCustomDomains,
+    branchSubdomains: branches.map((b) => ({
+      branchId: b.id,
+      branchName: b.name,
+      branchCode: b.code,
+      branchSlug: b.slug,
+      branchStatus: b.status,
+      hostname: `${b.slug}.${org.slug}.${baseDomain}`,
+    })),
     domains,
   };
 }
@@ -822,10 +840,33 @@ export async function createOrganizationDomain(
   input: CreateOrganizationDomainDto,
   ipAddress?: string,
 ) {
+  assertPlatformScope(actor);
   const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
   const prisma = getPrismaClient();
   const config = await getPlatformConfig();
-  if (!config.allowCustomDomains) {
+  const baseDomain = config.platformBaseDomain.trim().toLowerCase();
+  const normalizedHostname = input.hostname.trim().toLowerCase();
+  const isPlatformManagedSubdomain = normalizedHostname.endsWith(`.${baseDomain}`);
+
+  if (normalizedHostname === baseDomain) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Cannot register the root platform domain directly",
+    );
+  }
+
+  if (isPlatformManagedSubdomain) {
+    const sub = normalizedHostname.slice(0, -(`.${baseDomain}`).length);
+    const firstLabel = sub.split(".")[0] ?? "";
+    if (!sub || RESERVED_SUBDOMAIN_LABELS.has(sub) || RESERVED_SUBDOMAIN_LABELS.has(firstLabel)) {
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        "This platform subdomain label is reserved for platform operations",
+      );
+    }
+  } else if (!config.allowCustomDomains) {
     throw new ApiHttpError(
       403,
       ERROR_CODES.FORBIDDEN,
@@ -833,56 +874,92 @@ export async function createOrganizationDomain(
     );
   }
 
+  let targetBranch: { id: string; name: string; slug: string } | null = null;
+  if (input.branchId) {
+    targetBranch = await prisma.branch.findFirst({
+      where: { id: input.branchId, organizationId: orgId, status: { not: "ARCHIVED" } },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!targetBranch) {
+      throw new ApiHttpError(
+        404,
+        ERROR_CODES.NOT_FOUND,
+        "Target branch not found in this school organization",
+      );
+    }
+  }
+
   const existing = await prisma.organizationDomain.findUnique({
-    where: { hostname: input.hostname },
+    where: { hostname: normalizedHostname },
     select: { id: true },
   });
   if (existing) {
     throw new ApiHttpError(409, ERROR_CODES.CONFLICT, "This hostname is already registered");
   }
 
-  const verificationToken = `bolxolve-verify-${generateOpaqueToken().slice(0, 24)}`;
-  const tokenHash = sha256Hex(verificationToken);
+  const verificationToken = isPlatformManagedSubdomain
+    ? null
+    : `bolxolve-verify-${generateOpaqueToken().slice(0, 24)}`;
+  const tokenHash = verificationToken ? sha256Hex(verificationToken) : null;
 
-  const created = await prisma.organizationDomain.create({
-    data: {
-      organizationId: orgId,
-      branchId: null,
-      hostname: input.hostname,
-      domainType: "CUSTOM_DOMAIN",
-      status: "PENDING_VERIFICATION",
-      verificationMethod: "DNS_TXT",
-      verificationTokenHash: tokenHash,
-      verificationExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      sslStatus: "NOT_REQUESTED",
-      isPrimary: input.isPrimary ?? false,
-    },
-    include: {
-      branch: { select: { id: true, name: true, code: true, slug: true } },
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    if (isPlatformManagedSubdomain && input.isPrimary) {
+      await tx.organizationDomain.updateMany({
+        where: {
+          organizationId: orgId,
+          branchId: targetBranch?.id ?? null,
+        },
+        data: { isPrimary: false },
+      });
+    }
+
+    return tx.organizationDomain.create({
+      data: {
+        organizationId: orgId,
+        branchId: targetBranch?.id ?? null,
+        hostname: normalizedHostname,
+        domainType: "CUSTOM_DOMAIN",
+        status: isPlatformManagedSubdomain ? "ACTIVE" : "PENDING_VERIFICATION",
+        verificationMethod: "DNS_TXT",
+        verificationTokenHash: tokenHash,
+        verificationExpiresAt: isPlatformManagedSubdomain
+          ? null
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        verifiedAt: isPlatformManagedSubdomain ? new Date() : null,
+        sslStatus: isPlatformManagedSubdomain ? "ACTIVE" : "NOT_REQUESTED",
+        isPrimary: input.isPrimary ?? false,
+      },
+      include: {
+        branch: { select: { id: true, name: true, code: true, slug: true } },
+      },
+    });
   });
 
   await recordPlatformAudit({
     actorAccountId: actor.id,
     actorUsername: actor.username,
     organizationId: orgId,
-    branchId: null,
+    branchId: targetBranch?.id ?? null,
     actionType: "DOMAIN_REGISTERED",
     severity: "INFO",
     targetType: "ORGANIZATION_DOMAIN",
     targetId: created.id,
-    summary: `Registered custom domain ${created.hostname} (pending DNS TXT verification)`,
+    summary: isPlatformManagedSubdomain
+      ? `Provisioned active platform subdomain ${created.hostname}${targetBranch ? ` for branch ${targetBranch.name}` : ""}`
+      : `Registered custom domain ${created.hostname}${targetBranch ? ` for branch ${targetBranch.name}` : ""} (pending DNS TXT verification)`,
     ipAddress,
   });
 
   return {
     domain: created,
-    dnsInstructions: {
-      recordType: "TXT",
-      txtHost: `_bolxolve.${created.hostname}`,
-      txtValue: verificationToken,
-      cnameTarget: config.platformBaseDomain,
-    },
+    dnsInstructions: verificationToken
+      ? {
+          recordType: "TXT" as const,
+          txtHost: `_bolxolve.${created.hostname}`,
+          txtValue: verificationToken,
+          cnameTarget: baseDomain,
+        }
+      : null,
   };
 }
 
@@ -893,6 +970,7 @@ export async function verifyOrganizationDomain(
   input: VerifyOrganizationDomainDto,
   ipAddress?: string,
 ) {
+  assertPlatformScope(actor);
   const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
   const prisma = getPrismaClient();
 
@@ -901,6 +979,18 @@ export async function verifyOrganizationDomain(
   });
   if (!domain) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Domain record not found");
+  }
+
+  if (
+    domain.verificationExpiresAt &&
+    domain.verificationExpiresAt.getTime() < Date.now() &&
+    !input.forceAdminApprove
+  ) {
+    throw new ApiHttpError(
+      422,
+      ERROR_CODES.CONSTRAINT_VIOLATION,
+      "Verification token has expired. Regenerate a fresh DNS TXT token before verifying.",
+    );
   }
 
   let verifiedVia: "DNS_TXT" | "TOKEN_MATCH" | "ADMIN_OVERRIDE" | null = null;
@@ -943,16 +1033,29 @@ export async function verifyOrganizationDomain(
     }
   }
 
-  const updated = await prisma.organizationDomain.update({
-    where: { id: domain.id },
-    data: {
-      status: "ACTIVE",
-      verifiedAt: new Date(),
-      sslStatus: input.activateSsl ? "PENDING" : domain.sslStatus,
-    },
-    include: {
-      branch: { select: { id: true, name: true, code: true, slug: true } },
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    if (domain.isPrimary) {
+      await tx.organizationDomain.updateMany({
+        where: {
+          organizationId: orgId,
+          branchId: domain.branchId,
+          id: { not: domain.id },
+        },
+        data: { isPrimary: false },
+      });
+    }
+    return tx.organizationDomain.update({
+      where: { id: domain.id },
+      data: {
+        status: "ACTIVE",
+        verifiedAt: new Date(),
+        disabledAt: null,
+        sslStatus: input.activateSsl ? "PENDING" : domain.sslStatus,
+      },
+      include: {
+        branch: { select: { id: true, name: true, code: true, slug: true } },
+      },
+    });
   });
 
   await recordPlatformAudit({
@@ -972,6 +1075,71 @@ export async function verifyOrganizationDomain(
   return { domain: updated, verifiedVia };
 }
 
+export async function regenerateOrganizationDomainToken(
+  actor: AuthAccountDto,
+  orgIdOrSlug: string,
+  domainId: string,
+  ipAddress?: string,
+) {
+  assertPlatformScope(actor);
+  const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
+  const prisma = getPrismaClient();
+
+  const [domain, config] = await Promise.all([
+    prisma.organizationDomain.findFirst({
+      where: { id: domainId, organizationId: orgId },
+    }),
+    getPlatformConfig(),
+  ]);
+  if (!domain) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Domain record not found");
+  }
+  if (domain.hostname.endsWith(`.${config.platformBaseDomain.trim().toLowerCase()}`)) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      "Platform-managed subdomains do not require DNS TXT verification tokens",
+    );
+  }
+
+  const verificationToken = `bolxolve-verify-${generateOpaqueToken().slice(0, 24)}`;
+  const tokenHash = sha256Hex(verificationToken);
+  const updated = await prisma.organizationDomain.update({
+    where: { id: domain.id },
+    data: {
+      verificationTokenHash: tokenHash,
+      verificationExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      status: domain.status === "ACTIVE" ? "ACTIVE" : "PENDING_VERIFICATION",
+    },
+    include: {
+      branch: { select: { id: true, name: true, code: true, slug: true } },
+    },
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: orgId,
+    branchId: domain.branchId,
+    actionType: "DOMAIN_TOKEN_REGENERATED",
+    severity: "INFO",
+    targetType: "ORGANIZATION_DOMAIN",
+    targetId: domain.id,
+    summary: `Regenerated DNS TXT verification token for ${domain.hostname}`,
+    ipAddress,
+  });
+
+  return {
+    domain: updated,
+    dnsInstructions: {
+      recordType: "TXT" as const,
+      txtHost: `_bolxolve.${updated.hostname}`,
+      txtValue: verificationToken,
+      cnameTarget: config.platformBaseDomain.trim().toLowerCase(),
+    },
+  };
+}
+
 export async function updateOrganizationDomain(
   actor: AuthAccountDto,
   orgIdOrSlug: string,
@@ -979,6 +1147,7 @@ export async function updateOrganizationDomain(
   input: UpdateOrganizationDomainDto,
   ipAddress?: string,
 ) {
+  assertPlatformScope(actor);
   const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
   const prisma = getPrismaClient();
 
@@ -997,16 +1166,41 @@ export async function updateOrganizationDomain(
     );
   }
 
+  let effectiveBranchId = domain.branchId;
+  if (input.branchId !== undefined) {
+    if (input.branchId === null) {
+      effectiveBranchId = null;
+    } else {
+      const targetBranch = await prisma.branch.findFirst({
+        where: { id: input.branchId, organizationId: orgId, status: { not: "ARCHIVED" } },
+        select: { id: true },
+      });
+      if (!targetBranch) {
+        throw new ApiHttpError(
+          404,
+          ERROR_CODES.NOT_FOUND,
+          "Target branch not found in this school organization",
+        );
+      }
+      effectiveBranchId = targetBranch.id;
+    }
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     if (input.isPrimary) {
       await tx.organizationDomain.updateMany({
-        where: { organizationId: orgId, id: { not: domain.id } },
+        where: {
+          organizationId: orgId,
+          branchId: effectiveBranchId,
+          id: { not: domain.id },
+        },
         data: { isPrimary: false },
       });
     }
     return tx.organizationDomain.update({
       where: { id: domain.id },
       data: {
+        ...(input.branchId !== undefined ? { branchId: effectiveBranchId } : {}),
         ...(input.status !== undefined
           ? {
               status: input.status,
@@ -1026,7 +1220,7 @@ export async function updateOrganizationDomain(
     actorAccountId: actor.id,
     actorUsername: actor.username,
     organizationId: orgId,
-    branchId: domain.branchId,
+    branchId: effectiveBranchId,
     actionType: "DOMAIN_UPDATED",
     severity: "INFO",
     targetType: "ORGANIZATION_DOMAIN",
@@ -1036,4 +1230,41 @@ export async function updateOrganizationDomain(
   });
 
   return updated;
+}
+
+export async function deleteOrganizationDomain(
+  actor: AuthAccountDto,
+  orgIdOrSlug: string,
+  domainId: string,
+  ipAddress?: string,
+) {
+  assertPlatformScope(actor);
+  const orgId = await resolveOrganizationId(actor, orgIdOrSlug);
+  const prisma = getPrismaClient();
+
+  const domain = await prisma.organizationDomain.findFirst({
+    where: { id: domainId, organizationId: orgId },
+  });
+  if (!domain) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Domain record not found");
+  }
+
+  await prisma.organizationDomain.delete({
+    where: { id: domain.id },
+  });
+
+  await recordPlatformAudit({
+    actorAccountId: actor.id,
+    actorUsername: actor.username,
+    organizationId: orgId,
+    branchId: domain.branchId,
+    actionType: "DOMAIN_DELETED",
+    severity: "WARNING",
+    targetType: "ORGANIZATION_DOMAIN",
+    targetId: domain.id,
+    summary: `Removed domain ${domain.hostname}`,
+    ipAddress,
+  });
+
+  return { deleted: true, id: domain.id, hostname: domain.hostname };
 }

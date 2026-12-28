@@ -309,6 +309,63 @@ test(
       assert.equal((await branchClient.request("GET", "/api/v1/organizations")).status, 403);
       assert.equal((await branchClient.request("GET", `/api/v1/branches/${branchBId}`)).status, 403);
 
+      // Dynamic branch subdomain resolution + Org Owner read-only domains enforcement
+      const branchSubHost = `lekki-${suffix}.${orgASlug}.bolxolve.com`;
+      const branchSubLookup = await new HttpSessionClient(baseUrl).request(
+        "GET",
+        "/api/v1/tenant-context",
+        undefined,
+        { headers: { "x-forwarded-host": branchSubHost } },
+      );
+      assert.equal(branchSubLookup.status, 200);
+      assert.equal(branchSubLookup.data.mode, "BRANCH");
+      assert.equal(branchSubLookup.data.organizationId, orgAId);
+      assert.equal(branchSubLookup.data.branchId, branchAId);
+
+      // Org Owner can view domains read-only (200) but cannot mutate them (403)
+      const orgOwnerDomRead = await orgAClient.request(
+        "GET",
+        `/api/v1/organizations/${orgAId}/domains`,
+      );
+      assert.equal(orgOwnerDomRead.status, 200);
+      assert.equal(orgOwnerDomRead.data.defaultSubdomain, `${orgASlug}.bolxolve.com`);
+      assert.ok(
+        orgOwnerDomRead.data.branchSubdomains.some((b) => b.hostname === branchSubHost),
+      );
+
+      const orgOwnerDomCreate = await orgAClient.request(
+        "POST",
+        `/api/v1/organizations/${orgAId}/domains`,
+        { hostname: `owner-denied-${suffix}.school.edu.ng` },
+      );
+      assert.equal(orgOwnerDomCreate.status, 403);
+
+      // Host-based login enforcement: Platform Super Admin rejected on Org A host (403)
+      const crossTenantPlatLogin = await new HttpSessionClient(baseUrl).request(
+        "POST",
+        "/api/v1/auth/login",
+        { username: platformUsername, password: platformPass },
+        { headers: { "x-forwarded-host": `${orgASlug}.bolxolve.com` } },
+      );
+      assert.equal(crossTenantPlatLogin.status, 403);
+
+      // Branch Head succeeds on assigned branch subdomain, rejected on Org B host
+      const branchOnOwnSub = await new HttpSessionClient(baseUrl).request(
+        "POST",
+        "/api/v1/auth/login",
+        { username: branchHeadUsername, password: "BranchHeadFinal#999" },
+        { headers: { "x-forwarded-host": branchSubHost } },
+      );
+      assert.equal(branchOnOwnSub.status, 200);
+
+      const branchOnWrongOrgHost = await new HttpSessionClient(baseUrl).request(
+        "POST",
+        "/api/v1/auth/login",
+        { username: branchHeadUsername, password: "BranchHeadFinal#999" },
+        { headers: { "x-forwarded-host": `${orgBSlug}.bolxolve.com` } },
+      );
+      assert.equal(branchOnWrongOrgHost.status, 403);
+
       // Suspend Branch Head -> active session immediately revoked
       const suspendRes = await orgAClient.request(
         "PATCH",

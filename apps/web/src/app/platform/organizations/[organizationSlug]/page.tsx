@@ -14,14 +14,17 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Globe,
   GraduationCap,
   KeyRound,
   Pencil,
   Plus,
+  RefreshCw,
   Save,
   School,
   Search,
@@ -146,8 +149,20 @@ export default function PlatformOrganizationWorkspacePage() {
   const [billing, setBilling] = useState<DetailedOrgBillingDto | null>(null);
   const [pricingOverview, setPricingOverview] = useState<PlatformPricingOverviewDto | null>(null);
   const [defaultSubdomain, setDefaultSubdomain] = useState("");
+  const [platformBaseDomain, setPlatformBaseDomain] = useState("bolxolve.com");
+  const [branchSubdomains, setBranchSubdomains] = useState<
+    Array<{
+      branchId: string;
+      branchName: string;
+      branchCode: string;
+      branchSlug: string;
+      branchStatus: string;
+      hostname: string;
+    }>
+  >([]);
   const [allowCustomDomains, setAllowCustomDomains] = useState(true);
   const [domains, setDomains] = useState<OrganizationDomainDto[]>([]);
+  const [copiedHost, setCopiedHost] = useState<string | null>(null);
   const [branchActivities, setBranchActivities] = useState<OrganizationBranchActivityDto[]>([]);
   const [activityBranchFilter, setActivityBranchFilter] = useState("ALL");
   const [activitySearch, setActivitySearch] = useState("");
@@ -250,6 +265,7 @@ export default function PlatformOrganizationWorkspacePage() {
   // Domains modal & DNS instructions
   const [addDomainOpen, setAddDomainOpen] = useState(false);
   const [newHostname, setNewHostname] = useState("");
+  const [newDomainBranchId, setNewDomainBranchId] = useState("");
   const [newDomainPrimary, setNewDomainPrimary] = useState(false);
   const [dnsInstructions, setDnsInstructions] = useState<{
     hostname: string;
@@ -260,6 +276,7 @@ export default function PlatformOrganizationWorkspacePage() {
   const [verifyTarget, setVerifyTarget] = useState<OrganizationDomainDto | null>(null);
   const [verifyTokenInput, setVerifyTokenInput] = useState("");
   const [verifyAdminApprove, setVerifyAdminApprove] = useState(false);
+  const [confirmDeleteDomain, setConfirmDeleteDomain] = useState<OrganizationDomainDto | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -296,11 +313,22 @@ export default function PlatformOrganizationWorkspacePage() {
         apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing").catch(() => null),
         apiFetch<{
           defaultSubdomain: string;
+          platformBaseDomain?: string;
           allowCustomDomains: boolean;
+          branchSubdomains?: Array<{
+            branchId: string;
+            branchName: string;
+            branchCode: string;
+            branchSlug: string;
+            branchStatus: string;
+            hostname: string;
+          }>;
           domains: OrganizationDomainDto[];
         }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
           defaultSubdomain: "",
+          platformBaseDomain: "bolxolve.com",
           allowCustomDomains: false,
+          branchSubdomains: [],
           domains: [],
         })),
         apiFetch<{ activities: OrganizationBranchActivityDto[] }>(
@@ -325,6 +353,8 @@ export default function PlatformOrganizationWorkspacePage() {
       setBilling(billingRes);
       setPricingOverview(pricingRes);
       setDefaultSubdomain(domainRes.defaultSubdomain);
+      setPlatformBaseDomain(domainRes.platformBaseDomain || "bolxolve.com");
+      setBranchSubdomains(domainRes.branchSubdomains ?? []);
       setAllowCustomDomains(domainRes.allowCustomDomains);
       setDomains(domainRes.domains);
       setBranchActivities(activityRes.activities);
@@ -801,6 +831,16 @@ export default function PlatformOrganizationWorkspacePage() {
     }
   };
 
+  const handleCopyHost = (hostname: string) => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(`https://${hostname}`).then(() => {
+      setCopiedHost(hostname);
+      window.setTimeout(() => {
+        setCopiedHost((prev) => (prev === hostname ? null : prev));
+      }, 2000);
+    });
+  };
+
   const handleCreateDomain = async (e: FormEvent) => {
     e.preventDefault();
     if (!org) return;
@@ -809,22 +849,98 @@ export default function PlatformOrganizationWorkspacePage() {
     try {
       const res = await apiFetch<{
         domain: OrganizationDomainDto;
-        dnsInstructions: { txtHost: string; txtValue: string; cnameTarget: string };
+        dnsInstructions: { txtHost: string; txtValue: string; cnameTarget: string } | null;
       }>(`/api/v1/organizations/${org.id}/domains`, {
         method: "POST",
         body: JSON.stringify({
           hostname: newHostname.trim().toLowerCase(),
+          branchId: newDomainBranchId || null,
           isPrimary: newDomainPrimary,
         }),
       });
-      setDnsInstructions({ hostname: res.domain.hostname, ...res.dnsInstructions });
-      setNotice(`Registered custom domain ${res.domain.hostname} (pending verification).`);
+      if (res.dnsInstructions) {
+        setDnsInstructions({ hostname: res.domain.hostname, ...res.dnsInstructions });
+        setNotice(`Registered custom domain ${res.domain.hostname} (pending verification).`);
+      } else {
+        setDnsInstructions(null);
+        setNotice(`Provisioned active platform subdomain ${res.domain.hostname}.`);
+      }
       setAddDomainOpen(false);
       setNewHostname("");
+      setNewDomainBranchId("");
       setNewDomainPrimary(false);
       await loadOrganizationDetail();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to register custom domain");
+    }
+  };
+
+  const handleRegenerateDomainToken = async (dom: OrganizationDomainDto) => {
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        domain: OrganizationDomainDto;
+        dnsInstructions: { txtHost: string; txtValue: string; cnameTarget: string };
+      }>(`/api/v1/organizations/${org.id}/domains/${dom.id}/regenerate-token`, {
+        method: "POST",
+      });
+      setDnsInstructions({ hostname: res.domain.hostname, ...res.dnsInstructions });
+      setNotice(`Generated a fresh DNS TXT verification token for ${res.domain.hostname}.`);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to regenerate verification token",
+      );
+    }
+  };
+
+  const handleReassignDomainBranch = async (dom: OrganizationDomainDto, nextBranchId: string) => {
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}/domains/${dom.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ branchId: nextBranchId || null }),
+      });
+      setNotice(`Updated target routing for ${dom.hostname}.`);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update domain target");
+    }
+  };
+
+  const handleSetPrimaryDomain = async (dom: OrganizationDomainDto) => {
+    if (!org) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}/domains/${dom.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isPrimary: true }),
+      });
+      setNotice(`Set ${dom.hostname} as primary domain.`);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update primary domain");
+    }
+  };
+
+  const handleDeleteDomain = async () => {
+    if (!org || !confirmDeleteDomain) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${org.id}/domains/${confirmDeleteDomain.id}`, {
+        method: "DELETE",
+      });
+      setNotice(`Removed domain ${confirmDeleteDomain.hostname}.`);
+      setConfirmDeleteDomain(null);
+      await loadOrganizationDetail();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to remove domain");
     }
   };
 
@@ -2016,20 +2132,82 @@ export default function PlatformOrganizationWorkspacePage() {
           {activeTab === "domains" && (
             <div className="space-y-6">
               <SectionCard
-                title="Default Platform Subdomain"
-                description="Automatically routed organization portal hostname."
+                title="Dynamic Platform Subdomains"
+                description="Automatic school-wide and per-branch platform subdomains requiring no external DNS setup."
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div>
-                    <p className="font-mono-tabular text-sm font-semibold">{defaultSubdomain}</p>
-                    <p className="text-[var(--text-muted)] mt-0.5">
-                      Resolves automatically to {org.name} when organization status is ACTIVE or
-                      SETUP.
-                    </p>
+                <div className="space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
+                        Organization Default Subdomain
+                      </p>
+                      <p className="font-mono-tabular text-sm font-semibold mt-0.5">
+                        {defaultSubdomain}
+                      </p>
+                      <p className="text-[var(--text-muted)] mt-0.5">
+                        Resolves automatically to {org.name} when organization status is ACTIVE or
+                        SETUP.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={org.status} dot>
+                        {org.status === "ACTIVE" || org.status === "SETUP"
+                          ? "ROUTING ACTIVE"
+                          : "LOCKED"}
+                      </StatusBadge>
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => handleCopyHost(defaultSubdomain)}
+                        className="py-1 px-2.5 text-[11px]"
+                      >
+                        {copiedHost === defaultSubdomain ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedHost === defaultSubdomain ? "Copied" : "Copy"}</span>
+                      </SecondaryButton>
+                    </div>
                   </div>
-                  <StatusBadge status={org.status} dot>
-                    {org.status === "ACTIVE" || org.status === "SETUP" ? "ROUTING ACTIVE" : "LOCKED"}
-                  </StatusBadge>
+
+                  {branchSubdomains.length > 0 && (
+                    <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                      <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
+                        Automatic Branch Subdomains ({branchSubdomains.length})
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {branchSubdomains.map((b) => (
+                          <div
+                            key={b.branchId}
+                            className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold truncate">
+                                {b.branchName}{" "}
+                                <span className="font-mono-tabular text-[var(--text-muted)]">
+                                  ({b.branchCode})
+                                </span>
+                              </p>
+                              <p className="font-mono-tabular text-[11px] text-[var(--text-muted)] truncate">
+                                {b.hostname}
+                              </p>
+                            </div>
+                            <SecondaryButton
+                              type="button"
+                              onClick={() => handleCopyHost(b.hostname)}
+                              className="py-1 px-2 text-[11px] shrink-0"
+                            >
+                              {copiedHost === b.hostname ? (
+                                <Check className="w-3 h-3" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </SecondaryButton>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </SectionCard>
 
@@ -2054,90 +2232,146 @@ export default function PlatformOrganizationWorkspacePage() {
               )}
 
               <SectionCard
-                title={`Custom School Domains (${domains.length})`}
-                description="Organization-wide custom school domains with explicit DNS verification and SSL tracking. User branch access is resolved automatically upon login."
+                title={`Configured Domains & Branch Hostnames (${domains.length})`}
+                description="Super-Admin-managed custom school domains, school subdomains, or additional platform subdomains routed organization-wide or to a specific branch."
                 noPadding
                 actions={
-                  allowCustomDomains ? (
-                    <PrimaryButton
-                      type="button"
-                      onClick={() => setAddDomainOpen(true)}
-                      className="py-1.5 px-3 text-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Register Custom Domain</span>
-                    </PrimaryButton>
-                  ) : (
-                    <StatusBadge tone="warning">Disabled in Platform Configuration</StatusBadge>
-                  )
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => setAddDomainOpen(true)}
+                    className="py-1.5 px-3 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Register Domain / Subdomain</span>
+                  </PrimaryButton>
                 }
               >
                 {domains.length === 0 ? (
                   <EmptyState
                     icon={<Globe className="w-5 h-5" />}
                     title="No custom domains registered"
-                    description="Register a school-owned domain (e.g. portal.school.edu.ng) to issue DNS TXT verification instructions."
+                    description="Schools without a domain automatically use the platform subdomains above. Register a custom domain (school.edu.ng), custom subdomain (secondary.school.edu.ng), or extra platform subdomain."
                   />
                 ) : (
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-5 py-3">Hostname</th>
-                        <th className="px-4 py-3">Verification / Status</th>
-                        <th className="px-4 py-3 hidden md:table-cell">SSL Status</th>
-                        <th className="px-5 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {domains.map((dom) => (
-                        <tr key={dom.id}>
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono-tabular font-semibold text-sm">
-                                {dom.hostname}
-                              </span>
-                              {dom.isPrimary && <StatusBadge tone="info">PRIMARY</StatusBadge>}
-                            </div>
-                            <p className="text-[var(--text-muted)] mt-0.5">
-                              {dom.verifiedAt
-                                ? `Verified ${dom.verifiedAt.slice(0, 10)}`
-                                : "Awaiting DNS TXT verification"}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <StatusBadge status={dom.status} dot>
-                              {dom.status}
-                            </StatusBadge>
-                          </td>
-                          <td className="px-4 py-3.5 hidden md:table-cell">
-                            <StatusBadge status={dom.sslStatus}>{dom.sslStatus}</StatusBadge>
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="inline-flex gap-1.5">
-                              {dom.status === "PENDING_VERIFICATION" && (
-                                <PrimaryButton
-                                  type="button"
-                                  onClick={() => setVerifyTarget(dom)}
-                                  className="py-1 px-2.5 text-[11px]"
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-[var(--bg-surface-container)] border-b border-[var(--border-subtle)] uppercase text-[var(--text-muted)]">
+                        <tr>
+                          <th className="px-5 py-3">Hostname</th>
+                          <th className="px-4 py-3">Target Scope</th>
+                          <th className="px-4 py-3">Verification / Status</th>
+                          <th className="px-4 py-3 hidden md:table-cell">SSL Status</th>
+                          <th className="px-5 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {domains.map((dom) => (
+                          <tr key={dom.id}>
+                            <td className="px-5 py-3.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono-tabular font-semibold text-sm">
+                                  {dom.hostname}
+                                </span>
+                                {dom.isPrimary && <StatusBadge tone="info">PRIMARY</StatusBadge>}
+                                <StatusBadge
+                                  tone={
+                                    dom.hostname.endsWith(`.${platformBaseDomain}`)
+                                      ? "lime"
+                                      : "neutral"
+                                  }
                                 >
-                                  Verify Domain
-                                </PrimaryButton>
-                              )}
-                              {dom.verifiedAt && (
+                                  {dom.hostname.endsWith(`.${platformBaseDomain}`)
+                                    ? "PLATFORM"
+                                    : "CUSTOM"}
+                                </StatusBadge>
+                              </div>
+                              <p className="text-[var(--text-muted)] mt-0.5">
+                                {dom.verifiedAt
+                                  ? `Verified ${dom.verifiedAt.slice(0, 10)}`
+                                  : "Awaiting DNS TXT verification"}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <select
+                                aria-label={`Target branch for ${dom.hostname}`}
+                                value={dom.branchId ?? ""}
+                                onChange={(e) =>
+                                  void handleReassignDomainBranch(dom, e.target.value)
+                                }
+                                className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                              >
+                                <option value="">Organization-wide</option>
+                                {org.branches
+                                  .filter((b) => b.status !== "ARCHIVED")
+                                  .map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      Branch: {b.name} ({b.code})
+                                    </option>
+                                  ))}
+                              </select>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <StatusBadge status={dom.status} dot>
+                                {dom.status}
+                              </StatusBadge>
+                            </td>
+                            <td className="px-4 py-3.5 hidden md:table-cell">
+                              <StatusBadge status={dom.sslStatus}>{dom.sslStatus}</StatusBadge>
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                {dom.status === "PENDING_VERIFICATION" && (
+                                  <>
+                                    <PrimaryButton
+                                      type="button"
+                                      onClick={() => setVerifyTarget(dom)}
+                                      className="py-1 px-2.5 text-[11px]"
+                                    >
+                                      Verify
+                                    </PrimaryButton>
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() => void handleRegenerateDomainToken(dom)}
+                                      title="Regenerate DNS TXT token"
+                                      className="py-1 px-2 text-[11px]"
+                                    >
+                                      <RefreshCw className="w-3 h-3" />
+                                    </SecondaryButton>
+                                  </>
+                                )}
+                                {dom.verifiedAt && !dom.isPrimary && (
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() => void handleSetPrimaryDomain(dom)}
+                                    className="py-1 px-2 text-[11px]"
+                                  >
+                                    Set Primary
+                                  </SecondaryButton>
+                                )}
+                                {dom.verifiedAt && (
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() => void handleToggleDomainActive(dom)}
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    {dom.status === "DISABLED" ? "Activate" : "Disable"}
+                                  </SecondaryButton>
+                                )}
                                 <SecondaryButton
                                   type="button"
-                                  onClick={() => void handleToggleDomainActive(dom)}
-                                  className="py-1 px-2.5 text-[11px]"
+                                  onClick={() => setConfirmDeleteDomain(dom)}
+                                  title="Remove domain"
+                                  className="py-1 px-2 text-[11px] text-[var(--status-error)]"
                                 >
-                                  {dom.status === "DISABLED" ? "Activate" : "Disable"}
+                                  <Trash2 className="w-3 h-3" />
                                 </SecondaryButton>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </SectionCard>
             </div>
@@ -2604,24 +2838,47 @@ export default function PlatformOrganizationWorkspacePage() {
         </div>
       </ModalDialog>
 
-      {/* Register Custom Domain Modal */}
+      {/* Register Custom Domain / Subdomain Modal */}
       <ModalDialog
         open={addDomainOpen}
         onClose={() => setAddDomainOpen(false)}
-        title="Register Custom Domain"
-        subtitle="Generates DNS TXT verification instructions without asserting verification until confirmed."
+        title="Register Domain or Subdomain"
+        subtitle="Configure an organization-wide or branch-dedicated custom domain, custom subdomain, or platform subdomain."
       >
         <form onSubmit={handleCreateDomain} className="space-y-3">
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Custom Hostname</label>
+            <label className="text-xs font-semibold">Target Scope</label>
+            <select
+              value={newDomainBranchId}
+              onChange={(e) => setNewDomainBranchId(e.target.value)}
+              className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+            >
+              <option value="">Organization-wide (all branches)</option>
+              {(org?.branches ?? [])
+                .filter((b) => b.status !== "ARCHIVED")
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Specific Branch: {b.name} ({b.code})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Hostname</label>
             <input
               type="text"
               required
               value={newHostname}
               onChange={(e) => setNewHostname(e.target.value)}
-              placeholder="portal.greenfieldschools.edu.ng"
+              placeholder={`portal.school.edu.ng or branch-alias.${platformBaseDomain}`}
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
             />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Enter a custom domain (<code>school.edu.ng</code>), custom subdomain (
+              <code>secondary.school.edu.ng</code>), or platform subdomain (
+              <code>alias.{platformBaseDomain}</code>).
+              {!allowCustomDomains ? " Note: external custom domains are currently disabled." : ""}
+            </p>
           </div>
           <label className="flex items-center gap-2 text-xs">
             <input
@@ -2629,7 +2886,7 @@ export default function PlatformOrganizationWorkspacePage() {
               checked={newDomainPrimary}
               onChange={(e) => setNewDomainPrimary(e.target.checked)}
             />
-            <span>Set as primary domain once verified</span>
+            <span>Set as primary domain for this target</span>
           </label>
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryButton type="button" onClick={() => setAddDomainOpen(false)}>
@@ -2640,6 +2897,30 @@ export default function PlatformOrganizationWorkspacePage() {
             </PrimaryButton>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Confirm Delete Domain Modal */}
+      <ModalDialog
+        open={Boolean(confirmDeleteDomain)}
+        onClose={() => setConfirmDeleteDomain(null)}
+        title="Remove Domain Mapping"
+        subtitle={confirmDeleteDomain?.hostname}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--text-muted)] leading-relaxed">
+            Removing <span className="font-mono-tabular font-semibold">{confirmDeleteDomain?.hostname}</span>{" "}
+            immediately stops tenant routing from that hostname. Automatic platform subdomains will
+            continue operating normally.
+          </p>
+          <div className="flex justify-end gap-2">
+            <SecondaryButton type="button" onClick={() => setConfirmDeleteDomain(null)}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton type="button" onClick={() => void handleDeleteDomain()}>
+              Remove Domain
+            </PrimaryButton>
+          </div>
+        </div>
       </ModalDialog>
 
       {/* Verify Domain Modal */}

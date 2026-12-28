@@ -18,7 +18,9 @@ import {
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
 import {
   createOrganizationDomain,
+  deleteOrganizationDomain,
   listOrganizationDomains,
+  regenerateOrganizationDomainToken,
   updateOrganizationDomain,
   verifyOrganizationDomain,
 } from "../platform/platform.service.js";
@@ -189,7 +191,10 @@ router.get(
 
 router.post(
   "/:id/domains",
-  requirePermission(PERMISSIONS.PLATFORM_DOMAINS_MANAGE, PERMISSIONS.DOMAINS_MANAGE),
+  requirePermission(
+    PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -209,7 +214,10 @@ router.post(
 
 router.post(
   "/:id/domains/:domainId/verify",
-  requirePermission(PERMISSIONS.PLATFORM_DOMAINS_MANAGE, PERMISSIONS.DOMAINS_MANAGE),
+  requirePermission(
+    PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -228,9 +236,34 @@ router.post(
   },
 );
 
+router.post(
+  "/:id/domains/:domainId/regenerate-token",
+  requirePermission(
+    PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const result = await regenerateOrganizationDomainToken(
+        authReq.auth!.account,
+        String(req.params.id),
+        String(req.params.domainId),
+        req.ip,
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.patch(
   "/:id/domains/:domainId",
-  requirePermission(PERMISSIONS.PLATFORM_DOMAINS_MANAGE, PERMISSIONS.DOMAINS_MANAGE),
+  requirePermission(
+    PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
   async (req, res, next) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -243,6 +276,28 @@ router.patch(
         req.ip,
       );
       res.status(200).json({ domain });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  "/:id/domains/:domainId",
+  requirePermission(
+    PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+    PERMISSIONS.PLATFORM_ORGANIZATIONS_MANAGE,
+  ),
+  async (req, res, next) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      const result = await deleteOrganizationDomain(
+        authReq.auth!.account,
+        String(req.params.id),
+        String(req.params.domainId),
+        req.ip,
+      );
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

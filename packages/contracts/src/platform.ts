@@ -24,6 +24,7 @@ export const createOrganizationDomainSchema = z.object({
     .min(4)
     .max(253)
     .regex(domainHostnameRegex, "Enter a valid fully-qualified hostname (e.g. results.school.edu.ng)"),
+  branchId: z.string().uuid().nullable().optional(),
   isPrimary: z.boolean().optional().default(false),
 });
 export type CreateOrganizationDomainDto = z.infer<typeof createOrganizationDomainSchema>;
@@ -37,6 +38,7 @@ export type VerifyOrganizationDomainDto = z.infer<typeof verifyOrganizationDomai
 
 export const updateOrganizationDomainSchema = z.object({
   status: z.enum(["ACTIVE", "DISABLED", "PENDING_VERIFICATION"]).optional(),
+  branchId: z.string().uuid().nullable().optional(),
   isPrimary: z.boolean().optional(),
   sslStatus: z.enum(["NOT_REQUESTED", "PENDING", "ACTIVE", "FAILED"]).optional(),
 });

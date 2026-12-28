@@ -340,7 +340,7 @@ test(
         refreshedBranchDetail.data.subjects.some((s) => s.code === "PHY"),
       );
 
-      // 4. Custom Domains API (token verification without faking SSL ACTIVE)
+      // 4. Custom Domains API (token verification without faking SSL ACTIVE) + Branch/Platform subdomains
       const domHostname = `portal-${suffix}.school.edu.ng`;
       const addDomRes = await client.request(
         "POST",
@@ -352,11 +352,22 @@ test(
       assert.equal(addDomRes.data.domain.sslStatus, "NOT_REQUESTED");
       assert.ok(addDomRes.data.dnsInstructions?.txtValue);
 
+      const regenDomRes = await client.request(
+        "POST",
+        `/api/v1/organizations/${orgSlug}/domains/${addDomRes.data.domain.id}/regenerate-token`,
+      );
+      assert.equal(regenDomRes.status, 200);
+      assert.ok(regenDomRes.data.dnsInstructions?.txtValue);
+      assert.notEqual(
+        regenDomRes.data.dnsInstructions.txtValue,
+        addDomRes.data.dnsInstructions.txtValue,
+      );
+
       const verifyDomRes = await client.request(
         "POST",
         `/api/v1/organizations/${orgSlug}/domains/${addDomRes.data.domain.id}/verify`,
         {
-          verificationToken: addDomRes.data.dnsInstructions.txtValue,
+          verificationToken: regenDomRes.data.dnsInstructions.txtValue,
           forceAdminApprove: true,
         },
       );
@@ -365,6 +376,59 @@ test(
       assert.equal(verifyDomRes.data.domain.status, "ACTIVE");
       // SSL must NOT silently pretend ACTIVE without provisioning confirmation
       assert.notEqual(verifyDomRes.data.domain.sslStatus, "ACTIVE");
+
+      // Branch-targeted custom domain + platform-managed subdomain + delete
+      const branchDomRes = await client.request(
+        "POST",
+        `/api/v1/organizations/${orgSlug}/domains`,
+        { hostname: `campus-${suffix}.school.edu.ng`, branchId, isPrimary: true },
+      );
+      assert.equal(branchDomRes.status, 201);
+      assert.equal(branchDomRes.data.domain.branchId, branchId);
+      const verifyBranchDomRes = await client.request(
+        "POST",
+        `/api/v1/organizations/${orgSlug}/domains/${branchDomRes.data.domain.id}/verify`,
+        { verificationToken: branchDomRes.data.dnsInstructions.txtValue },
+      );
+      assert.equal(verifyBranchDomRes.status, 200);
+
+      const listDomRes = await client.request(
+        "GET",
+        `/api/v1/organizations/${orgSlug}/domains`,
+      );
+      assert.equal(listDomRes.status, 200);
+      assert.ok(
+        listDomRes.data.branchSubdomains.some(
+          (b) => b.branchId === branchId && b.hostname.startsWith(`${branchSlug}.${orgSlug}.`),
+        ),
+      );
+
+      const branchHostLookup = await new HttpSessionClient(baseUrl).request(
+        "GET",
+        "/api/v1/tenant-context",
+        undefined,
+        { headers: { "x-forwarded-host": `campus-${suffix}.school.edu.ng` } },
+      );
+      assert.equal(branchHostLookup.status, 200);
+      assert.equal(branchHostLookup.data.mode, "BRANCH");
+      assert.equal(branchHostLookup.data.branchId, branchId);
+
+      const platSubRes = await client.request(
+        "POST",
+        `/api/v1/organizations/${orgSlug}/domains`,
+        { hostname: `alias-${suffix}.bolxolve.com`, branchId },
+      );
+      assert.equal(platSubRes.status, 201);
+      assert.equal(platSubRes.data.domain.status, "ACTIVE");
+      assert.equal(platSubRes.data.domain.sslStatus, "ACTIVE");
+      assert.equal(platSubRes.data.dnsInstructions, null);
+
+      const delDomRes = await client.request(
+        "DELETE",
+        `/api/v1/organizations/${orgSlug}/domains/${platSubRes.data.domain.id}`,
+      );
+      assert.equal(delDomRes.status, 200);
+      assert.equal(delDomRes.data.deleted, true);
 
       // 5. Organization Branch Activity & Platform Revenue Details
       const activityRes = await client.request(
