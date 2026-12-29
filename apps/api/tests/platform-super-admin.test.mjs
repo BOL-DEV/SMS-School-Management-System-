@@ -397,7 +397,7 @@ test(
         "PATCH",
         `/api/v1/organizations/${orgSlug}`,
         {
-          portalLayout: "CLASSIC_ACADEMIC",
+          portalLayout: "MINIMAL_PORTAL",
           portalHeadline: `Welcome ${suffix}`,
           portalDescription: "Excellence and Integrity",
           portalAccentColor: "#16A34A",
@@ -422,7 +422,7 @@ test(
       assert.equal(branchHostLookup.status, 200);
       assert.equal(branchHostLookup.data.mode, "BRANCH");
       assert.equal(branchHostLookup.data.branchId, branchId);
-      assert.equal(branchHostLookup.data.portalLayout, "CLASSIC_ACADEMIC");
+      assert.equal(branchHostLookup.data.portalLayout, "MINIMAL_PORTAL");
       assert.equal(branchHostLookup.data.portalHeadline, `Welcome ${suffix}`);
       assert.equal(branchHostLookup.data.portalAccentColor, "#16A34A");
 

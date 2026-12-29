@@ -45,9 +45,9 @@ export default function OrganizationSettingsPage() {
   const [streetAddress, setStreetAddress] = useState("");
   const [city, setCity] = useState("");
   const [stateOrRegion, setStateOrRegion] = useState("");
-  const [portalLayout, setPortalLayout] = useState<
-    "SPLIT_SHOWCASE" | "CLASSIC_ACADEMIC" | "MINIMAL_PORTAL"
-  >("SPLIT_SHOWCASE");
+  const [portalLayout, setPortalLayout] = useState<"SPLIT_SHOWCASE" | "MINIMAL_PORTAL">(
+    "SPLIT_SHOWCASE",
+  );
   const [portalHeadline, setPortalHeadline] = useState("");
   const [portalDescription, setPortalDescription] = useState("");
   const [portalAccentColor, setPortalAccentColor] = useState("");
@@ -67,7 +67,12 @@ export default function OrganizationSettingsPage() {
     setStreetAddress(ovRes.organization.billingProfile?.streetAddress ?? "");
     setCity(ovRes.organization.billingProfile?.city ?? "");
     setStateOrRegion(ovRes.organization.billingProfile?.stateOrRegion ?? "");
-    setPortalLayout(ovRes.organization.portalLayout ?? "SPLIT_SHOWCASE");
+    setPortalLayout(
+      ovRes.organization.portalLayout === "MINIMAL_PORTAL" ||
+        ovRes.organization.portalLayout === "CLASSIC_ACADEMIC"
+        ? "MINIMAL_PORTAL"
+        : "SPLIT_SHOWCASE",
+    );
     setPortalHeadline(ovRes.organization.portalHeadline ?? "");
     setPortalDescription(ovRes.organization.portalDescription ?? "");
     setPortalAccentColor(ovRes.organization.portalAccentColor ?? "");
@@ -218,6 +223,17 @@ export default function OrganizationSettingsPage() {
         streetAddress.trim() !== (org.billingProfile?.streetAddress ?? "") ||
         city.trim() !== (org.billingProfile?.city ?? "") ||
         stateOrRegion.trim() !== (org.billingProfile?.stateOrRegion ?? "")),
+  );
+  const savedPortalLayout: "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" =
+    org?.portalLayout === "MINIMAL_PORTAL" || org?.portalLayout === "CLASSIC_ACADEMIC"
+      ? "MINIMAL_PORTAL"
+      : "SPLIT_SHOWCASE";
+  const isPortalBrandingDirty = Boolean(
+    org &&
+      (portalLayout !== savedPortalLayout ||
+        portalHeadline.trim() !== (org.portalHeadline ?? "") ||
+        portalDescription.trim() !== (org.portalDescription ?? "") ||
+        portalAccentColor.trim().toUpperCase() !== (org.portalAccentColor ?? "").toUpperCase()),
   );
 
   return (
@@ -470,18 +486,13 @@ export default function OrganizationSettingsPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {(
                     [
                       {
                         id: "SPLIT_SHOWCASE",
                         title: "Split Campus Experience",
                         desc: "Full two-panel composition with school identity column and integrated sign-in pane.",
-                      },
-                      {
-                        id: "CLASSIC_ACADEMIC",
-                        title: "Classic Academic",
-                        desc: "Framed institutional crest banner above an integrated sign-in surface.",
                       },
                       {
                         id: "MINIMAL_PORTAL",
@@ -579,7 +590,10 @@ export default function OrganizationSettingsPage() {
 
                 {canUpdateOrg && (
                   <div className="flex justify-end">
-                    <PrimaryButton type="submit" disabled={savingPortalBranding}>
+                    <PrimaryButton
+                      type="submit"
+                      disabled={!isPortalBrandingDirty || savingPortalBranding}
+                    >
                       <Save className="w-3.5 h-3.5" />
                       <span>{savingPortalBranding ? "Saving..." : "Save Portal Branding"}</span>
                     </PrimaryButton>

@@ -28,7 +28,11 @@ export function PlatformLanding({
   const platformName = initialHostContext?.platformName || "BOLXOLVE";
 
   useEffect(() => {
-    setIsDark(document.documentElement.classList.contains("dark"));
+    const saved = window.localStorage.getItem("bolxolve_theme");
+    const shouldDark =
+      saved === "dark" || (!saved && document.documentElement.classList.contains("dark"));
+    document.documentElement.classList.toggle("dark", shouldDark);
+    setIsDark(shouldDark);
     let active = true;
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then((res) => {
@@ -44,7 +48,7 @@ export function PlatformLanding({
     const nextDark = !isDark;
     setIsDark(nextDark);
     document.documentElement.classList.toggle("dark", nextDark);
-    localStorage.setItem("bolxolve-theme", nextDark ? "dark" : "light");
+    localStorage.setItem("bolxolve_theme", nextDark ? "dark" : "light");
   };
 
   return (

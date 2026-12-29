@@ -130,7 +130,11 @@ export function SchoolLoginPortal({
   useAutoFocusFirstField(formRef, true);
 
   useEffect(() => {
-    setIsDark(document.documentElement.classList.contains("dark"));
+    const saved = window.localStorage.getItem("bolxolve_theme");
+    const shouldDark =
+      saved === "dark" || (!saved && document.documentElement.classList.contains("dark"));
+    document.documentElement.classList.toggle("dark", shouldDark);
+    setIsDark(shouldDark);
     let active = true;
 
     apiFetch<TenantHostContextDto>("/api/v1/tenant-context")
@@ -154,7 +158,7 @@ export function SchoolLoginPortal({
     const nextDark = !isDark;
     setIsDark(nextDark);
     document.documentElement.classList.toggle("dark", nextDark);
-    localStorage.setItem("bolxolve-theme", nextDark ? "dark" : "light");
+    localStorage.setItem("bolxolve_theme", nextDark ? "dark" : "light");
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -187,7 +191,11 @@ export function SchoolLoginPortal({
   const isSchoolHost = Boolean(hostContext?.organizationId);
   const customAccentHex = safeHexAccent(hostContext?.portalAccentColor);
   const effectiveAccent = customAccentHex ?? "#CDF22B";
-  const layout = hostContext?.portalLayout ?? "SPLIT_SHOWCASE";
+  const layout: "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" =
+    hostContext?.portalLayout === "MINIMAL_PORTAL" ||
+    hostContext?.portalLayout === "CLASSIC_ACADEMIC"
+      ? "MINIMAL_PORTAL"
+      : "SPLIT_SHOWCASE";
   const platformName = hostContext?.platformName || "BOLXOLVE";
   const platformRootUrl = hostContext?.platformBaseDomain
     ? `https://${hostContext.platformBaseDomain}`
@@ -575,9 +583,8 @@ export function SchoolLoginPortal({
   }
 
   // ============================================================================
-  // LAYOUT OPTION B — COMPACT SCHOOL PORTAL EXPERIENCE (`MINIMAL_PORTAL` & `CLASSIC_ACADEMIC`)
+  // LAYOUT OPTION B — COMPACT SCHOOL PORTAL EXPERIENCE (`MINIMAL_PORTAL`)
   // ============================================================================
-  const isClassicBanner = layout === "CLASSIC_ACADEMIC";
   const compactAmbientStyle: CSSProperties = {
     backgroundImage: `radial-gradient(640px circle at 50% 18%, ${hexToRgba(
       effectiveAccent,
@@ -615,72 +622,36 @@ export function SchoolLoginPortal({
 
       {/* Compact Unified Portal Composition */}
       <main className="flex-1 flex items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
-        <div
-          className={`w-full ${
-            isClassicBanner ? "max-w-[580px]" : "max-w-[520px]"
-          } space-y-4`}
-        >
+        <div className="w-full max-w-[520px] space-y-4">
           <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-md overflow-hidden">
             {/* Accent Top Rule */}
             <div className="h-1 w-full" style={{ backgroundColor: effectiveAccent }} />
 
             {/* Integrated School Identity Zone */}
-            {isClassicBanner ? (
-              <div className="px-6 py-6 sm:px-8 bg-[var(--bg-surface-container)]/75 border-b border-[var(--border-subtle)] text-center space-y-3">
-                <div className="flex justify-center">
-                  <SchoolCrest
-                    logoUrl={hostContext?.organizationLogoUrl}
-                    name={hostContext?.organizationName}
-                    sizeClass="w-14 h-14 sm:w-16 sm:h-16"
-                    textClass="text-lg"
-                    accentHex={customAccentHex}
+            <div className="px-6 py-5 sm:px-7 bg-[var(--bg-surface-container)]/75 border-b border-[var(--border-subtle)] flex items-center gap-3.5">
+              <SchoolCrest
+                logoUrl={hostContext?.organizationLogoUrl}
+                name={hostContext?.organizationName}
+                sizeClass="w-12 h-12"
+                textClass="text-sm"
+                accentHex={customAccentHex}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: effectiveAccent }}
                   />
+                  <span className="truncate">{portalLabel}</span>
                 </div>
-                <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: effectiveAccent }}
-                    />
-                    <span>{portalLabel}</span>
-                  </div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                    {hostContext?.organizationName}
-                  </h1>
-                  <p className="text-xs sm:text-sm font-medium text-[var(--text-secondary)]">
-                    {portalHeadline}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                    {portalDescription}
-                  </p>
-                </div>
+                <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] truncate">
+                  {hostContext?.organizationName}
+                </h1>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-2 leading-snug">
+                  {portalHeadline}
+                </p>
               </div>
-            ) : (
-              <div className="px-6 py-5 sm:px-7 bg-[var(--bg-surface-container)]/75 border-b border-[var(--border-subtle)] flex items-center gap-3.5">
-                <SchoolCrest
-                  logoUrl={hostContext?.organizationLogoUrl}
-                  name={hostContext?.organizationName}
-                  sizeClass="w-12 h-12"
-                  textClass="text-sm"
-                  accentHex={customAccentHex}
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: effectiveAccent }}
-                    />
-                    <span className="truncate">{portalLabel}</span>
-                  </div>
-                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] truncate">
-                    {hostContext?.organizationName}
-                  </h1>
-                  <p className="text-xs text-[var(--text-muted)] line-clamp-2 leading-snug">
-                    {portalHeadline}
-                  </p>
-                </div>
-              </div>
-            )}
+            </div>
 
             {/* Integrated Authentication Form Surface */}
             <div className="p-6 sm:p-7 space-y-4">

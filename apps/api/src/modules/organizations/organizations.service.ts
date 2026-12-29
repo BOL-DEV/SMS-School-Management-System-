@@ -58,8 +58,8 @@ export async function resolveTenantContextByHost(
 
   const toPortalLayout = (
     val: string | null | undefined,
-  ): "CLASSIC_ACADEMIC" | "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" => {
-    if (val === "CLASSIC_ACADEMIC" || val === "MINIMAL_PORTAL") return val;
+  ): "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" => {
+    if (val === "MINIMAL_PORTAL" || val === "CLASSIC_ACADEMIC") return "MINIMAL_PORTAL";
     return "SPLIT_SHOWCASE";
   };
 
@@ -189,6 +189,55 @@ export async function resolveTenantContextByHost(
     branchSlug: null,
     branchName: null,
   };
+}
+
+export async function assertAccountMatchesHostContext(
+  account: {
+    scopeType: string;
+    organizationId: string | null;
+    branchId: string | null;
+    branch?: { organization: { id: string } } | null;
+  },
+  rawHost?: string,
+): Promise<TenantHostContextDto | null> {
+  const trimmed = rawHost?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const hostContext = await resolveTenantContextByHost(trimmed);
+  if (!hostContext.organizationId) {
+    return hostContext;
+  }
+
+  const accountOrgId =
+    account.scopeType === "ORGANIZATION"
+      ? account.organizationId
+      : account.scopeType === "BRANCH"
+        ? (account.branch?.organization.id ?? account.organizationId)
+        : null;
+
+  if (account.scopeType === "PLATFORM" || accountOrgId !== hostContext.organizationId) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      `This domain is wired to ${hostContext.organizationName ?? "another school"}. Access for other schools or platform accounts is restricted here.`,
+    );
+  }
+
+  if (
+    hostContext.branchId &&
+    account.scopeType === "BRANCH" &&
+    account.branchId !== hostContext.branchId
+  ) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      `This domain is wired to ${hostContext.branchName ?? "a different campus branch"}. Access is restricted to accounts in that branch.`,
+    );
+  }
+
+  return hostContext;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

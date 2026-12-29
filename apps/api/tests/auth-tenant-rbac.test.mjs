@@ -388,6 +388,54 @@ test(
       );
       assert.equal(branchOnWrongOrgHost.status, 403);
 
+      // Active session middleware must also enforce host-to-tenant and host-to-branch binding (403)
+      const platSessionOnOrgA = await platClient.request("GET", "/api/v1/auth/me", undefined, {
+        headers: { "x-forwarded-host": `${orgASlug}.bolxolve.com` },
+      });
+      assert.equal(platSessionOnOrgA.status, 403);
+
+      const branchSessionOnOrgB = await branchClient.request("GET", "/api/v1/auth/me", undefined, {
+        headers: { "x-forwarded-host": `${orgBSlug}.bolxolve.com` },
+      });
+      assert.equal(branchSessionOnOrgB.status, 403);
+
+      const orgASecondBranchCreate = await orgAClient.request("POST", "/api/v1/branches", {
+        name: "Ikoyi Campus",
+        code: "IKOYI",
+        slug: `ikoyi-${suffix}`,
+      });
+      assert.equal(orgASecondBranchCreate.status, 201);
+      const ikoyiBranchId = orgASecondBranchCreate.data.branch.id;
+      const ikoyiCustomHost = `ikoyi-${suffix}.greenfield.edu.ng`;
+      const regIkoyiDom = await platClient.request(
+        "POST",
+        `/api/v1/organizations/${orgAId}/domains`,
+        { hostname: ikoyiCustomHost, branchId: ikoyiBranchId },
+      );
+      assert.equal(regIkoyiDom.status, 201);
+      await platClient.request(
+        "POST",
+        `/api/v1/organizations/${orgAId}/domains/${regIkoyiDom.data.domain.id}/verify`,
+        { verificationToken: regIkoyiDom.data.dnsInstructions.txtValue },
+      );
+
+      // Branch A user cannot sign in OR use active session on Ikoyi branch's domain
+      const branchAOnBranchBLogin = await new HttpSessionClient(baseUrl).request(
+        "POST",
+        "/api/v1/auth/login",
+        { username: branchHeadUsername, password: "BranchHeadFinal#999" },
+        { headers: { "x-forwarded-host": ikoyiCustomHost } },
+      );
+      assert.equal(branchAOnBranchBLogin.status, 403);
+
+      const branchAOnBranchBSession = await branchClient.request(
+        "GET",
+        "/api/v1/auth/me",
+        undefined,
+        { headers: { "x-forwarded-host": ikoyiCustomHost } },
+      );
+      assert.equal(branchAOnBranchBSession.status, 403);
+
       // Suspend Branch Head -> active session immediately revoked
       const suspendRes = await orgAClient.request(
         "PATCH",

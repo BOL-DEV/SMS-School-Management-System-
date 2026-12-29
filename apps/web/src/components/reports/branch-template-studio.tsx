@@ -174,7 +174,7 @@ export function BranchReportTemplateStudio({
           setEffectiveSource("ORGANIZATION");
         } else {
           setDef(DEFAULT_DEF);
-          setInitialDefKey("");
+          setInitialDefKey(JSON.stringify(DEFAULT_DEF));
           setHasSavedOrgTemplate(false);
           setEffectiveSource("DEFAULT");
         }
@@ -208,7 +208,7 @@ export function BranchReportTemplateStudio({
       } else {
         setActiveVersionNum(null);
         setDef(DEFAULT_DEF);
-        setInitialDefKey("");
+        setInitialDefKey(JSON.stringify(DEFAULT_DEF));
       }
     } catch (err) {
       setError(
