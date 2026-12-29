@@ -2179,7 +2179,7 @@ model PlatformConfig {
   id                          String             @id @default(uuid()) @db.Uuid
   platformName                String             @default("BOLXOLVE") @map("platform_name") @db.VarChar(120)
   supportEmail                String?            @map("support_email") @db.VarChar(254)
-  platformBaseDomain          String             @default("bolxolve.com") @map("platform_base_domain") @db.VarChar(120)
+  platformBaseDomain          String             @default("") @map("platform_base_domain") @db.VarChar(120)
   defaultCurrencyCode         String             @default("NGN") @map("default_currency_code") @db.Char(3)
   defaultOrganizationStatus   OrganizationStatus @default(ACTIVE) @map("default_organization_status")
   allowCustomDomains          Boolean            @default(true) @map("allow_custom_domains")

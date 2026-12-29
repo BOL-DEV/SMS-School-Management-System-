@@ -188,7 +188,7 @@ export function PlatformLanding({
       <footer className="py-5 px-4 sm:px-8 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-2">
         <span>{platformName} · School Management Platform</span>
         <span className="font-mono-tabular">
-          {initialHostContext?.platformBaseDomain || "bolxolve.com"}
+          {initialHostContext?.platformBaseDomain || "Platform Portal"}
         </span>
       </footer>
     </div>

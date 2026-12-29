@@ -151,11 +151,13 @@ test(
 
       const putCfgRes = await client.request("PUT", "/api/v1/platform/config", {
         supportEmail: `ops-${suffix}@bolxolve.com`,
+        platformBaseDomain: "bolxolve.com",
         allowCustomDomains: true,
       });
       assert.equal(putCfgRes.status, 200);
       assert.equal(putCfgRes.data.config.supportEmail, `ops-${suffix}@bolxolve.com`);
-      assert.equal(putCfgRes.data.config.platformBaseDomain, origPortalDomain);
+      assert.equal(putCfgRes.data.config.platformBaseDomain, "bolxolve.com");
+      assert.ok(origPortalDomain !== undefined);
 
       // 3. Create Organization & Branch to test search, domains, branch-activity & aggregate result counts
       const orgSlug = `sa-org-${suffix}`;

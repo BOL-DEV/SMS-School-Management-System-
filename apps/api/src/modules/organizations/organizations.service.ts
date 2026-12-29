@@ -36,7 +36,7 @@ export async function resolveTenantContextByHost(
   const baseDomain = (
     configRow?.platformBaseDomain ||
     process.env.PLATFORM_BASE_DOMAIN ||
-    "bolxolve.com"
+    ""
   )
     .trim()
     .toLowerCase();
@@ -103,7 +103,7 @@ export async function resolveTenantContextByHost(
       hostname,
       mode: customDomain.branch ? "BRANCH" : "ORGANIZATION",
       platformName,
-      platformBaseDomain: baseDomain,
+      ...(baseDomain ? { platformBaseDomain: baseDomain } : {}),
       organizationId: customDomain.organization.id,
       organizationSlug: customDomain.organization.slug,
       organizationName: customDomain.organization.name,
@@ -126,7 +126,7 @@ export async function resolveTenantContextByHost(
     };
   }
 
-  if (hostname.endsWith(`.${baseDomain}`)) {
+  if (baseDomain && hostname.endsWith(`.${baseDomain}`)) {
     const sub = hostname.slice(0, -(`.${baseDomain}`).length);
     if (sub && !sub.includes(".") && !RESERVED_PLATFORM_SLUGS.has(sub)) {
       const org = await prisma.schoolOrganization.findFirst({
@@ -156,7 +156,7 @@ export async function resolveTenantContextByHost(
           hostname,
           mode: "ORGANIZATION",
           platformName,
-          platformBaseDomain: baseDomain,
+          ...(baseDomain ? { platformBaseDomain: baseDomain } : {}),
           organizationId: org.id,
           organizationSlug: org.slug,
           organizationName: org.name,
@@ -180,7 +180,7 @@ export async function resolveTenantContextByHost(
     hostname,
     mode: "PLATFORM",
     platformName,
-    platformBaseDomain: baseDomain,
+    ...(baseDomain ? { platformBaseDomain: baseDomain } : {}),
     organizationId: null,
     organizationSlug: null,
     organizationName: null,

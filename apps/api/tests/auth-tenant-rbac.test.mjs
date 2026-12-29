@@ -145,6 +145,11 @@ test(
       const orgBSlug = `crestview-${suffix}`;
       const ownerATempPass = "OwnerTemp#1234";
 
+      const platCfgRes = await platClient.request("PUT", "/api/v1/platform/config", {
+        platformBaseDomain: "bolxolve.com",
+      });
+      assert.equal(platCfgRes.status, 200);
+
       const orgACreate = await platClient.request("POST", "/api/v1/organizations", {
         name: `Greenfield Schools ${suffix}`,
         slug: orgASlug,

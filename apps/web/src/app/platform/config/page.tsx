@@ -28,7 +28,7 @@ export default function PlatformConfigurationPage() {
 
   const [platformName, setPlatformName] = useState("BOLXOLVE");
   const [supportEmail, setSupportEmail] = useState("");
-  const [platformBaseDomain, setPlatformBaseDomain] = useState("bolxolve.com");
+  const [platformBaseDomain, setPlatformBaseDomain] = useState("");
   const [defaultOrgStatus, setDefaultOrgStatus] = useState<"ACTIVE" | "SETUP">("ACTIVE");
   const [defaultResultEntryMode, setDefaultResultEntryMode] = useState<
     "CLASS_TEACHER" | "SUBJECT_TEACHER"
@@ -199,14 +199,20 @@ export default function PlatformConfigurationPage() {
                   <label className="font-semibold block">Platform Base Domain</label>
                   <input
                     type="text"
-                    required
                     value={platformBaseDomain}
                     onChange={(e) => setPlatformBaseDomain(e.target.value.toLowerCase())}
+                    placeholder="Not configured yet (e.g. yourplatform.com)"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
                   />
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Used to generate default school subdomains (e.g.{" "}
-                    <span className="font-mono-tabular">school.{platformBaseDomain}</span>).
+                    {platformBaseDomain.trim() ? (
+                      <>
+                        Used to generate default school subdomains (e.g.{" "}
+                        <span className="font-mono-tabular">school.{platformBaseDomain}</span>).
+                      </>
+                    ) : (
+                      "Leave blank until your primary platform domain is ready. Custom school domains still work independently."
+                    )}
                   </p>
                 </div>
               </div>

@@ -4,7 +4,7 @@ import { organizationStatusSchema, resultEntryModeSchema } from "./tenants.js";
 export const updatePlatformConfigSchema = z.object({
   platformName: z.string().trim().min(2).max(120).optional(),
   supportEmail: z.string().trim().email().max(254).nullable().optional(),
-  platformBaseDomain: z.string().trim().min(3).max(120).optional(),
+  platformBaseDomain: z.union([z.literal(""), z.string().trim().min(3).max(120)]).optional(),
   defaultOrganizationStatus: z.enum(["SETUP", "ACTIVE"]).optional(),
   allowCustomDomains: z.boolean().optional(),
   maintenanceMode: z.boolean().optional(),

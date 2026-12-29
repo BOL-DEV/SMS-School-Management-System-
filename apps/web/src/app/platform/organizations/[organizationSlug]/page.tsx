@@ -148,8 +148,8 @@ export default function PlatformOrganizationWorkspacePage() {
   const [orgRoles, setOrgRoles] = useState<OrganizationControlRole[]>([]);
   const [billing, setBilling] = useState<DetailedOrgBillingDto | null>(null);
   const [pricingOverview, setPricingOverview] = useState<PlatformPricingOverviewDto | null>(null);
-  const [defaultSubdomain, setDefaultSubdomain] = useState("");
-  const [platformBaseDomain, setPlatformBaseDomain] = useState("bolxolve.com");
+  const [defaultSubdomain, setDefaultSubdomain] = useState<string | null>(null);
+  const [platformBaseDomain, setPlatformBaseDomain] = useState("");
   const [allowCustomDomains, setAllowCustomDomains] = useState(true);
   const [domains, setDomains] = useState<OrganizationDomainDto[]>([]);
   const [copiedHost, setCopiedHost] = useState<string | null>(null);
@@ -302,13 +302,13 @@ export default function PlatformOrganizationWorkspacePage() {
         ).catch(() => null),
         apiFetch<PlatformPricingOverviewDto>("/api/v1/saas/platform/pricing").catch(() => null),
         apiFetch<{
-          defaultSubdomain: string;
-          platformBaseDomain?: string;
+          defaultSubdomain: string | null;
+          platformBaseDomain?: string | null;
           allowCustomDomains: boolean;
           domains: OrganizationDomainDto[];
         }>(`/api/v1/organizations/${encodeURIComponent(organizationSlug)}/domains`).catch(() => ({
-          defaultSubdomain: "",
-          platformBaseDomain: "bolxolve.com",
+          defaultSubdomain: null,
+          platformBaseDomain: null,
           allowCustomDomains: false,
           domains: [],
         })),
@@ -333,8 +333,8 @@ export default function PlatformOrganizationWorkspacePage() {
       setOrgRoles(dirRes.roles);
       setBilling(billingRes);
       setPricingOverview(pricingRes);
-      setDefaultSubdomain(domainRes.defaultSubdomain);
-      setPlatformBaseDomain(domainRes.platformBaseDomain || "bolxolve.com");
+      setDefaultSubdomain(domainRes.defaultSubdomain ?? null);
+      setPlatformBaseDomain(domainRes.platformBaseDomain || "");
       setAllowCustomDomains(domainRes.allowCustomDomains);
       setDomains(domainRes.domains);
       setBranchActivities(activityRes.activities);
@@ -2115,34 +2115,44 @@ export default function PlatformOrganizationWorkspacePage() {
                 title="Default Platform Subdomain"
                 description="Single organization portal subdomain for schools without their own custom domain. Branch-specific subdomains require a school-owned custom domain."
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div>
-                    <p className="font-mono-tabular text-sm font-semibold">{defaultSubdomain}</p>
-                    <p className="text-[var(--text-muted)] mt-0.5">
-                      Resolves automatically to {org.name} when organization status is ACTIVE or
-                      SETUP.
-                    </p>
+                {defaultSubdomain ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="font-mono-tabular text-sm font-semibold">{defaultSubdomain}</p>
+                      <p className="text-[var(--text-muted)] mt-0.5">
+                        Resolves automatically to {org.name} when organization status is ACTIVE or
+                        SETUP.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={org.status} dot>
+                        {org.status === "ACTIVE" || org.status === "SETUP"
+                          ? "ROUTING ACTIVE"
+                          : "LOCKED"}
+                      </StatusBadge>
+                      <SecondaryButton
+                        type="button"
+                        onClick={() => handleCopyHost(defaultSubdomain)}
+                        className="py-1 px-2.5 text-[11px]"
+                      >
+                        {copiedHost === defaultSubdomain ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedHost === defaultSubdomain ? "Copied" : "Copy"}</span>
+                      </SecondaryButton>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={org.status} dot>
-                      {org.status === "ACTIVE" || org.status === "SETUP"
-                        ? "ROUTING ACTIVE"
-                        : "LOCKED"}
-                    </StatusBadge>
-                    <SecondaryButton
-                      type="button"
-                      onClick={() => handleCopyHost(defaultSubdomain)}
-                      className="py-1 px-2.5 text-[11px]"
-                    >
-                      {copiedHost === defaultSubdomain ? (
-                        <Check className="w-3 h-3" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{copiedHost === defaultSubdomain ? "Copied" : "Copy"}</span>
-                    </SecondaryButton>
+                ) : (
+                  <div className="text-xs text-[var(--text-muted)]">
+                    Platform base domain is not set yet. Configure it under{" "}
+                    <Link href="/platform/config" className="font-semibold underline">
+                      Platform Configuration
+                    </Link>{" "}
+                    when ready, or register the school&apos;s own custom domain below.
                   </div>
-                </div>
+                )}
               </SectionCard>
 
               {dnsInstructions && (
@@ -2209,12 +2219,14 @@ export default function PlatformOrganizationWorkspacePage() {
                                 {dom.isPrimary && <StatusBadge tone="info">PRIMARY</StatusBadge>}
                                 <StatusBadge
                                   tone={
+                                    Boolean(platformBaseDomain) &&
                                     dom.hostname.endsWith(`.${platformBaseDomain}`)
                                       ? "lime"
                                       : "neutral"
                                   }
                                 >
-                                  {dom.hostname.endsWith(`.${platformBaseDomain}`)
+                                  {Boolean(platformBaseDomain) &&
+                                  dom.hostname.endsWith(`.${platformBaseDomain}`)
                                     ? "PLATFORM"
                                     : "CUSTOM"}
                                 </StatusBadge>
@@ -2804,13 +2816,22 @@ export default function PlatformOrganizationWorkspacePage() {
               required
               value={newHostname}
               onChange={(e) => setNewHostname(e.target.value)}
-              placeholder={`portal.school.edu.ng or branch-alias.${platformBaseDomain}`}
+              placeholder={
+                platformBaseDomain
+                  ? `portal.school.edu.ng or alias.${platformBaseDomain}`
+                  : "portal.school.edu.ng"
+              }
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular"
             />
             <p className="text-[11px] text-[var(--text-muted)]">
-              Enter a school-owned custom domain (<code>school.edu.ng</code>), custom branch/portal
-              subdomain (<code>secondary.school.edu.ng</code>), or org-wide platform subdomain (
-              <code>school.{platformBaseDomain}</code>). Specific branches require a custom domain.
+              Enter a school-owned custom domain (<code>school.edu.ng</code>) or custom
+              branch/portal subdomain (<code>secondary.school.edu.ng</code>)
+              {platformBaseDomain ? (
+                <>
+                  , or an org-wide platform subdomain (<code>school.{platformBaseDomain}</code>)
+                </>
+              ) : null}
+              . Specific branches require a custom domain.
               {!allowCustomDomains ? " Note: external custom domains are currently disabled." : ""}
             </p>
           </div>

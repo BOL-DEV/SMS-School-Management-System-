@@ -44,7 +44,7 @@ export async function getPlatformConfig() {
     config = await prisma.platformConfig.create({
       data: {
         platformName: "BOLXOLVE",
-        platformBaseDomain: process.env.PLATFORM_BASE_DOMAIN ?? "bolxolve.com",
+        platformBaseDomain: process.env.PLATFORM_BASE_DOMAIN?.trim().toLowerCase() ?? "",
         defaultCurrencyCode: "NGN",
         defaultOrganizationStatus: "ACTIVE",
         allowCustomDomains: true,
@@ -814,8 +814,8 @@ export async function listOrganizationDomains(actor: AuthAccountDto, orgIdOrSlug
   const baseDomain = config.platformBaseDomain.trim().toLowerCase();
 
   return {
-    defaultSubdomain: `${org.slug}.${baseDomain}`,
-    platformBaseDomain: baseDomain,
+    defaultSubdomain: baseDomain ? `${org.slug}.${baseDomain}` : null,
+    platformBaseDomain: baseDomain || null,
     allowCustomDomains: config.allowCustomDomains,
     domains,
   };
@@ -833,9 +833,10 @@ export async function createOrganizationDomain(
   const config = await getPlatformConfig();
   const baseDomain = config.platformBaseDomain.trim().toLowerCase();
   const normalizedHostname = input.hostname.trim().toLowerCase();
-  const isPlatformManagedSubdomain = normalizedHostname.endsWith(`.${baseDomain}`);
+  const isPlatformManagedSubdomain =
+    Boolean(baseDomain) && normalizedHostname.endsWith(`.${baseDomain}`);
 
-  if (normalizedHostname === baseDomain) {
+  if (baseDomain && normalizedHostname === baseDomain) {
     throw new ApiHttpError(
       400,
       ERROR_CODES.VALIDATION_ERROR,
@@ -951,7 +952,7 @@ export async function createOrganizationDomain(
           recordType: "TXT" as const,
           txtHost: `_bolxolve.${created.hostname}`,
           txtValue: verificationToken,
-          cnameTarget: baseDomain,
+          cnameTarget: baseDomain || null,
         }
       : null,
   };
@@ -1088,7 +1089,8 @@ export async function regenerateOrganizationDomainToken(
   if (!domain) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Domain record not found");
   }
-  if (domain.hostname.endsWith(`.${config.platformBaseDomain.trim().toLowerCase()}`)) {
+  const baseDomain = config.platformBaseDomain.trim().toLowerCase();
+  if (baseDomain && domain.hostname.endsWith(`.${baseDomain}`)) {
     throw new ApiHttpError(
       400,
       ERROR_CODES.VALIDATION_ERROR,
@@ -1129,7 +1131,7 @@ export async function regenerateOrganizationDomainToken(
       recordType: "TXT" as const,
       txtHost: `_bolxolve.${updated.hostname}`,
       txtValue: verificationToken,
-      cnameTarget: config.platformBaseDomain.trim().toLowerCase(),
+      cnameTarget: baseDomain || null,
     },
   };
 }
@@ -1168,7 +1170,7 @@ export async function updateOrganizationDomain(
     if (input.branchId === null) {
       effectiveBranchId = null;
     } else {
-      if (domain.hostname.endsWith(`.${baseDomain}`)) {
+      if (baseDomain && domain.hostname.endsWith(`.${baseDomain}`)) {
         throw new ApiHttpError(
           422,
           ERROR_CODES.CONSTRAINT_VIOLATION,

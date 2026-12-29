@@ -13,8 +13,8 @@ import { ApiClientError, apiFetch } from "@/lib/api-client";
 import type { OrganizationDomainDto } from "@/lib/platform-types";
 
 interface OrgDomainsResponse {
-  defaultSubdomain: string;
-  platformBaseDomain: string;
+  defaultSubdomain: string | null;
+  platformBaseDomain: string | null;
   allowCustomDomains: boolean;
   domains: OrganizationDomainDto[];
 }
@@ -88,38 +88,50 @@ export function OrgDomainsReadonlySection({
       ) : data ? (
         <div className="space-y-5">
           <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            {data.defaultSubdomain ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
+                    Default School Subdomain
+                  </p>
+                  <p className="font-mono-tabular text-sm font-semibold mt-0.5">
+                    {data.defaultSubdomain}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Shared entry URL for all staff, teachers, and students of {organizationName}.
+                    Branch-dedicated domains/subdomains are supported when you bring your own custom
+                    domain.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={organizationStatus} dot>
+                    {routingActive ? "ROUTING ACTIVE" : "LOCKED"}
+                  </StatusBadge>
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => handleCopyHost(data.defaultSubdomain!)}
+                    className="py-1 px-2.5 text-[11px]"
+                  >
+                    {copiedHost === data.defaultSubdomain ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>{copiedHost === data.defaultSubdomain ? "Copied" : "Copy URL"}</span>
+                  </SecondaryButton>
+                </div>
+              </div>
+            ) : (
               <div>
                 <p className="text-[11px] uppercase font-semibold tracking-wider text-[var(--text-muted)]">
-                  Default School Subdomain
+                  Default Platform Subdomain
                 </p>
-                <p className="font-mono-tabular text-sm font-semibold mt-0.5">
-                  {data.defaultSubdomain}
-                </p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Shared entry URL for all staff, teachers, and students of {organizationName}.
-                  Branch-dedicated domains/subdomains are supported when you bring your own custom
-                  domain.
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Platform base domain is not configured yet by Platform Support. Custom school or
+                  branch domains registered for {organizationName} appear below.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <StatusBadge status={organizationStatus} dot>
-                  {routingActive ? "ROUTING ACTIVE" : "LOCKED"}
-                </StatusBadge>
-                <SecondaryButton
-                  type="button"
-                  onClick={() => handleCopyHost(data.defaultSubdomain)}
-                  className="py-1 px-2.5 text-[11px]"
-                >
-                  {copiedHost === data.defaultSubdomain ? (
-                    <Check className="w-3 h-3" />
-                  ) : (
-                    <Copy className="w-3 h-3" />
-                  )}
-                  <span>{copiedHost === data.defaultSubdomain ? "Copied" : "Copy URL"}</span>
-                </SecondaryButton>
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -154,7 +166,8 @@ export function OrgDomainsReadonlySection({
                             {dom.isPrimary && <StatusBadge tone="info">PRIMARY</StatusBadge>}
                           </div>
                           <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                            {dom.hostname.endsWith(`.${data.platformBaseDomain}`)
+                            {Boolean(data.platformBaseDomain) &&
+                            dom.hostname.endsWith(`.${data.platformBaseDomain}`)
                               ? "Platform Subdomain"
                               : "Custom Domain"}
                             {dom.verifiedAt ? ` · Verified ${dom.verifiedAt.slice(0, 10)}` : ""}
