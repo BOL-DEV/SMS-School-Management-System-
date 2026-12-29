@@ -710,15 +710,13 @@ export function AppShell({
     ? null
     : account.scopeType === "PLATFORM"
       ? "Platform Operations"
-      : account.branchName
-        ? account.branchName
-        : account.scopeType === "ORGANIZATION"
-          ? "Organization Portal"
-          : isStudentPortalOnly
-            ? "Student Portal"
-            : isPureTeacher
-              ? "Teacher Portal"
-              : "Branch Portal";
+      : account.scopeType === "ORGANIZATION"
+        ? "Organization Portal"
+        : isStudentPortalOnly
+          ? "Student Portal"
+          : isPureTeacher
+            ? "Teacher Portal"
+            : "Branch Portal";
 
   const isSchoolWorkspace = Boolean(account && account.scopeType !== "PLATFORM");
   const authSchoolName =
