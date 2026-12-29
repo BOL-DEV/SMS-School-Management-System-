@@ -144,16 +144,16 @@ export function HeroProductPreview({ platformName }: { platformName: string }) {
 
               <div className="h-28 flex items-end gap-2 sm:gap-2.5 pt-2">
                 {HERO_CLASS_PROGRESS.map((bar) => (
-                  <div key={bar.label} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                  <div key={bar.label} className="group flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
                     <div
                       style={{ height: bar.height }}
-                      className={`w-full rounded-t-md transition-colors ${
+                      className={`w-full rounded-t-md transition-all duration-300 group-hover:-translate-y-0.5 ${
                         bar.active
                           ? "bg-[#08090B] dark:bg-[#CDF22B] ring-2 ring-[#CDF22B]/70 dark:ring-[#CDF22B]/30"
-                          : "bg-[var(--bg-surface-high)] dark:bg-[#2E333E]"
+                          : "bg-[var(--bg-surface-high)] dark:bg-[#2E333E] group-hover:bg-[var(--border-strong)] dark:group-hover:bg-[#3D4352]"
                       }`}
                     />
-                    <span className="text-[9px] font-mono-tabular text-[var(--text-muted)]">
+                    <span className="text-[9px] font-mono-tabular text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]">
                       {bar.label}
                     </span>
                   </div>
@@ -211,12 +211,12 @@ export function TenantHierarchyCascade({ platformName }: { platformName: string 
       {layers.map((layer) => (
         <div
           key={layer.badge}
-          className={`rounded-2xl border p-4 sm:p-5 flex items-center justify-between gap-4 transition-transform ${
+          className={`rounded-2xl border p-4 sm:p-5 flex items-center justify-between gap-4 transition-all duration-200 hover:translate-x-1 ${
             layer.offset
           } ${
             layer.highlighted
               ? "bg-[#CDF22B] border-[#B6DB14] text-[#08090B] shadow-[0_14px_34px_-12px_rgba(205,242,43,0.55)]"
-              : "bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] shadow-xs"
+              : "bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] shadow-xs hover:border-[var(--border-strong)]"
           }`}
         >
           <div className="flex items-center gap-3.5 min-w-0">

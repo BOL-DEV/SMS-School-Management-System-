@@ -98,7 +98,54 @@ body {
   background-size: 48px 48px;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 .bg-dot-matrix {
   background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
   background-size: 20px 20px;
+}
+
+@keyframes landing-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-landing-enter {
+  animation: landing-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-panel-swap {
+  animation: panel-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-landing-enter,
+  .animate-panel-swap {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

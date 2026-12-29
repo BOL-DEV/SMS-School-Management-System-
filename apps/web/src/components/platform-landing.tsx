@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { AuthAccountDto, TenantHostContextDto } from "@bolxolve/contracts";
 import {
@@ -143,6 +143,56 @@ const SHOWCASE_TABS: Array<{
   },
 ];
 
+function Reveal({
+  children,
+  className = "",
+  delayMs = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  delayMs?: number;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (
+      typeof window === "undefined" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      style={delayMs ? { transitionDelay: `${delayMs}ms` } : undefined}
+      className={`transition-[opacity,transform] duration-500 ease-out motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:translate-y-0 ${
+        visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function PlatformLanding({
   initialHostContext,
 }: {
@@ -150,6 +200,7 @@ export function PlatformLanding({
 }) {
   const [account, setAccount] = useState<AuthAccountDto | null>(null);
   const [isDark, setIsDark] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeShowcase, setActiveShowcase] = useState<ShowcaseTabId>("org");
 
@@ -183,6 +234,12 @@ export function PlatformLanding({
     document.documentElement.classList.toggle("dark", shouldDark);
     setIsDark(shouldDark);
 
+    const onScroll = () => {
+      setScrolled(window.scrollY > 12);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+
     let active = true;
     apiFetch<{ account: AuthAccountDto }>("/api/v1/auth/me")
       .then((res) => {
@@ -191,6 +248,7 @@ export function PlatformLanding({
       .catch(() => {});
     return () => {
       active = false;
+      window.removeEventListener("scroll", onScroll);
     };
   }, []);
 
@@ -207,12 +265,18 @@ export function PlatformLanding({
     SHOWCASE_TABS.find((t) => t.id === activeShowcase) ?? SHOWCASE_TABS[0]!;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-x-clip">
       {/* SECTION 1 — STICKY FROSTED NAVIGATION */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)]/80 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
+      <header
+        className={`sticky top-0 z-30 border-b transition-all duration-200 ${
+          scrolled
+            ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md shadow-[0_8px_28px_-14px_rgba(8,9,11,0.16)] dark:shadow-[0_8px_28px_-14px_rgba(0,0,0,0.65)]"
+            : "border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)]/80 backdrop-blur-sm"
+        }`}
+      >
         <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 min-w-0">
-            <ElimstacMark className="w-9 h-10 shrink-0" />
+          <Link href="/" className="flex items-center gap-3 min-w-0 group">
+            <ElimstacMark className="w-9 h-10 shrink-0 transition-transform duration-200 group-hover:scale-105" />
             <span className="text-xl font-bold tracking-[-0.02em] truncate">{platformName}</span>
           </Link>
 
@@ -224,7 +288,7 @@ export function PlatformLanding({
               <a
                 key={link.label}
                 href={link.href}
-                className="hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                className="relative py-1 hover:text-[var(--text-primary)] transition-colors whitespace-nowrap after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:scale-x-0 hover:after:scale-x-100 after:bg-[#08090B] dark:after:bg-[#CDF22B] after:transition-transform after:duration-200 after:origin-left"
               >
                 {link.label}
               </a>
@@ -236,14 +300,14 @@ export function PlatformLanding({
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-              className="w-9 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer"
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
             <Link
               href={authHref}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-[13px] px-4 py-2 shadow-xs transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-[13px] px-4 py-2 shadow-xs transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap"
             >
               <span>{authLabel}</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -254,7 +318,7 @@ export function PlatformLanding({
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileMenuOpen}
-              className="md:hidden w-9 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] flex items-center justify-center"
+              className="md:hidden w-9 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] flex items-center justify-center transition-colors"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -262,7 +326,7 @@ export function PlatformLanding({
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 space-y-3">
+          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 space-y-3 animate-panel-swap">
             <nav aria-label="Mobile navigation" className="flex flex-col gap-2 text-sm font-medium">
               {NAV_LINKS.map((link) => (
                 <a
@@ -292,7 +356,7 @@ export function PlatformLanding({
         <section className="relative bg-arch-grid border-b border-[var(--border-subtle)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-              <div className="lg:col-span-6 space-y-7">
+              <div className="lg:col-span-6 space-y-7 animate-landing-enter">
                 <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
                   School Operations &amp; Result Platform
                 </p>
@@ -312,7 +376,7 @@ export function PlatformLanding({
                 <div className="flex flex-wrap items-center gap-3">
                   <Link
                     href={authHref}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-6 py-3 shadow-[0_8px_24px_-8px_rgba(205,242,43,0.6)] transition-colors"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-6 py-3 shadow-[0_8px_24px_-8px_rgba(205,242,43,0.6)] transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0"
                   >
                     <span>{account ? "Open Dashboard" : "Sign In to Portal"}</span>
                     <ChevronRight className="w-4 h-4" />
@@ -320,7 +384,7 @@ export function PlatformLanding({
 
                   <a
                     href="#architecture"
-                    className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[var(--text-primary)] font-semibold text-sm px-6 py-3 transition-colors"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[var(--text-primary)] font-semibold text-sm px-6 py-3 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0"
                   >
                     See how it works
                   </a>
@@ -366,7 +430,7 @@ export function PlatformLanding({
                 </div>
               </div>
 
-              <div className="lg:col-span-6">
+              <div className="lg:col-span-6 animate-landing-enter [animation-delay:110ms]">
                 <HeroProductPreview platformName={platformName} />
               </div>
             </div>
@@ -374,8 +438,8 @@ export function PlatformLanding({
         </section>
 
         {/* SECTION 3 — UNIFIED CAPABILITIES MATRIX (Seamless divided surface) */}
-        <section id="capabilities" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-12">
-          <div className="max-w-2xl space-y-3">
+        <section id="capabilities" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-12">
+          <Reveal className="max-w-2xl space-y-3">
             <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
               Why {platformName}
             </p>
@@ -386,41 +450,43 @@ export function PlatformLanding({
               Replace scattered spreadsheets, ad-hoc score collation, and disconnected campus
               setups with structured academic workflows.
             </p>
-          </div>
+          </Reveal>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--border-subtle)] gap-px shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-            {CAPABILITY_MATRIX.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.index}
-                  className="bg-[var(--bg-surface)] p-7 sm:p-8 space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="w-10 h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center text-[var(--text-primary)]">
-                      <Icon className="w-4 h-4" />
+          <Reveal delayMs={60}>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--border-subtle)] gap-px shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+              {CAPABILITY_MATRIX.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.index}
+                    className="group bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)]/55 transition-colors duration-200 p-7 sm:p-8 space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="w-10 h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] group-hover:border-[var(--border-strong)] transition-colors flex items-center justify-center text-[var(--text-primary)]">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <span className="text-xl font-bold font-mono-tabular text-[var(--border-strong)] group-hover:text-[var(--text-muted)] transition-colors select-none">
+                        {item.index}
+                      </span>
                     </div>
-                    <span className="text-xl font-bold font-mono-tabular text-[var(--border-strong)] select-none">
-                      {item.index}
-                    </span>
-                  </div>
 
-                  <div className="space-y-2">
-                    <h3 className="text-base font-bold tracking-tight">{item.title}</h3>
-                    <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-                      {item.description}
-                    </p>
+                    <div className="space-y-2">
+                      <h3 className="text-base font-bold tracking-tight">{item.title}</h3>
+                      <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+                        {item.description}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </Reveal>
         </section>
 
         {/* SECTION 4 — ONE ORGANIZATION, MANY CAMPUSES + 3-STEP FLOW */}
         <section
           id="architecture"
-          className="border-y border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          className="scroll-mt-20 border-y border-[var(--border-subtle)] bg-[var(--bg-surface)]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-24">
             {/* Sub-band A: Staggered Hierarchy Cascade */}
@@ -505,9 +571,9 @@ export function PlatformLanding({
           </div>
         </section>
 
-        {/* SECTION 5 — ROLE WORKSPACE PREVIEW + CLOSING CTA */}
-        <section id="preview" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        {/* SECTION 5 — ROLE WORKSPACE PREVIEW */}
+        <section id="preview" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-10">
+          <Reveal className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-xl space-y-2.5">
               <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
                 Built For Every Role
@@ -542,36 +608,38 @@ export function PlatformLanding({
                 );
               })}
             </div>
-          </div>
+          </Reveal>
 
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2">
-              <div className="flex items-center gap-3">
-                <span className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
-                  {currentShowcase.badge}
-                </span>
-                <h3 className="text-lg sm:text-xl font-bold tracking-tight">
-                  {currentShowcase.heading}
-                </h3>
+          <Reveal delayMs={60}>
+            <div key={activeShowcase} className="space-y-6 animate-panel-swap">
+              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2">
+                <div className="flex items-center gap-3">
+                  <span className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                    {currentShowcase.badge}
+                  </span>
+                  <h3 className="text-lg sm:text-xl font-bold tracking-tight">
+                    {currentShowcase.heading}
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-xl">
+                  {currentShowcase.description}
+                </p>
               </div>
-              <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-xl">
-                {currentShowcase.description}
-              </p>
-            </div>
 
-            {activeShowcase === "org" && <OrganizationShowcaseVisual />}
-            {activeShowcase === "teacher" && <TeacherWorkspaceVisual />}
-            {activeShowcase === "student" && <StudentPortalVisual />}
-          </div>
+              {activeShowcase === "org" && <OrganizationShowcaseVisual />}
+              {activeShowcase === "teacher" && <TeacherWorkspaceVisual />}
+              {activeShowcase === "student" && <StudentPortalVisual />}
+            </div>
+          </Reveal>
         </section>
 
         {/* SECTION 6 — TRANSPARENT PER-TERM PRICING */}
         <section
           id="pricing"
-          className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          className="scroll-mt-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-12">
-            <div className="max-w-2xl space-y-3">
+            <Reveal className="max-w-2xl space-y-3">
               <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
                 Pricing
               </p>
@@ -582,9 +650,10 @@ export function PlatformLanding({
                 No per-teacher seat fees or hidden setup charges. Schools are billed transparently
                 based on enrolled students per active term.
               </p>
-            </div>
+            </Reveal>
 
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--border-subtle)] gap-px shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+            <Reveal delayMs={70}>
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--border-subtle)] gap-px shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-2">
               {/* Standard School Plan */}
               <div className="bg-[var(--bg-surface)] p-7 sm:p-10 flex flex-col justify-between gap-8">
                 <div className="space-y-6">
@@ -677,18 +746,20 @@ export function PlatformLanding({
 
                 <a
                   href="#contact"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[var(--text-primary)] font-semibold text-sm px-5 py-3 transition-colors w-full sm:w-auto self-start"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[var(--text-primary)] font-semibold text-sm px-5 py-3 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 w-full sm:w-auto self-start"
                 >
                   <span>Request Group Pricing</span>
                   <ChevronRight className="w-4 h-4" />
                 </a>
               </div>
             </div>
+            </Reveal>
           </div>
         </section>
 
         {/* CLOSING HIGH-CONTRAST CONTACT US & ONBOARDING BANNER */}
-        <section id="contact" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-20 pb-20 sm:pb-28">
+        <section id="contact" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-20 pb-20 sm:pb-28">
+          <Reveal>
           <div className="relative overflow-hidden rounded-3xl border border-[#1E222B] dark:border-[#363A45] bg-[#08090B] dark:bg-[#111317] text-[#FAF8F3] px-6 py-12 sm:px-14 sm:py-16">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-dot-matrix opacity-45" />
             <div
@@ -808,6 +879,7 @@ export function PlatformLanding({
               </div>
             </div>
           </div>
+          </Reveal>
         </section>
       </main>
 
