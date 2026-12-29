@@ -9,10 +9,12 @@ import type {
   TenantHostContextDto,
 } from "@bolxolve/contracts";
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
   Building2,
+  Layers,
   LockKeyhole,
   LogIn,
   Mail,
@@ -22,11 +24,10 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-react";
-import { AppShell } from "@/components/app-shell";
+import { ElimstacMark } from "@/components/ui/elimstac-mark";
 import {
   PasswordInput,
   PrimaryButton,
-  StatusBadge,
   useAutoFocusFirstField,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
@@ -267,9 +268,12 @@ export function SchoolLoginPortal({
         </div>
       )}
 
-      <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-1.5">
-          <label htmlFor="username" className="block text-xs font-semibold text-[var(--text-primary)]">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+        <div className="space-y-2">
+          <label
+            htmlFor="username"
+            className="block text-[13px] font-semibold text-[var(--text-primary)]"
+          >
             Username, Email, or Admission Number
           </label>
           <input
@@ -281,12 +285,15 @@ export function SchoolLoginPortal({
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="e.g. adaezeokafor, staff@school.com, or ADM-001"
-            className="w-full px-3.5 py-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
+            className="w-full px-4 py-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[15px] font-mono-tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="password" className="block text-xs font-semibold text-[var(--text-primary)]">
+        <div className="space-y-2">
+          <label
+            htmlFor="password"
+            className="block text-[13px] font-semibold text-[var(--text-primary)]"
+          >
             Password
           </label>
           <PasswordInput
@@ -297,7 +304,7 @@ export function SchoolLoginPortal({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password"
-            className="w-full px-3.5 py-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
+            className="w-full px-4 py-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
           />
         </div>
 
@@ -305,14 +312,14 @@ export function SchoolLoginPortal({
           type="submit"
           disabled={submitting}
           style={customButtonStyle}
-          className="w-full py-2.5 text-sm font-semibold shadow-xs"
+          className="w-full py-3 text-[15px] font-semibold shadow-xs"
         >
           <LogIn className="w-4 h-4" />
           <span>{submitting ? "Signing in..." : "Sign In"}</span>
         </PrimaryButton>
       </form>
 
-      <div className="pt-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">
+      <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
         <span className="inline-flex items-center gap-1.5 shrink-0">
           <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)]" />
           <span>Protected Sign-In</span>
@@ -342,37 +349,13 @@ export function SchoolLoginPortal({
     </p>
   );
 
-  // Platform root / platform-mode sign-in keeps clean AppShell auth frame
-  if (!isSchoolHost) {
-    return (
-      <AppShell activeNav="login" hostContext={hostContext}>
-        <div className="max-w-md mx-auto py-8 sm:py-12">
-          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 space-y-5 shadow-sm">
-            {renderSessionNotice()}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <StatusBadge tone="lime">{`${platformName} AUTHENTICATION`}</StatusBadge>
-                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)]" />
-              </div>
-              <h2 className="text-xl font-bold tracking-tight">Sign in to your workspace</h2>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Sign in with your username, staff email, or student admission number.
-              </p>
-            </div>
-            {renderAuthFields()}
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
-
   const themeToggleButton = (
     <button
       type="button"
       onClick={toggleTheme}
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
       title={isDark ? "Switch to Light Theme" : "Switch to Dark Theme"}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium text-[var(--text-secondary)] transition-colors"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium text-[var(--text-secondary)] transition-colors cursor-pointer"
     >
       {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
       <span className="hidden sm:inline">{isDark ? "Light" : "Dark"}</span>
@@ -393,6 +376,146 @@ export function SchoolLoginPortal({
       isDark ? 0.14 : 0.16,
     )}, transparent 62%)`,
   };
+
+  // Platform root / platform-mode sign-in matches the polished Split-Screen experience
+  if (!isSchoolHost) {
+    return (
+      <div className="min-h-screen flex flex-col lg:grid lg:grid-cols-12 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        {/* Mobile Top Identity Bar */}
+        <header className="lg:hidden px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+            <ElimstacMark className="w-8 h-9 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-base font-bold leading-tight truncate">{platformName}</p>
+              <p className="text-[11px] text-[var(--text-muted)] truncate">
+                School Operations &amp; Result Platform
+              </p>
+            </div>
+          </Link>
+          {themeToggleButton}
+        </header>
+
+        {/* Left Panel — Elimstac Platform Identity */}
+        <section
+          aria-label="Platform Identity"
+          className="hidden lg:flex relative lg:col-span-7 flex-col justify-between bg-[var(--bg-surface-container)] lg:min-h-screen overflow-hidden"
+          style={gridBackdropStyle}
+        >
+          <div className="absolute inset-0 pointer-events-none" style={ambientGlowStyle} />
+          <div
+            className="hidden lg:block absolute top-0 left-0 right-0 h-1"
+            style={{ backgroundColor: effectiveAccent }}
+          />
+
+          <div className="relative z-10 w-full max-w-2xl mx-auto px-5 py-6 sm:px-10 sm:py-9 lg:px-12 lg:py-10 flex-1 flex flex-col justify-between gap-8">
+            <div className="hidden lg:flex items-center justify-between gap-4">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-xs text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Website</span>
+              </Link>
+              {hostContext?.hostname && (
+                <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                  {hostContext.hostname}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-6 lg:my-auto py-1">
+              <div className="flex items-center gap-4">
+                <ElimstacMark className="w-12 h-14 sm:w-14 sm:h-16 shrink-0" />
+                <div className="min-w-0 space-y-1">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-none">
+                    {platformName}
+                  </h1>
+                  <p className="text-xs sm:text-sm font-medium text-[var(--text-muted)]">
+                    School Operations &amp; Result Platform
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <h2 className="text-lg sm:text-2xl font-semibold text-[var(--text-secondary)] leading-snug">
+                  One workspace for multi-branch schools &amp; academic portals.
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed max-w-xl">
+                  Sign in to access organization administration, branch operations, teacher result
+                  entry, or your published student portal.
+                </p>
+              </div>
+
+              <div className="hidden sm:grid grid-cols-2 gap-3 pt-2 max-w-lg">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 px-4 py-3.5 flex items-start gap-3">
+                  <Layers className="w-4 h-4 text-[var(--text-primary)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Multi-Branch Control
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      Organizations, sessions &amp; billing
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 px-4 py-3.5 flex items-start gap-3">
+                  <BookOpen className="w-4 h-4 text-[var(--text-primary)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Academic &amp; Results
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      CA workflows, approvals &amp; PDF reports
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden lg:flex items-center justify-between gap-4 pt-4 border-t border-[var(--border-subtle)]/70 text-[11px] text-[var(--text-muted)]">
+              <span>© {new Date().getFullYear()} {platformName}</span>
+              <span>Authorized Platform Access</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Right Panel — Enlarged Clean Form Column (No duplicate logo/name) */}
+        <section
+          aria-label="Workspace Sign In"
+          className="lg:col-span-5 flex flex-col justify-between bg-[var(--bg-surface)] lg:border-l border-t lg:border-t-0 border-[var(--border-subtle)]"
+        >
+          <div className="hidden lg:flex justify-end px-8 pt-6">{themeToggleButton}</div>
+
+          <div className="flex-1 flex items-center justify-center px-5 py-8 sm:px-10 sm:py-12">
+            <div className="w-full max-w-[440px] space-y-6">
+              {renderSessionNotice()}
+
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)]">
+                    Sign in to workspace
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                    Enter your username, staff email, or student admission number.
+                  </p>
+                </div>
+                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-1.5" />
+              </div>
+
+              {renderAuthFields()}
+            </div>
+          </div>
+
+          <footer className="lg:hidden px-5 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50 text-center text-[11px] text-[var(--text-muted)]">
+            <Link href="/" className="hover:underline font-medium">
+              Back to {platformName} Website
+            </Link>
+          </footer>
+          <div className="hidden lg:block h-6" />
+        </section>
+      </div>
+    );
+  }
 
   // ============================================================================
   // LAYOUT OPTION A — SPLIT CAMPUS EXPERIENCE (`SPLIT_SHOWCASE`)
@@ -543,37 +666,19 @@ export function SchoolLoginPortal({
           <div className="hidden lg:flex justify-end px-8 pt-6">{themeToggleButton}</div>
 
           <div className="flex-1 flex items-center justify-center px-5 py-7 sm:px-10 sm:py-10">
-            <div className="w-full max-w-[390px] space-y-5">
+            <div className="w-full max-w-[440px] space-y-6">
               {renderSessionNotice()}
 
-              <div className="space-y-3">
-                <div className="hidden lg:flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <SchoolCrest
-                      logoUrl={hostContext?.organizationLogoUrl}
-                      name={hostContext?.organizationName}
-                      sizeClass="w-9 h-9"
-                      textClass="text-xs"
-                      accentHex={customAccentHex}
-                    />
-                    <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
-                      {hostContext?.organizationName}
-                    </span>
-                  </div>
-                  <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)]">
+                    Portal Sign In
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                    Sign in with your school username, email address, or student admission ID.
+                  </p>
                 </div>
-
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                      Portal Sign In
-                    </h2>
-                    <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-                      Sign in with your school username, email address, or student admission ID.
-                    </p>
-                  </div>
-                  <LockKeyhole className="lg:hidden w-4 h-4 text-[var(--text-muted)] shrink-0 mt-1" />
-                </div>
+                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-1.5" />
               </div>
 
               {renderAuthFields()}
