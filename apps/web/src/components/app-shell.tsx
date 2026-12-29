@@ -15,6 +15,7 @@ import type {
   NotificationItemDto,
   TenantHostContextDto,
 } from "@bolxolve/contracts";
+import { ElimstacMark } from "@/components/ui/elimstac-mark";
 import {
   Activity,
   Award,
@@ -760,12 +761,12 @@ export function AppShell({
               ) : authSchoolName ? (
                 <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
               ) : (
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                <ElimstacMark className="w-6 h-6" />
               )}
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-sm font-bold leading-none tracking-tight truncate">
-                {authSchoolName ?? hostContext?.platformName ?? "BOLXOLVE"}
+                {authSchoolName ?? hostContext?.platformName ?? "Elimstac"}
               </span>
               <span className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 truncate">
                 {authSchoolSubtitle}
@@ -829,7 +830,7 @@ export function AppShell({
                 ) : isSchoolWorkspace ? (
                   <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
                 ) : (
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block" />
+                  <ElimstacMark className="w-6 h-7" />
                 )}
               </div>
               {!collapsed && (
@@ -838,7 +839,7 @@ export function AppShell({
                     <span className="text-sm font-bold leading-none tracking-tight truncate">
                       {isSchoolWorkspace
                         ? account.organizationName ?? "School Portal"
-                        : "BOLXOLVE"}
+                        : "Elimstac"}
                     </span>
                   ) : (
                     <span
@@ -982,13 +983,13 @@ export function AppShell({
                     <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
                   </div>
                 ) : (
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-primary)] inline-block shrink-0" />
+                  <ElimstacMark className="w-6 h-7 shrink-0" />
                 )}
                 <span className="text-sm font-bold truncate">
                   {isSchoolWorkspace
                     ? account?.organizationName ?? "School Portal"
                     : account
-                      ? "BOLXOLVE"
+                      ? "Elimstac"
                       : "Loading..."}
                 </span>
               </div>
@@ -1074,7 +1075,7 @@ export function AppShell({
             <div className="flex items-center gap-1.5 min-w-0">
               {account ? (
                 <span className="text-sm font-semibold tracking-tight truncate">
-                  {account.organizationName ?? "BOLXOLVE Platform"}
+                  {account.organizationName ?? "Elimstac Platform"}
                 </span>
               ) : (
                 <span

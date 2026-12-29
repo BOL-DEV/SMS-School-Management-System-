@@ -203,7 +203,7 @@ export function SchoolLoginPortal({
     hostContext?.portalLayout === "CLASSIC_ACADEMIC"
       ? "MINIMAL_PORTAL"
       : "SPLIT_SHOWCASE";
-  const platformName = hostContext?.platformName || "BOLXOLVE";
+  const platformName = hostContext?.platformName || "Elimstac";
   const platformRootUrl = hostContext?.platformBaseDomain
     ? `https://${hostContext.platformBaseDomain}`
     : "/";

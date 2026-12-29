@@ -43,7 +43,7 @@ export async function getPlatformConfig() {
   if (!config) {
     config = await prisma.platformConfig.create({
       data: {
-        platformName: "BOLXOLVE",
+        platformName: "Elimstac",
         platformBaseDomain: process.env.PLATFORM_BASE_DOMAIN?.trim().toLowerCase() ?? "",
         defaultCurrencyCode: "NGN",
         defaultOrganizationStatus: "ACTIVE",

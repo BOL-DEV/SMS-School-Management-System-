@@ -246,7 +246,7 @@ export default function PlatformAdministratorsPage() {
     <AppShell activeNav="platform-admins" account={account}>
       <PageHeader
         title="Platform Administrators"
-        subtitle="Manage BOLXOLVE platform administration accounts and configure per-user permissions directly."
+        subtitle="Manage Elimstac platform administration accounts and configure per-user permissions directly."
         actions={
           <PrimaryButton
             type="button"
@@ -266,7 +266,7 @@ export default function PlatformAdministratorsPage() {
       />
 
       <SectionCard
-        title={`BOLXOLVE Platform Admins (${admins.length})`}
+        title={`Elimstac Platform Admins (${admins.length})`}
         description="Configure role label and permissions directly when provisioning or editing each administrator."
         noPadding
       >
@@ -276,7 +276,7 @@ export default function PlatformAdministratorsPage() {
           <EmptyState
             icon={<Shield className="w-5 h-5" />}
             title="No platform administrators found"
-            description="Provision a BOLXOLVE administrator above."
+            description="Provision an Elimstac administrator above."
           />
         ) : (
           <>
@@ -371,7 +371,7 @@ export default function PlatformAdministratorsPage() {
         open={createAdminOpen}
         onClose={() => setCreateAdminOpen(false)}
         title="Add Platform Administrator"
-        subtitle="Creates an active BOLXOLVE platform account with its assigned permissions."
+        subtitle="Creates an active Elimstac platform account with its assigned permissions."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleCreateAdmin} autoComplete="off" className="space-y-4">
@@ -415,7 +415,7 @@ export default function PlatformAdministratorsPage() {
                 autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@bolxolve.com"
+                placeholder="admin@elimstac.com"
                 className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
               />
             </div>
@@ -499,7 +499,7 @@ export default function PlatformAdministratorsPage() {
               type="email"
               value={editEmail}
               onChange={(e) => setEditEmail(e.target.value)}
-              placeholder="admin@bolxolve.com"
+              placeholder="admin@elimstac.com"
               className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
             />
           </div>

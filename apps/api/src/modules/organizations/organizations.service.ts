@@ -32,7 +32,7 @@ export async function resolveTenantContextByHost(
   const configRow = await prisma.platformConfig.findFirst({
     select: { platformName: true, platformBaseDomain: true },
   });
-  const platformName = configRow?.platformName?.trim() || "BOLXOLVE";
+  const platformName = configRow?.platformName?.trim() || "Elimstac";
   const baseDomain = (
     configRow?.platformBaseDomain ||
     process.env.PLATFORM_BASE_DOMAIN ||

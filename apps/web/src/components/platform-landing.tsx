@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { ElimstacMark } from "@/components/ui/elimstac-mark";
 import {
   HeroProductPreview,
   OrganizationShowcaseVisual,
@@ -149,7 +150,7 @@ export function PlatformLanding({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeShowcase, setActiveShowcase] = useState<ShowcaseTabId>("org");
 
-  const platformName = initialHostContext?.platformName || "BOLXOLVE";
+  const platformName = initialHostContext?.platformName || "Elimstac";
   const configuredBaseDomain = initialHostContext?.platformBaseDomain?.trim() || null;
 
   useEffect(() => {
@@ -188,9 +189,7 @@ export function PlatformLanding({
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)]/80 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#08090B] dark:bg-[#CDF22B] text-[#CDF22B] dark:text-[#08090B] flex items-center justify-center font-bold text-sm shrink-0 shadow-xs">
-              B
-            </div>
+            <ElimstacMark className="w-7 h-8 shrink-0" />
             <span className="text-base font-bold tracking-tight truncate">{platformName}</span>
           </Link>
 
@@ -609,9 +608,7 @@ export function PlatformLanding({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-[var(--text-muted)]">
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5 text-[var(--text-primary)] font-bold text-sm">
-              <div className="w-7 h-7 rounded-lg bg-[#08090B] dark:bg-[#CDF22B] text-[#CDF22B] dark:text-[#08090B] flex items-center justify-center font-bold text-xs">
-                B
-              </div>
+              <ElimstacMark className="w-6 h-7 shrink-0" />
               <span>{platformName}</span>
             </div>
             <p className="max-w-sm leading-relaxed">

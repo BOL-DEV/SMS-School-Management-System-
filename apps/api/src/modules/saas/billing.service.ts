@@ -1292,7 +1292,7 @@ export async function getOrganizationBillingOverview(
           branch: c.branch,
           termEnrollmentChargeId: c.termEnrollmentChargeId,
           issuedAt: c.createdAt,
-          issuedBy: isPlatform ? c.issuedBy : { fullName: "BOLXOLVE Platform Administration" },
+          issuedBy: isPlatform ? c.issuedBy : { fullName: "Elimstac Platform Administration" },
         })),
         payments: payments.map((pay) => ({
           id: pay.id,

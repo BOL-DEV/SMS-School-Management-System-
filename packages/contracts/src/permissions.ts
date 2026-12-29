@@ -140,7 +140,7 @@ export const PLATFORM_PERMISSION_DEFINITIONS: ScopedPermissionDefinition[] = [
   {
     key: PERMISSIONS.PLATFORM_ADMINS_MANAGE,
     label: "Manage Platform Administrators",
-    description: "Create, edit permissions, suspend and reset passwords for BOLXOLVE admins",
+    description: "Create, edit permissions, suspend and reset passwords for Elimstac admins",
     group: "Administrators",
   },
 ];

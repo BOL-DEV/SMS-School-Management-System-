@@ -26,7 +26,7 @@ export default function PlatformConfigurationPage() {
   const [saving, setSaving] = useState(false);
   const { setError, setNotice } = useFeedback();
 
-  const [platformName, setPlatformName] = useState("BOLXOLVE");
+  const [platformName, setPlatformName] = useState("Elimstac");
   const [supportEmail, setSupportEmail] = useState("");
   const [platformBaseDomain, setPlatformBaseDomain] = useState("");
   const [defaultOrgStatus, setDefaultOrgStatus] = useState<"ACTIVE" | "SETUP">("ACTIVE");
@@ -191,7 +191,7 @@ export default function PlatformConfigurationPage() {
                     type="email"
                     value={supportEmail}
                     onChange={(e) => setSupportEmail(e.target.value)}
-                    placeholder="support@bolxolve.com"
+                    placeholder="support@elimstac.com"
                     className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
                   />
                 </div>

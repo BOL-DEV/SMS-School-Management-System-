@@ -13,6 +13,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
+import { ElimstacMark } from "@/components/ui/elimstac-mark";
 import { StatusBadge } from "@/components/ui/stitch-primitives";
 
 export type ShowcaseTabId = "org" | "teacher" | "student";
@@ -48,9 +49,7 @@ export function HeroProductPreview({ platformName }: { platformName: string }) {
           className="hidden sm:flex w-12 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 py-3.5 flex-col items-center justify-between"
         >
           <div className="space-y-3 flex flex-col items-center">
-            <div className="w-7 h-7 rounded-lg bg-[#08090B] dark:bg-[#CDF22B] text-[#CDF22B] dark:text-[#08090B] flex items-center justify-center font-bold text-xs">
-              B
-            </div>
+            <ElimstacMark className="w-7 h-8" />
             <div className="w-8 h-8 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] flex items-center justify-center shadow-xs">
               <LayoutDashboard className="w-4 h-4" />
             </div>

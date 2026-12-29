@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "BOLXOLVE School Management Platform",
+  title: "Elimstac School Management Platform",
   description:
-    "Multi-tenant Nigerian K-12 academic, result, cumulative & SaaS school operations platform.",
+    "Multi-tenant academic operations, result processing, signed report cards & branded school portals.",
 };
 
 const BOOTSTRAP_THEME_SCRIPT = `

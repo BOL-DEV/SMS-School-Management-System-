@@ -79,7 +79,7 @@ export default function PlatformOverviewPage() {
     <AppShell activeNav="platform" account={account}>
       <PageHeader
         title="Platform Overview"
-        subtitle="Real-time operational health, tenant populations, commercial receivables, and recent administrative activity across BOLXOLVE."
+        subtitle="Real-time operational health, tenant populations, commercial receivables, and recent administrative activity across Elimstac."
         actions={
           <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <Link href="/platform/billing">
