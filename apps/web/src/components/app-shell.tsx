@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import type {
   AuthAccountDto,
   NotificationItemDto,
@@ -41,6 +48,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
+import { PageLoadingState } from "@/components/ui/stitch-primitives";
 import { getContrastInkHex, getHoverAccentHex, safeHexAccent } from "@/lib/theme-colors";
 
 export type AppShellNavId =
@@ -198,24 +206,41 @@ export function AppShell({
         ? safeHexAccent(hostContext.portalAccentColor)
         : null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     const rootStyle = document.documentElement.style;
+    const storageKey =
+      typeof window !== "undefined" ? `bolxolve_org_accent:${window.location.host}` : null;
+
+    // While account is still loading for authenticated workspaces, ensure any cached org accent stays active
+    if (!account && activeNav !== "login" && activeNav !== "change-password") {
+      if (storageKey) {
+        const cachedHex = safeHexAccent(window.localStorage.getItem(storageKey));
+        if (cachedHex) {
+          rootStyle.setProperty("--brand-primary", cachedHex);
+          rootStyle.setProperty("--brand-primary-hover", getHoverAccentHex(cachedHex));
+          rootStyle.setProperty("--brand-primary-ink", getContrastInkHex(cachedHex));
+        }
+      }
+      return;
+    }
+
     if (resolvedOrgAccent) {
       rootStyle.setProperty("--brand-primary", resolvedOrgAccent);
       rootStyle.setProperty("--brand-primary-hover", getHoverAccentHex(resolvedOrgAccent));
       rootStyle.setProperty("--brand-primary-ink", getContrastInkHex(resolvedOrgAccent));
+      if (storageKey && account && account.scopeType !== "PLATFORM") {
+        window.localStorage.setItem(storageKey, resolvedOrgAccent);
+      }
     } else {
       rootStyle.removeProperty("--brand-primary");
       rootStyle.removeProperty("--brand-primary-hover");
       rootStyle.removeProperty("--brand-primary-ink");
+      if (storageKey && account) {
+        window.localStorage.removeItem(storageKey);
+      }
     }
-    return () => {
-      rootStyle.removeProperty("--brand-primary");
-      rootStyle.removeProperty("--brand-primary-hover");
-      rootStyle.removeProperty("--brand-primary-ink");
-    };
-  }, [resolvedOrgAccent]);
+  }, [account, activeNav, resolvedOrgAccent]);
 
   useEffect(() => {
     let active = true;
@@ -790,7 +815,12 @@ export function AppShell({
           <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 overflow-hidden">
               <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
-                {isSchoolWorkspace && account?.organizationLogoUrl ? (
+                {!account ? (
+                  <span
+                    className="w-4 h-4 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] animate-pulse inline-block"
+                    aria-hidden="true"
+                  />
+                ) : isSchoolWorkspace && account.organizationLogoUrl ? (
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
@@ -936,7 +966,12 @@ export function AppShell({
           <aside className="relative z-10 w-[260px] bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] flex flex-col">
             <div className="h-[56px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
               <div className="flex items-center gap-2 min-w-0">
-                {isSchoolWorkspace && account?.organizationLogoUrl ? (
+                {!account ? (
+                  <span
+                    className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] animate-pulse inline-block shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : isSchoolWorkspace && account.organizationLogoUrl ? (
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
@@ -1247,7 +1282,7 @@ export function AppShell({
         </header>
 
         <main className="flex-1 w-full max-w-[1380px] mx-auto px-3 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-          {children}
+          {!account ? <PageLoadingState label="Loading workspace..." /> : children}
         </main>
       </div>
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type {
@@ -148,6 +148,18 @@ export function SchoolLoginPortal({
           deviceLabel: "web-browser",
         }),
       });
+      if (typeof window !== "undefined") {
+        const storageKey = `bolxolve_org_accent:${window.location.host}`;
+        const accColor =
+          result.account.scopeType !== "PLATFORM"
+            ? safeHexAccent(result.account.organizationAccentColor)
+            : null;
+        if (accColor) {
+          window.localStorage.setItem(storageKey, accColor);
+        } else {
+          window.localStorage.removeItem(storageKey);
+        }
+      }
       toast.success(`Signed in as ${result.account.fullName}.`);
       router.push(routePathForAccount(result.account));
     } catch (err) {
@@ -165,24 +177,27 @@ export function SchoolLoginPortal({
   const customAccentHex = safeHexAccent(hostContext?.portalAccentColor);
   const effectiveAccent = customAccentHex ?? "#CDF22B";
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     const rootStyle = document.documentElement.style;
+    const storageKey =
+      typeof window !== "undefined" ? `bolxolve_org_accent:${window.location.host}` : null;
     if (customAccentHex) {
       rootStyle.setProperty("--brand-primary", customAccentHex);
       rootStyle.setProperty("--brand-primary-hover", getHoverAccentHex(customAccentHex));
       rootStyle.setProperty("--brand-primary-ink", getContrastInkHex(customAccentHex));
-    } else {
+      if (storageKey) {
+        window.localStorage.setItem(storageKey, customAccentHex);
+      }
+    } else if (hostContext) {
       rootStyle.removeProperty("--brand-primary");
       rootStyle.removeProperty("--brand-primary-hover");
       rootStyle.removeProperty("--brand-primary-ink");
+      if (storageKey) {
+        window.localStorage.removeItem(storageKey);
+      }
     }
-    return () => {
-      rootStyle.removeProperty("--brand-primary");
-      rootStyle.removeProperty("--brand-primary-hover");
-      rootStyle.removeProperty("--brand-primary-ink");
-    };
-  }, [customAccentHex]);
+  }, [customAccentHex, hostContext]);
   const layout: "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" =
     hostContext?.portalLayout === "MINIMAL_PORTAL" ||
     hostContext?.portalLayout === "CLASSIC_ACADEMIC"
