@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd ../.. && npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/web run build"
+}

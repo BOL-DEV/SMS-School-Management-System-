@@ -1,6 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
+import { readStorageObject, storeStorageObject } from "../_shared/object-storage.js";
 
 const FALLBACK_SIGNING_KEY = randomBytes(32).toString("hex");
 
@@ -10,26 +9,6 @@ function getSigningSecret(): string {
     process.env.SESSION_SECRET?.trim() ||
     FALLBACK_SIGNING_KEY
   );
-}
-
-function getStorageRoot(): string {
-  return process.env.REPORT_STORAGE_DIR ?? path.resolve(process.cwd(), ".storage");
-}
-
-function resolveContainedStoragePath(storageKey: string): {
-  normalizedKey: string;
-  fullPath: string;
-} {
-  const normalizedKey = storageKey.replace(/^\/+/, "");
-  if (!normalizedKey || normalizedKey.includes("\0")) {
-    throw new Error("Invalid report storage key");
-  }
-  const rootDir = path.resolve(getStorageRoot());
-  const fullPath = path.resolve(rootDir, normalizedKey);
-  if (!fullPath.startsWith(`${rootDir}${path.sep}`)) {
-    throw new Error("Invalid report storage path outside storage root");
-  }
-  return { normalizedKey, fullPath };
 }
 
 function escapePdfText(input: string): string {
@@ -85,15 +64,11 @@ export async function storeReportPdfArtifact(
   storageKey: string,
   buffer: Buffer,
 ): Promise<{ storageKey: string; sizeBytes: number }> {
-  const { normalizedKey, fullPath } = resolveContainedStoragePath(storageKey);
-  await fs.mkdir(path.dirname(fullPath), { recursive: true });
-  await fs.writeFile(fullPath, buffer);
-  return { storageKey: normalizedKey, sizeBytes: buffer.byteLength };
+  return storeStorageObject(storageKey, buffer, "application/pdf");
 }
 
 export async function readReportPdfArtifact(storageKey: string): Promise<Buffer> {
-  const { fullPath } = resolveContainedStoragePath(storageKey);
-  return fs.readFile(fullPath);
+  return readStorageObject(storageKey);
 }
 
 export const MAX_SIGNED_DOWNLOAD_TTL_SECONDS = 300;

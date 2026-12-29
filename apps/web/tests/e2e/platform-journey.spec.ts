@@ -192,10 +192,10 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
 
   // Verify Class Teacher tabs are cleanly separated: Students (bio profile), Subjects (add/remove), Results (cumulative + sheets)
   await page.goto("/teacher/classes");
-  await page.getByRole("button", { name: "View Profile" }).first().click();
-  await expect(page.getByText("Student Bio & Enrollment Record")).toBeVisible();
+  await page.getByRole("button", { name: "Edit Profile" }).first().click();
+  await expect(page.getByRole("button", { name: "Save Changes" })).toBeVisible();
   await expect(page.getByText("Class Result Records")).toHaveCount(0);
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).first().click();
 
   await page.getByRole("button", { name: /^Subjects \(/i }).click();
   await page.getByRole("button", { name: "Add Subject" }).first().click();
@@ -322,7 +322,7 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.getByRole("button", { name: /^Domains \(/i }).click();
   await expect(page.getByText(/Default Platform Subdomain/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Register Domain / Subdomain" }).click();
-  await expect(page.getByText(/Target Branch/i)).toBeVisible();
+  await expect(page.getByText(/Target Scope/i)).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("button", { name: /^Organization Activity \(/i }).click();
@@ -469,10 +469,14 @@ test("Slice 9 E2E: dual-theme parity and full cross-portal workflow", async ({ p
   await page.locator('form input[type="date"]').first().fill("2028-09-01");
   await page.locator('form input[type="date"]').nth(1).fill("2029-07-31");
   await page.locator("form").getByRole("button", { name: "Create Session" }).click();
-  await expect(page.getByText("2028/2029 E2E").first()).toBeVisible();
-  await page.getByRole("button", { name: "Delete", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "2028/2029 E2E" })).toBeVisible();
+  await page
+    .locator("div.space-y-3")
+    .filter({ has: page.getByRole("heading", { name: "2028/2029 E2E" }) })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
   await page.getByRole("button", { name: "Delete Session" }).click();
-  await expect(page.getByText("2028/2029 E2E")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "2028/2029 E2E" })).toHaveCount(0);
 
   // Deleted academic session is logged in Branch Activity AND Organization Activity
   await page.getByRole("button", { name: "Branch Activity" }).click();

@@ -59,11 +59,11 @@ export default function OrganizationBillingPage() {
     );
     if (billRes) {
       setBilling(billRes);
-      if (billRes.availablePaymentProviders.some((p) => p.providerCode === "SIMULATED_CHECKOUT")) {
-        setPayProvider((prev) =>
-          prev === "MANUAL_BANK_TRANSFER" ? "SIMULATED_CHECKOUT" : prev,
-        );
-      }
+      setPayProvider((prev) =>
+        billRes.availablePaymentProviders.some((p) => p.providerCode === prev)
+          ? prev
+          : billRes.availablePaymentProviders[0]?.providerCode ?? prev,
+      );
       setSelectedPeriodIds((prev) => {
         const validPrev = prev.filter((id) => billRes.periods.some((p) => p.id === id));
         if (validPrev.length > 0) return validPrev;

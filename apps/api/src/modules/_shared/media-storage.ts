@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { ERROR_CODES, type UploadImageAssetDto } from "@bolxolve/contracts";
 import { ApiHttpError } from "../../middleware/error-handler.js";
+import { readStorageObject, storeStorageObject } from "./object-storage.js";
 
 const MAX_IMAGE_BYTES = 1_500_000;
 const ALLOWED_CATEGORIES = new Set(["avatars", "logos", "signatures"]);
 const SAFE_FILENAME_PATTERN = /^[a-zA-Z0-9._-]+\.(?:png|jpg|jpeg|webp)$/;
 
-function getMediaRoot(): string {
-  const base = process.env.REPORT_STORAGE_DIR ?? path.resolve(process.cwd(), ".storage");
-  return path.join(base, "school-platform", "media");
+function mediaStorageKey(category: string, fileName: string): string {
+  return `school-platform/media/${category}/${fileName}`;
 }
 
 function extensionForMime(mimeType: UploadImageAssetDto["mimeType"]): string {
@@ -80,9 +78,7 @@ export async function storeMediaImage(
   const ext = extensionForMime(input.mimeType);
   const safeOwner = ownerId.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) || "asset";
   const fileName = `${safeOwner}-${randomUUID().slice(0, 8)}.${ext}`;
-  const targetDir = path.join(getMediaRoot(), category);
-  await fs.mkdir(targetDir, { recursive: true });
-  await fs.writeFile(path.join(targetDir, fileName), buffer);
+  await storeStorageObject(mediaStorageKey(category, fileName), buffer, input.mimeType);
 
   return `/api/v1/media/${category}/${fileName}`;
 }
@@ -95,9 +91,8 @@ export async function readMediaImage(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Media file not found");
   }
 
-  const fullPath = path.join(getMediaRoot(), category, filename);
   try {
-    const buffer = await fs.readFile(fullPath);
+    const buffer = await readStorageObject(mediaStorageKey(category, filename));
     return {
       buffer,
       mimeType: mimeTypeForFilename(filename),

@@ -23,6 +23,7 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed/permissions.ts",
+    "db:bootstrap:admin": "tsx prisma/seed/super-admin.ts",
     "db:seed:demo": "tsx prisma/seed/local-demo.ts",
     "test:db": "node --test tests/*.test.mjs",
     "verify:static": "node scripts/verify-stage8.mjs",

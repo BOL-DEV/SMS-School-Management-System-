@@ -26,6 +26,7 @@
     "db:migrate:deploy": "npm --workspace=@bolxolve/database run db:migrate:deploy",
     "db:migrate:status": "npm --workspace=@bolxolve/database run db:migrate:status",
     "db:seed": "npm --workspace=@bolxolve/database run db:seed",
+    "db:bootstrap:admin": "npm --workspace=@bolxolve/database run db:bootstrap:admin",
     "db:seed:demo": "npm --workspace=@bolxolve/database run db:seed:demo",
     "db:verify:dr": "npm --workspace=@bolxolve/database run verify:dr"
   }

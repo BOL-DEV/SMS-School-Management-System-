@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd ../.. && npm run db:generate && npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/database run build && npm --workspace=@bolxolve/api run build",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ]
+}
