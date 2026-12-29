@@ -6,13 +6,16 @@ import type { AuthAccountDto, TenantHostContextDto } from "@bolxolve/contracts";
 import {
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   ChevronRight,
+  Copy,
   CreditCard,
   FileCheck2,
   Globe,
   GraduationCap,
   Layers,
+  Mail,
   Menu,
   Moon,
   ShieldCheck,
@@ -34,8 +37,8 @@ import { apiFetch, routePathForAccount } from "@/lib/api-client";
 const NAV_LINKS = [
   { href: "#capabilities", label: "Capabilities" },
   { href: "#architecture", label: "How it works" },
-  { href: "#preview", label: "Product Preview" },
-  { href: "#for-schools", label: "School Portals" },
+  { href: "#pricing", label: "Pricing" },
+  { href: "#contact", label: "Contact Us" },
 ] as const;
 
 const CAPABILITY_MATRIX = [
@@ -152,6 +155,26 @@ export function PlatformLanding({
 
   const platformName = initialHostContext?.platformName || "Elimstac";
   const configuredBaseDomain = initialHostContext?.platformBaseDomain?.trim() || null;
+  const supportEmail = initialHostContext?.contactEmail?.trim() || null;
+  const standardPriceMinor = initialHostContext?.standardPriceMinor ?? null;
+  const standardCurrency = initialHostContext?.standardCurrencyCode || "NGN";
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  const formattedStandardPrice =
+    standardPriceMinor !== null && standardPriceMinor > 0
+      ? (() => {
+          const major = standardPriceMinor / 100;
+          try {
+            return new Intl.NumberFormat("en-NG", {
+              style: "currency",
+              currency: standardCurrency,
+              maximumFractionDigits: Number.isInteger(major) ? 0 : 2,
+            }).format(major);
+          } catch {
+            return `${standardCurrency} ${major.toLocaleString()}`;
+          }
+        })()
+      : null;
 
   useEffect(() => {
     const saved = window.localStorage.getItem("bolxolve_theme");
@@ -188,9 +211,9 @@ export function PlatformLanding({
       {/* SECTION 1 — STICKY FROSTED NAVIGATION */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)]/80 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <ElimstacMark className="w-7 h-8 shrink-0" />
-            <span className="text-base font-bold tracking-tight truncate">{platformName}</span>
+          <Link href="/" className="flex items-center gap-3 min-w-0">
+            <ElimstacMark className="w-9 h-10 shrink-0" />
+            <span className="text-xl font-bold tracking-[-0.02em] truncate">{platformName}</span>
           </Link>
 
           <nav
@@ -542,8 +565,130 @@ export function PlatformLanding({
           </div>
         </section>
 
-        {/* CLOSING HIGH-CONTRAST DOT-MATRIX CTA BANNER */}
-        <section id="for-schools" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 sm:pb-28">
+        {/* SECTION 6 — TRANSPARENT PER-TERM PRICING */}
+        <section
+          id="pricing"
+          className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 space-y-12">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                Pricing
+              </p>
+              <h2 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] leading-[1.08]">
+                Simple per-student, per-term billing
+              </h2>
+              <p className="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed">
+                No per-teacher seat fees or hidden setup charges. Schools are billed transparently
+                based on enrolled students per active term.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--border-subtle)] gap-px shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+              {/* Standard School Plan */}
+              <div className="bg-[var(--bg-surface)] p-7 sm:p-10 flex flex-col justify-between gap-8">
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                      Standard Campus
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[var(--brand-primary)] text-[var(--brand-primary-ink)] text-[10px] font-mono-tabular font-bold uppercase tracking-wider">
+                      Per-Term
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-3xl sm:text-4xl font-bold font-mono-tabular tracking-tight">
+                        {formattedStandardPrice ?? "Per Active Student"}
+                      </span>
+                      {formattedStandardPrice && (
+                        <span className="text-xs sm:text-sm text-[var(--text-muted)] font-medium">
+                          / active student · per term
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-2 leading-relaxed">
+                      Full academic workflow and portal access for independent schools or individual
+                      campuses.
+                    </p>
+                  </div>
+
+                  <ul className="space-y-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)]">
+                    {[
+                      "Unlimited teachers, classes, arms & subjects",
+                      "Class Teacher & Subject Teacher entry workflows",
+                      "Branch review, approvals & signed A4 PDF reports",
+                      "Organization-branded portal & student record history",
+                    ].map((feature) => (
+                      <li key={feature} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[var(--status-success)] shrink-0 mt-0.5" />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <a
+                  href="#contact"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-5 py-3 transition-colors w-full sm:w-auto self-start"
+                >
+                  <span>Contact Us to Get Started</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              </div>
+
+              {/* Multi-Campus / Group Plan */}
+              <div className="bg-[var(--bg-canvas)]/55 p-7 sm:p-10 flex flex-col justify-between gap-8">
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                      Multi-Branch &amp; Custom
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-mono-tabular font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      School Groups
+                    </span>
+                  </div>
+
+                  <div>
+                    <p className="text-3xl sm:text-4xl font-bold tracking-tight">
+                      Custom Group Rate
+                    </p>
+                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-2 leading-relaxed">
+                      Negotiated per-student agreements and consolidated billing across Primary,
+                      Secondary, and Annex campuses.
+                    </p>
+                  </div>
+
+                  <ul className="space-y-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)]">
+                    {[
+                      "Volume discounts or custom organization pricing",
+                      "Consolidated group invoices, credits & payment ledger",
+                      "Dedicated branch custom domains & subdomain routing",
+                      "Guided organization & branch configuration support",
+                    ].map((feature) => (
+                      <li key={feature} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[var(--status-success)] shrink-0 mt-0.5" />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <a
+                  href="#contact"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[var(--text-primary)] font-semibold text-sm px-5 py-3 transition-colors w-full sm:w-auto self-start"
+                >
+                  <span>Request Group Pricing</span>
+                  <ChevronRight className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* CLOSING HIGH-CONTRAST CONTACT US & ONBOARDING BANNER */}
+        <section id="contact" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-20 pb-20 sm:pb-28">
           <div className="relative overflow-hidden rounded-3xl border border-[#1E222B] dark:border-[#363A45] bg-[#08090B] dark:bg-[#111317] text-[#FAF8F3] px-6 py-12 sm:px-14 sm:py-16">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-dot-matrix opacity-45" />
             <div
@@ -551,52 +696,115 @@ export function PlatformLanding({
               className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full bg-[#CDF22B]/15 blur-3xl"
             />
 
-            <div className="relative max-w-2xl space-y-6">
-              <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[#CDF22B]">
-                School Portals &amp; Access
-              </p>
+            <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              <div className="lg:col-span-7 space-y-6">
+                <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-[0.16em] text-[#CDF22B]">
+                  Contact Us
+                </p>
 
-              <h2 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] leading-[1.06]">
-                Ready to unify your campuses?
-              </h2>
+                <h2 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] leading-[1.06]">
+                  Ready to onboard your school?
+                </h2>
 
-              <p className="text-sm sm:text-base text-[#B3B8C2] leading-relaxed">
-                Access your organization workspace or visit your school&apos;s dedicated portal
-                {configuredBaseDomain
-                  ? ` (such as yourschool.${configuredBaseDomain} or your custom domain)`
-                  : " (via your custom school domain or platform login)"}
-                .
-              </p>
+                <p className="text-sm sm:text-base text-[#B3B8C2] leading-relaxed max-w-xl">
+                  Reach out to our team to provision your organization, configure branch workflows,
+                  or set up your school&apos;s dedicated custom domain
+                  {configuredBaseDomain
+                    ? ` (or yourschool.${configuredBaseDomain})`
+                    : ""}
+                  .
+                </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href={authHref}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-6 py-3 transition-colors"
-                >
-                  <span>{account ? "Open Dashboard" : "Sign In to Platform"}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <a
-                  href="#preview"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-[#FAF8F3] font-semibold text-sm px-6 py-3 transition-colors"
-                >
-                  Explore workspaces
-                </a>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {supportEmail ? (
+                    <a
+                      href={`mailto:${supportEmail}?subject=${encodeURIComponent(`${platformName} School Onboarding Inquiry`)}`}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-6 py-3 transition-colors"
+                    >
+                      <Mail className="w-4 h-4" />
+                      <span>Contact Our Team</span>
+                    </a>
+                  ) : (
+                    <Link
+                      href={authHref}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#CDF22B] hover:bg-[#DAF84D] text-[#08090B] font-semibold text-sm px-6 py-3 transition-colors"
+                    >
+                      <span>{account ? "Open Dashboard" : "Sign In to Platform"}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
+
+                  {supportEmail && (
+                    <Link
+                      href={authHref}
+                      className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-[#FAF8F3] font-semibold text-sm px-6 py-3 transition-colors"
+                    >
+                      <span>{account ? "Open Dashboard" : "Sign In to Portal"}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
+                </div>
               </div>
 
-              <div className="pt-2 flex flex-wrap gap-x-6 gap-y-2 text-xs text-[#B3B8C2]">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#CDF22B]" />
-                  Organization-branded portals
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#CDF22B]" />
-                  Signed PDF report cards
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#CDF22B]" />
-                  Per-term billing ledgers
-                </span>
+              {/* Structured Contact Details Panel */}
+              <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-white/[0.04] divide-y divide-white/10 text-xs sm:text-sm">
+                <div className="p-5 flex items-start justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#CDF22B]">
+                      Onboarding &amp; Support Email
+                    </p>
+                    <p className="font-semibold text-[#FAF8F3] truncate">
+                      {supportEmail ?? "Configured via Platform Administration"}
+                    </p>
+                  </div>
+                  {supportEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(supportEmail).then(() => {
+                          setCopiedEmail(true);
+                          setTimeout(() => setCopiedEmail(false), 2000);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-[11px] font-medium text-[#FAF8F3] shrink-0 cursor-pointer"
+                    >
+                      {copiedEmail ? (
+                        <>
+                          <Check className="w-3 h-3 text-[#CDF22B]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-5 space-y-1">
+                  <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#9CA3AF]">
+                    What To Share
+                  </p>
+                  <p className="text-xs text-[#B3B8C2] leading-relaxed">
+                    School or organization name, number of branches, and preferred portal domain.
+                  </p>
+                </div>
+
+                <div className="p-5 space-y-1">
+                  <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#9CA3AF]">
+                    Existing Schools
+                  </p>
+                  <p className="text-xs text-[#B3B8C2] leading-relaxed">
+                    Staff, teachers, and students can sign in directly through your school&apos;s
+                    branded domain or via{" "}
+                    <Link href={authHref} className="text-[#CDF22B] hover:underline font-semibold">
+                      {authLabel}
+                    </Link>
+                    .
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -607,8 +815,8 @@ export function PlatformLanding({
       <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-[var(--text-muted)]">
           <div className="md:col-span-5 space-y-3">
-            <div className="flex items-center gap-2.5 text-[var(--text-primary)] font-bold text-sm">
-              <ElimstacMark className="w-6 h-7 shrink-0" />
+            <div className="flex items-center gap-3 text-[var(--text-primary)] font-bold text-lg tracking-[-0.02em]">
+              <ElimstacMark className="w-8 h-9 shrink-0" />
               <span>{platformName}</span>
             </div>
             <p className="max-w-sm leading-relaxed">
@@ -632,8 +840,8 @@ export function PlatformLanding({
                 <a href="#architecture" className="hover:text-[var(--text-primary)] transition-colors">
                   How it works
                 </a>
-                <a href="#preview" className="hover:text-[var(--text-primary)] transition-colors">
-                  Product Preview
+                <a href="#pricing" className="hover:text-[var(--text-primary)] transition-colors">
+                  Pricing
                 </a>
               </div>
             </div>
@@ -669,11 +877,11 @@ export function PlatformLanding({
 
             <div className="space-y-2.5">
               <p className="text-[11px] font-mono-tabular font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Access
+                Get Started
               </p>
               <div className="flex flex-col gap-2">
-                <a href="#for-schools" className="hover:text-[var(--text-primary)] transition-colors">
-                  School Portals
+                <a href="#contact" className="hover:text-[var(--text-primary)] transition-colors">
+                  Contact Us
                 </a>
                 <Link
                   href={authHref}

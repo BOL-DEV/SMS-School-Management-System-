@@ -30,9 +30,15 @@ export async function resolveTenantContextByHost(
   const prisma = getPrismaClient();
 
   const configRow = await prisma.platformConfig.findFirst({
-    select: { platformName: true, platformBaseDomain: true },
+    select: {
+      platformName: true,
+      platformBaseDomain: true,
+      supportEmail: true,
+      defaultCurrencyCode: true,
+    },
   });
   const platformName = configRow?.platformName?.trim() || "Elimstac";
+  const defaultCurrency = configRow?.defaultCurrencyCode?.trim() || "NGN";
   const baseDomain = (
     configRow?.platformBaseDomain ||
     process.env.PLATFORM_BASE_DOMAIN ||
@@ -176,11 +182,26 @@ export async function resolveTenantContextByHost(
     }
   }
 
+  const now = new Date();
+  const activeStandardRate = await prisma.platformPricingRate.findFirst({
+    where: {
+      currencyCode: defaultCurrency,
+      status: "ACTIVE",
+      effectiveFrom: { lte: now },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+    },
+    orderBy: { effectiveFrom: "desc" },
+    select: { unitAmountMinor: true, currencyCode: true },
+  });
+
   return {
     hostname,
     mode: "PLATFORM",
     platformName,
     ...(baseDomain ? { platformBaseDomain: baseDomain } : {}),
+    contactEmail: configRow?.supportEmail?.trim() || null,
+    standardPriceMinor: activeStandardRate ? Number(activeStandardRate.unitAmountMinor) : null,
+    standardCurrencyCode: activeStandardRate?.currencyCode ?? defaultCurrency,
     organizationId: null,
     organizationSlug: null,
     organizationName: null,

@@ -88,6 +88,8 @@ export const tenantHostContextSchema = z.object({
   mode: z.enum(["PLATFORM", "ORGANIZATION", "BRANCH"]),
   platformName: z.string().optional(),
   platformBaseDomain: z.string().optional(),
+  standardPriceMinor: z.number().int().nonnegative().nullable().optional(),
+  standardCurrencyCode: z.string().nullable().optional(),
   organizationId: z.string().uuid().nullable(),
   organizationSlug: z.string().nullable(),
   organizationName: z.string().nullable(),
