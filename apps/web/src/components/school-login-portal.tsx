@@ -10,6 +10,8 @@ import type {
 } from "@bolxolve/contracts";
 import {
   ArrowRight,
+  Award,
+  BookOpen,
   Building2,
   LockKeyhole,
   LogIn,
@@ -33,6 +35,82 @@ import { useFeedback } from "@/components/ui/toast";
 function safeHexAccent(color?: string | null): string | null {
   if (!color) return null;
   return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : null;
+}
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Returns WCAG-safe high-contrast text color (#08090B or #FAF8F3)
+ * for any solid organization accent color fill.
+ */
+function getContrastInkHex(hex: string): string {
+  const { r, g, b } = hexToRgb(hex);
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return luminance > 0.34 ? "#08090B" : "#FAF8F3";
+}
+
+function getOrganizationInitials(name?: string | null): string {
+  if (!name?.trim()) return "";
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((w) => !/^(of|the|and|for)$/i.test(w));
+  if (words.length >= 2) {
+    return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
+  }
+  return name.trim().slice(0, 2).toUpperCase();
+}
+
+function SchoolCrest({
+  logoUrl,
+  name,
+  sizeClass = "w-14 h-14",
+  textClass = "text-lg",
+  accentHex,
+}: {
+  logoUrl?: string | null;
+  name?: string | null;
+  sizeClass?: string;
+  textClass?: string;
+  accentHex?: string | null;
+}) {
+  const initials = getOrganizationInitials(name);
+  return (
+    <div
+      className={`${sizeClass} rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center overflow-hidden shrink-0 shadow-xs`}
+      style={accentHex ? { borderColor: hexToRgba(accentHex, 0.38) } : undefined}
+    >
+      {logoUrl ? (
+        <img
+          src={logoUrl}
+          alt={`${name ?? "School"} logo`}
+          className="w-full h-full object-cover"
+        />
+      ) : initials ? (
+        <span className={`${textClass} font-bold tracking-tight text-[var(--text-primary)]`}>
+          {initials}
+        </span>
+      ) : (
+        <Building2 className="w-5 h-5 text-[var(--text-muted)]" />
+      )}
+    </div>
+  );
 }
 
 export function SchoolLoginPortal({
@@ -107,112 +185,76 @@ export function SchoolLoginPortal({
   };
 
   const isSchoolHost = Boolean(hostContext?.organizationId);
-  const accentHex = safeHexAccent(hostContext?.portalAccentColor);
+  const customAccentHex = safeHexAccent(hostContext?.portalAccentColor);
+  const effectiveAccent = customAccentHex ?? "#CDF22B";
   const layout = hostContext?.portalLayout ?? "SPLIT_SHOWCASE";
   const platformName = hostContext?.platformName || "BOLXOLVE";
   const platformRootUrl = hostContext?.platformBaseDomain
     ? `https://${hostContext.platformBaseDomain}`
     : "/";
 
-  const accentStyle: CSSProperties | undefined = accentHex
+  const customButtonStyle: CSSProperties | undefined = customAccentHex
     ? {
-        backgroundColor: accentHex,
-        color: "#0F172A",
-        borderColor: accentHex,
+        backgroundColor: customAccentHex,
+        color: getContrastInkHex(customAccentHex),
+        borderColor: customAccentHex,
       }
     : undefined;
 
-  const loginFormCard = (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 space-y-5 shadow-sm">
-      {existingAccount && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-[var(--text-muted)]">
-            Signed in as <strong className="text-[var(--text-primary)]">{existingAccount.fullName}</strong>
-          </span>
-          <Link
-            href={routePathForAccount(existingAccount)}
-            className="inline-flex items-center gap-1 font-semibold underline hover:opacity-80"
-          >
-            <span>Open Workspace</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      )}
+  const portalLabel =
+    hostContext?.mode === "BRANCH" && hostContext.branchName
+      ? `${hostContext.branchName} Campus`
+      : "Official Academic Portal";
 
-      {(!isSchoolHost || layout === "MINIMAL_PORTAL") && (
-        <div className="space-y-3">
-          {isSchoolHost ? (
-            <div className="flex items-center gap-3 pb-1">
-              <div className="w-11 h-11 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
-                {hostContext?.organizationLogoUrl ? (
-                  <img
-                    src={hostContext.organizationLogoUrl}
-                    alt={`${hostContext.organizationName ?? "School"} logo`}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Building2 className="w-5 h-5 text-[var(--text-muted)]" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-bold uppercase tracking-wider bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
-                    style={accentStyle}
-                  >
-                    {hostContext?.mode === "BRANCH" && hostContext.branchName
-                      ? `${hostContext.branchName} PORTAL`
-                      : "SCHOOL PORTAL"}
-                  </span>
-                  <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                </div>
-                <p className="text-sm font-bold truncate mt-1">
-                  {hostContext?.organizationName}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2">
-              <StatusBadge tone="lime">{`${platformName} AUTHENTICATION`}</StatusBadge>
-              <LockKeyhole className="w-4 h-4 text-[var(--text-muted)]" />
-            </div>
-          )}
-          <div>
-            <h2 className="text-lg font-bold tracking-tight">
-              {isSchoolHost && hostContext?.portalHeadline
-                ? hostContext.portalHeadline
-                : "Sign in to your workspace"}
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed mt-1">
-              {isSchoolHost && hostContext?.portalDescription
-                ? hostContext.portalDescription
-                : "Sign in with your username, staff email, or student admission number."}
-            </p>
-          </div>
-        </div>
-      )}
+  const portalHeadline =
+    hostContext?.portalHeadline?.trim() ||
+    (isSchoolHost
+      ? `Welcome to ${hostContext?.organizationName ?? "our school"} Portal`
+      : "Sign in to your workspace");
 
-      {isSchoolHost && layout !== "MINIMAL_PORTAL" && (
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight">Portal Sign In</h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Enter your staff, teacher, admin, or student credentials.
-            </p>
-          </div>
-          <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-        </div>
-      )}
+  const portalDescription =
+    hostContext?.portalDescription?.trim() ||
+    "Access published term and annual results, assessment records, and academic workflows securely from one place.";
 
+  const contactItems = [
+    hostContext?.locationLabel && { icon: MapPin, text: hostContext.locationLabel },
+    hostContext?.contactPhone && { icon: Phone, text: hostContext.contactPhone },
+    hostContext?.contactEmail && { icon: Mail, text: hostContext.contactEmail },
+  ].filter(Boolean) as Array<{ icon: typeof MapPin; text: string }>;
+
+  const renderSessionNotice = () => {
+    if (!existingAccount) return null;
+    return (
+      <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-[var(--text-muted)]">
+          Signed in as{" "}
+          <strong className="text-[var(--text-primary)]">{existingAccount.fullName}</strong>
+        </span>
+        <Link
+          href={routePathForAccount(existingAccount)}
+          className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+        >
+          <span>Open Workspace</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
+    );
+  };
+
+  const renderAuthFields = () => (
+    <>
       {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--status-error)]">
+        <div
+          role="alert"
+          className="rounded-[var(--radius-md)] border border-[var(--status-error)]/40 bg-[var(--status-error-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--status-error)]"
+        >
           {error}
         </div>
       )}
 
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
-          <label htmlFor="username" className="block text-xs font-semibold">
+          <label htmlFor="username" className="block text-xs font-semibold text-[var(--text-primary)]">
             Username, Email, or Admission Number
           </label>
           <input
@@ -223,13 +265,13 @@ export function SchoolLoginPortal({
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="e.g. adaezeokafor, staff@school.com, or BOLP-001"
-            className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--brand-secondary)]"
+            placeholder="e.g. adaezeokafor, staff@school.com, or ADM-001"
+            className="w-full px-3.5 py-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="password" className="block text-xs font-semibold">
+          <label htmlFor="password" className="block text-xs font-semibold text-[var(--text-primary)]">
             Password
           </label>
           <PasswordInput
@@ -240,148 +282,226 @@ export function SchoolLoginPortal({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password"
-            className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm focus:outline-none focus:border-[var(--brand-secondary)]"
+            className="w-full px-3.5 py-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/45 focus:border-[var(--border-strong)] transition-shadow"
           />
         </div>
 
         <PrimaryButton
           type="submit"
-          disabled={submitting || !username.trim() || !password}
-          style={accentStyle}
-          className="w-full py-2.5 text-sm"
+          disabled={submitting}
+          style={customButtonStyle}
+          className="w-full py-2.5 text-sm font-semibold shadow-xs"
         >
           <LogIn className="w-4 h-4" />
           <span>{submitting ? "Signing in..." : "Sign In"}</span>
         </PrimaryButton>
       </form>
 
-      <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-        <span className="inline-flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Protected Sign-In
+      <div className="pt-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1.5 shrink-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)]" />
+          <span>Protected Sign-In</span>
         </span>
-        {hostContext && (
-          <span className="font-mono-tabular truncate max-w-[190px]">
-            {hostContext.hostname}
-          </span>
+        {hostContext?.hostname && (
+          <span className="font-mono-tabular truncate text-right">{hostContext.hostname}</span>
         )}
       </div>
-    </div>
+    </>
+  );
+
+  const renderAttribution = (align: "left" | "center" = "center") => (
+    <p
+      className={`text-[11px] text-[var(--text-muted)] ${
+        align === "center" ? "text-center" : "text-left"
+      }`}
+    >
+      Powered by{" "}
+      <a
+        href={platformRootUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline-offset-2 hover:underline"
+      >
+        {platformName}
+      </a>
+    </p>
   );
 
   // Platform root / platform-mode sign-in keeps clean AppShell auth frame
   if (!isSchoolHost) {
     return (
       <AppShell activeNav="login" hostContext={hostContext}>
-        <div className="max-w-md mx-auto py-8 sm:py-12">{loginFormCard}</div>
+        <div className="max-w-md mx-auto py-8 sm:py-12">
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 space-y-5 shadow-sm">
+            {renderSessionNotice()}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <StatusBadge tone="lime">{`${platformName} AUTHENTICATION`}</StatusBadge>
+                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)]" />
+              </div>
+              <h2 className="text-xl font-bold tracking-tight">Sign in to your workspace</h2>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Sign in with your username, staff email, or student admission number.
+              </p>
+            </div>
+            {renderAuthFields()}
+          </div>
+        </div>
       </AppShell>
     );
   }
 
-  const schoolBrandHeader = (
-    <div className="flex items-center gap-3.5">
-      <div className="w-14 h-14 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
-        {hostContext?.organizationLogoUrl ? (
-          <img
-            src={hostContext.organizationLogoUrl}
-            alt={`${hostContext.organizationName ?? "School"} logo`}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Building2 className="w-6 h-6 text-[var(--text-muted)]" />
-        )}
-      </div>
-      <div className="min-w-0">
-        <span
-          className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-bold uppercase tracking-wider bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
-          style={accentStyle}
-        >
-          {hostContext?.mode === "BRANCH" && hostContext.branchName
-            ? hostContext.branchName
-            : "Official Academic Portal"}
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1.5 leading-tight">
-          {hostContext?.organizationName}
-        </h1>
-      </div>
-    </div>
+  const themeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      title={isDark ? "Switch to Light Theme" : "Switch to Dark Theme"}
+      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-xs font-medium text-[var(--text-secondary)] transition-colors"
+    >
+      {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+      <span className="hidden sm:inline">{isDark ? "Light" : "Dark"}</span>
+    </button>
   );
 
-  const contactItems = [
-    hostContext?.locationLabel && { icon: MapPin, text: hostContext.locationLabel },
-    hostContext?.contactPhone && { icon: Phone, text: hostContext.contactPhone },
-    hostContext?.contactEmail && { icon: Mail, text: hostContext.contactEmail },
-  ].filter(Boolean) as Array<{ icon: typeof MapPin; text: string }>;
+  // Subtle architectural grid background (works crisply in both Soft Ivory light & Midnight Black dark)
+  const gridBackdropStyle: CSSProperties = {
+    backgroundImage: `radial-gradient(${
+      isDark ? "rgba(255,255,255,0.06)" : "rgba(8,9,11,0.06)"
+    } 1px, transparent 1px)`,
+    backgroundSize: "24px 24px",
+  };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Minimal White-Label School Top Strip */}
-      <header className="h-[56px] px-4 sm:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden shrink-0">
-            {hostContext?.organizationLogoUrl ? (
-              <img
-                src={hostContext.organizationLogoUrl}
-                alt={`${hostContext.organizationName ?? "School"} logo`}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-bold leading-none truncate">
-              {hostContext?.organizationName}
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-              {hostContext?.mode === "BRANCH" && hostContext.branchName
-                ? `${hostContext.branchName} Portal`
-                : "Academic & Result Portal"}
-            </p>
-          </div>
-        </div>
+  const ambientGlowStyle: CSSProperties = {
+    background: `radial-gradient(620px circle at 20% 15%, ${hexToRgba(
+      effectiveAccent,
+      isDark ? 0.14 : 0.16,
+    )}, transparent 62%)`,
+  };
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-          className="p-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)]"
+  // ============================================================================
+  // LAYOUT OPTION A — SPLIT CAMPUS EXPERIENCE (`SPLIT_SHOWCASE`)
+  // ============================================================================
+  if (layout === "SPLIT_SHOWCASE") {
+    return (
+      <div className="min-h-screen flex flex-col lg:grid lg:grid-cols-12 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        {/* Mobile Top Identity Bar (compact so form is immediately accessible) */}
+        <header className="lg:hidden px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <SchoolCrest
+              logoUrl={hostContext?.organizationLogoUrl}
+              name={hostContext?.organizationName}
+              sizeClass="w-9 h-9"
+              textClass="text-xs"
+              accentHex={customAccentHex}
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-bold leading-tight truncate">
+                {hostContext?.organizationName}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)] truncate">{portalLabel}</p>
+            </div>
+          </div>
+          {themeToggleButton}
+        </header>
+
+        {/* Left Panel — Coherent School Identity Column */}
+        <section
+          aria-label="School Identity"
+          className="relative lg:col-span-7 flex flex-col justify-between bg-[var(--bg-surface-container)] lg:min-h-screen overflow-hidden"
+          style={gridBackdropStyle}
         >
-          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
-      </header>
+          <div className="absolute inset-0 pointer-events-none" style={ambientGlowStyle} />
+          <div
+            className="hidden lg:block absolute top-0 left-0 right-0 h-1"
+            style={{ backgroundColor: effectiveAccent }}
+          />
 
-      <main className="flex-1 flex items-center justify-center px-4 sm:px-8 py-8 sm:py-12">
-        {layout === "SPLIT_SHOWCASE" ? (
-          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div
-              className="lg:col-span-7 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 sm:p-10 space-y-6"
-              style={
-                accentHex
-                  ? { borderTopWidth: "4px", borderTopColor: accentHex }
-                  : undefined
-              }
-            >
-              {schoolBrandHeader}
+          <div className="relative z-10 w-full max-w-2xl mx-auto px-5 py-6 sm:px-10 sm:py-9 lg:px-12 lg:py-10 flex-1 flex flex-col justify-between gap-8">
+            {/* Desktop Top Lockup */}
+            <div className="hidden lg:flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-xs">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: effectiveAccent }}
+                />
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {portalLabel}
+                </span>
+              </div>
+              {hostContext?.hostname && (
+                <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                  {hostContext.hostname}
+                </span>
+              )}
+            </div>
 
-              <div className="space-y-3">
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-                  {hostContext?.portalHeadline ||
-                    `Welcome to ${hostContext?.organizationName ?? "our"} Digital Campus`}
+            {/* Centerpiece School Story */}
+            <div className="space-y-5 lg:my-auto py-1">
+              <div className="flex items-start sm:items-center gap-4">
+                <SchoolCrest
+                  logoUrl={hostContext?.organizationLogoUrl}
+                  name={hostContext?.organizationName}
+                  sizeClass="w-14 h-14 sm:w-16 sm:h-16"
+                  textClass="text-lg sm:text-xl"
+                  accentHex={customAccentHex}
+                />
+                <div className="min-w-0 space-y-1">
+                  <span className="lg:hidden inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: effectiveAccent }}
+                    />
+                    {portalLabel}
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.15] break-words">
+                    {hostContext?.organizationName}
+                  </h1>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <h2 className="text-base sm:text-xl font-semibold text-[var(--text-secondary)] leading-snug">
+                  {portalHeadline}
                 </h2>
-                <p className="text-sm text-[var(--text-muted)] leading-relaxed max-w-xl">
-                  {hostContext?.portalDescription ||
-                    "Sign in to check published term & annual results, view continuous assessment records, and stay updated with your school branch."}
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed max-w-xl">
+                  {portalDescription}
                 </p>
               </div>
 
+              {/* Clean Institutional Portal Pillars */}
+              <div className="hidden sm:grid grid-cols-2 gap-3 pt-2 max-w-lg">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 px-3.5 py-3 flex items-start gap-2.5">
+                  <Award className="w-4 h-4 text-[var(--text-primary)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Published Reports
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      Term &amp; annual student transcripts
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 px-3.5 py-3 flex items-start gap-2.5">
+                  <BookOpen className="w-4 h-4 text-[var(--text-primary)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Academic Workspace
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      Staff, teacher &amp; branch access
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               {contactItems.length > 0 && (
-                <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap gap-x-5 gap-y-2 text-xs text-[var(--text-muted)]">
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap gap-x-5 gap-y-2 text-xs text-[var(--text-muted)]">
                   {contactItems.map((item) => {
                     const Icon = item.icon;
                     return (
                       <span key={item.text} className="inline-flex items-center gap-1.5">
-                        <Icon className="w-3.5 h-3.5" />
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
                         <span>{item.text}</span>
                       </span>
                     );
@@ -390,82 +510,215 @@ export function SchoolLoginPortal({
               )}
             </div>
 
-            <div className="lg:col-span-5">{loginFormCard}</div>
-          </div>
-        ) : layout === "CLASSIC_ACADEMIC" ? (
-          <div className="w-full max-w-xl space-y-6">
-            <div
-              className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7 text-center space-y-3"
-              style={
-                accentHex
-                  ? { borderTopWidth: "4px", borderTopColor: accentHex }
-                  : undefined
-              }
-            >
-              <div className="w-16 h-16 mx-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center overflow-hidden">
-                {hostContext?.organizationLogoUrl ? (
-                  <img
-                    src={hostContext.organizationLogoUrl}
-                    alt={`${hostContext.organizationName ?? "School"} logo`}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Building2 className="w-7 h-7 text-[var(--text-muted)]" />
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <span
-                  className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-bold uppercase tracking-wider bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]"
-                  style={accentStyle}
-                >
-                  {hostContext?.mode === "BRANCH" && hostContext.branchName
-                    ? hostContext.branchName
-                    : "Academic & Result Portal"}
-                </span>
-                <h1 className="text-2xl font-bold tracking-tight">
-                  {hostContext?.organizationName}
-                </h1>
-                {hostContext?.portalHeadline && (
-                  <p className="text-sm font-semibold">{hostContext.portalHeadline}</p>
-                )}
-                <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                  {hostContext?.portalDescription ||
-                    "Authorized access for school administrators, teachers, and students."}
-                </p>
-              </div>
-              {contactItems.length > 0 && (
-                <div className="pt-2 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[11px] text-[var(--text-muted)]">
-                  {contactItems.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <span key={item.text} className="inline-flex items-center gap-1">
-                        <Icon className="w-3 h-3" />
-                        <span>{item.text}</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
+            {/* Desktop Footer Attribution on Left Panel */}
+            <div className="hidden lg:flex items-center justify-between gap-4 pt-4 border-t border-[var(--border-subtle)]/70">
+              {renderAttribution("left")}
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Authorized Tenant Access
+              </span>
             </div>
-
-            {loginFormCard}
           </div>
-        ) : (
-          <div className="w-full max-w-md">{loginFormCard}</div>
-        )}
-      </main>
+        </section>
 
-      <footer className="py-4 px-4 text-center text-[11px] text-[var(--text-muted)] border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/50">
-        Powered by{" "}
-        <a
-          href={platformRootUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold text-[var(--text-primary)] underline-offset-2 hover:underline"
+        {/* Right Panel — Seamless Dedicated Sign-In Column */}
+        <section
+          aria-label="Portal Sign In"
+          className="lg:col-span-5 flex flex-col justify-between bg-[var(--bg-surface)] lg:border-l border-t lg:border-t-0 border-[var(--border-subtle)]"
         >
-          {platformName}
-        </a>
-      </footer>
+          <div className="hidden lg:flex justify-end px-8 pt-6">{themeToggleButton}</div>
+
+          <div className="flex-1 flex items-center justify-center px-5 py-7 sm:px-10 sm:py-10">
+            <div className="w-full max-w-[390px] space-y-5">
+              {renderSessionNotice()}
+
+              <div className="space-y-3">
+                <div className="hidden lg:flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <SchoolCrest
+                      logoUrl={hostContext?.organizationLogoUrl}
+                      name={hostContext?.organizationName}
+                      sizeClass="w-9 h-9"
+                      textClass="text-xs"
+                      accentHex={customAccentHex}
+                    />
+                    <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                      {hostContext?.organizationName}
+                    </span>
+                  </div>
+                  <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                      Portal Sign In
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+                      Sign in with your school username, email address, or student admission ID.
+                    </p>
+                  </div>
+                  <LockKeyhole className="lg:hidden w-4 h-4 text-[var(--text-muted)] shrink-0 mt-1" />
+                </div>
+              </div>
+
+              {renderAuthFields()}
+            </div>
+          </div>
+
+          <footer className="lg:hidden px-5 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/50">
+            {renderAttribution("center")}
+          </footer>
+          <div className="hidden lg:block h-6" />
+        </section>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // LAYOUT OPTION B — COMPACT SCHOOL PORTAL EXPERIENCE (`MINIMAL_PORTAL` & `CLASSIC_ACADEMIC`)
+  // ============================================================================
+  const isClassicBanner = layout === "CLASSIC_ACADEMIC";
+  const compactAmbientStyle: CSSProperties = {
+    backgroundImage: `radial-gradient(640px circle at 50% 18%, ${hexToRgba(
+      effectiveAccent,
+      isDark ? 0.13 : 0.14,
+    )}, transparent 62%), radial-gradient(${
+      isDark ? "rgba(255,255,255,0.05)" : "rgba(8,9,11,0.05)"
+    } 1px, transparent 1px)`,
+    backgroundSize: "100% 100%, 24px 24px",
+  };
+
+  return (
+    <div
+      className="min-h-screen flex flex-col justify-between bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      style={compactAmbientStyle}
+    >
+      {/* Restrained School Header Bar */}
+      <header className="h-[56px] px-4 sm:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 backdrop-blur-xs flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <SchoolCrest
+            logoUrl={hostContext?.organizationLogoUrl}
+            name={hostContext?.organizationName}
+            sizeClass="w-8 h-8"
+            textClass="text-xs"
+            accentHex={customAccentHex}
+          />
+          <div className="min-w-0">
+            <p className="text-sm font-bold leading-none truncate">
+              {hostContext?.organizationName}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">{portalLabel}</p>
+          </div>
+        </div>
+        {themeToggleButton}
+      </header>
+
+      {/* Compact Unified Portal Composition */}
+      <main className="flex-1 flex items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
+        <div
+          className={`w-full ${
+            isClassicBanner ? "max-w-[580px]" : "max-w-[520px]"
+          } space-y-4`}
+        >
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-md overflow-hidden">
+            {/* Accent Top Rule */}
+            <div className="h-1 w-full" style={{ backgroundColor: effectiveAccent }} />
+
+            {/* Integrated School Identity Zone */}
+            {isClassicBanner ? (
+              <div className="px-6 py-6 sm:px-8 bg-[var(--bg-surface-container)]/75 border-b border-[var(--border-subtle)] text-center space-y-3">
+                <div className="flex justify-center">
+                  <SchoolCrest
+                    logoUrl={hostContext?.organizationLogoUrl}
+                    name={hostContext?.organizationName}
+                    sizeClass="w-14 h-14 sm:w-16 sm:h-16"
+                    textClass="text-lg"
+                    accentHex={customAccentHex}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: effectiveAccent }}
+                    />
+                    <span>{portalLabel}</span>
+                  </div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                    {hostContext?.organizationName}
+                  </h1>
+                  <p className="text-xs sm:text-sm font-medium text-[var(--text-secondary)]">
+                    {portalHeadline}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
+                    {portalDescription}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="px-6 py-5 sm:px-7 bg-[var(--bg-surface-container)]/75 border-b border-[var(--border-subtle)] flex items-center gap-3.5">
+                <SchoolCrest
+                  logoUrl={hostContext?.organizationLogoUrl}
+                  name={hostContext?.organizationName}
+                  sizeClass="w-12 h-12"
+                  textClass="text-sm"
+                  accentHex={customAccentHex}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: effectiveAccent }}
+                    />
+                    <span className="truncate">{portalLabel}</span>
+                  </div>
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] truncate">
+                    {hostContext?.organizationName}
+                  </h1>
+                  <p className="text-xs text-[var(--text-muted)] line-clamp-2 leading-snug">
+                    {portalHeadline}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Integrated Authentication Form Surface */}
+            <div className="p-6 sm:p-7 space-y-4">
+              {renderSessionNotice()}
+
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
+                    Sign in to portal
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Enter your username, staff email, or student admission number.
+                  </p>
+                </div>
+                <LockKeyhole className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+              </div>
+
+              {renderAuthFields()}
+            </div>
+
+            {contactItems.length > 0 && (
+              <div className="px-6 py-3 sm:px-7 bg-[var(--bg-surface-container)]/50 border-t border-[var(--border-subtle)] flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[11px] text-[var(--text-muted)]">
+                {contactItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <span key={item.text} className="inline-flex items-center gap-1">
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span>{item.text}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {renderAttribution("center")}
+        </div>
+      </main>
     </div>
   );
 }

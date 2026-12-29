@@ -475,18 +475,18 @@ export default function OrganizationSettingsPage() {
                     [
                       {
                         id: "SPLIT_SHOWCASE",
-                        title: "Split Showcase",
-                        desc: "School identity & story on the left, clean sign-in form on the right.",
+                        title: "Split Campus Experience",
+                        desc: "Full two-panel composition with school identity column and integrated sign-in pane.",
                       },
                       {
                         id: "CLASSIC_ACADEMIC",
                         title: "Classic Academic",
-                        desc: "Top institutional banner & motto above a framed portal login card.",
+                        desc: "Framed institutional crest banner above an integrated sign-in surface.",
                       },
                       {
                         id: "MINIMAL_PORTAL",
-                        title: "Minimal Portal",
-                        desc: "Focused compact sign-in card anchored under your school crest.",
+                        title: "Compact School Portal",
+                        desc: "Unified centered portal card with school header strip and fast focused sign-in.",
                       },
                     ] as const
                   ).map((preset) => {
