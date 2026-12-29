@@ -127,10 +127,8 @@ test("Slice 9: SlidingWindowRateLimiter and /auth/login throttle repeated abusiv
 
 test("Pre-release security: SIMULATED_CHECKOUT webhook and adapter are disabled in production", async () => {
   const prevNodeEnv = process.env.NODE_ENV;
-  const prevAllowSim = process.env.ALLOW_SIMULATED_BILLING;
   try {
     process.env.NODE_ENV = "production";
-    delete process.env.ALLOW_SIMULATED_BILLING;
 
     assert.throws(() => getPaymentProviderAdapter("SIMULATED_CHECKOUT"), {
       status: 403,
@@ -145,11 +143,6 @@ test("Pre-release security: SIMULATED_CHECKOUT webhook and adapter are disabled 
     assert.equal(webhookRes.status, 403);
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
-    if (prevAllowSim !== undefined) {
-      process.env.ALLOW_SIMULATED_BILLING = prevAllowSim;
-    } else {
-      delete process.env.ALLOW_SIMULATED_BILLING;
-    }
   }
 });
 

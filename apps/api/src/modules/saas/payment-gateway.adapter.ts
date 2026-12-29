@@ -166,7 +166,7 @@ export function unregisterPaymentProviderAdapter(providerCode: string): void {
 }
 
 export function isSimulatedCheckoutEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_SIMULATED_BILLING === "true";
+  return process.env.NODE_ENV !== "production";
 }
 
 export function getPaymentProviderAdapter(providerCode: string): BillingPaymentProviderAdapter {

@@ -5,17 +5,11 @@ import path from "node:path";
 const FALLBACK_SIGNING_KEY = randomBytes(32).toString("hex");
 
 function getSigningSecret(): string {
-  const configured =
-    process.env.REPORT_SIGNING_SECRET?.trim() || process.env.SESSION_SECRET?.trim();
-  if (configured) {
-    return configured;
-  }
-  if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "REPORT_SIGNING_SECRET or SESSION_SECRET must be set in production environments",
-    );
-  }
-  return FALLBACK_SIGNING_KEY;
+  return (
+    process.env.REPORT_SIGNING_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    FALLBACK_SIGNING_KEY
+  );
 }
 
 function getStorageRoot(): string {
