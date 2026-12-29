@@ -19,9 +19,15 @@ async function proxyToApi(
     forwardHeaders.set(key, value);
   }
 
-  const incomingHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const rawHost =
+    process.env.TRUST_PROXY === "true"
+      ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+      : (request.headers.get("host") ?? request.headers.get("x-forwarded-host"));
+  const incomingHost = rawHost?.split(",")[0]?.trim();
   if (incomingHost) {
     forwardHeaders.set("x-forwarded-host", incomingHost);
+  } else {
+    forwardHeaders.delete("x-forwarded-host");
   }
 
   const method = request.method.toUpperCase();

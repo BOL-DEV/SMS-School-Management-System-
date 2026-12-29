@@ -9,8 +9,15 @@ import {
 import {
   createSignedReportDownloadPath,
   MAX_SIGNED_DOWNLOAD_TTL_SECONDS,
+  readReportPdfArtifact,
+  storeReportPdfArtifact,
   verifySignedReportDownload,
 } from "../dist/modules/reports/pdf-storage.js";
+import {
+  renderReportCardPdf,
+  sanitizeAndValidateCustomPdfScript,
+} from "../dist/modules/reports/report-pdf-renderer.js";
+import { getPaymentProviderAdapter } from "../dist/modules/saas/payment-gateway.adapter.js";
 import { loginRateLimiter, SlidingWindowRateLimiter } from "../dist/security/rate-limit.js";
 import { HttpSessionClient, startEphemeralTestServer } from "./helpers/http-fixture.mjs";
 
@@ -116,4 +123,79 @@ test("Slice 9: SlidingWindowRateLimiter and /auth/login throttle repeated abusiv
   assert.equal(throttled.status, 429);
   assert.equal(throttled.data?.error?.code, "RATE_LIMITED");
   loginRateLimiter.clearAll();
+});
+
+test("Pre-release security: SIMULATED_CHECKOUT webhook and adapter are disabled in production", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAllowSim = process.env.ALLOW_SIMULATED_BILLING;
+  try {
+    process.env.NODE_ENV = "production";
+    delete process.env.ALLOW_SIMULATED_BILLING;
+
+    assert.throws(() => getPaymentProviderAdapter("SIMULATED_CHECKOUT"), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
+
+    const client = new HttpSessionClient(ctx.baseUrl);
+    const webhookRes = await client.request("POST", "/api/v1/saas/webhooks/SIMULATED_CHECKOUT", {
+      paymentReference: "PAY-FORGED-001",
+      outcome: "SUCCEEDED",
+    });
+    assert.equal(webhookRes.status, 403);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevAllowSim !== undefined) {
+      process.env.ALLOW_SIMULATED_BILLING = prevAllowSim;
+    } else {
+      delete process.env.ALLOW_SIMULATED_BILLING;
+    }
+  }
+});
+
+test("Pre-release security: pdf-storage blocks path traversal and VM sandbox blocks Function constructor escapes", async () => {
+  await assert.rejects(
+    () => storeReportPdfArtifact("../../outside-secret.pdf", Buffer.from("bad")),
+    /outside storage root/i,
+  );
+  await assert.rejects(
+    () => readReportPdfArtifact("../outside-secret.pdf"),
+    /outside storage root/i,
+  );
+
+  assert.throws(
+    () => sanitizeAndValidateCustomPdfScript("const r = Reflect.get({}, 'x');"),
+    /prohibited pattern/i,
+  );
+
+  await assert.rejects(
+    () =>
+      renderReportCardPdf(
+        {
+          scope: "TERM",
+          school: { organizationName: "Test", branchName: "Main" },
+          sessionName: "2026/2027",
+          periodLabel: "First Term",
+          student: { admissionNumber: "ADM-1", fullName: "Ada Obi", className: "JSS 1" },
+          summary: {
+            overallAverage: 80,
+            showSubjectPosition: false,
+            showClassPosition: false,
+            subjectCount: 0,
+          },
+          subjects: [],
+          templateDefinition: {
+            mode: "custom",
+            customPdfScript: `
+              function renderReportCardPDF(doc) {
+                const Ctor = doc["con" + "structor"]["con" + "structor"];
+                return Ctor("return 1")();
+              }
+            `,
+          },
+        },
+        { throwOnCustomError: true },
+      ),
+    /code generation from strings disallowed|Error/i,
+  );
 });

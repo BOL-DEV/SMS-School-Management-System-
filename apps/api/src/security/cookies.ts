@@ -29,16 +29,23 @@ export function parseCookieHeader(headerValue: string | undefined): Record<strin
   return cookies;
 }
 
+function shouldUseSecureCookies(): boolean {
+  if (process.env.COOKIE_SECURE !== undefined) {
+    return process.env.COOKIE_SECURE === "true";
+  }
+  return process.env.NODE_ENV === "production";
+}
+
 export function setSessionCookies(
   res: Response,
   sessionToken: string,
   csrfToken: string,
   expiresAt: Date,
 ): void {
-  const isProd = process.env.NODE_ENV === "production";
+  const isSecure = shouldUseSecureCookies();
   res.cookie(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
-    secure: isProd,
+    secure: isSecure,
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
@@ -46,7 +53,7 @@ export function setSessionCookies(
 
   res.cookie(CSRF_COOKIE_NAME, csrfToken, {
     httpOnly: false,
-    secure: isProd,
+    secure: isSecure,
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
@@ -54,16 +61,16 @@ export function setSessionCookies(
 }
 
 export function clearSessionCookies(res: Response): void {
-  const isProd = process.env.NODE_ENV === "production";
+  const isSecure = shouldUseSecureCookies();
   res.clearCookie(SESSION_COOKIE_NAME, {
     httpOnly: true,
-    secure: isProd,
+    secure: isSecure,
     sameSite: "lax",
     path: "/",
   });
   res.clearCookie(CSRF_COOKIE_NAME, {
     httpOnly: false,
-    secure: isProd,
+    secure: isSecure,
     sameSite: "lax",
     path: "/",
   });

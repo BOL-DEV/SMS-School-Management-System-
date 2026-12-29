@@ -5,11 +5,37 @@ import path from "node:path";
 const FALLBACK_SIGNING_KEY = randomBytes(32).toString("hex");
 
 function getSigningSecret(): string {
-  return process.env.REPORT_SIGNING_SECRET ?? process.env.SESSION_SECRET ?? FALLBACK_SIGNING_KEY;
+  const configured =
+    process.env.REPORT_SIGNING_SECRET?.trim() || process.env.SESSION_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "REPORT_SIGNING_SECRET or SESSION_SECRET must be set in production environments",
+    );
+  }
+  return FALLBACK_SIGNING_KEY;
 }
 
 function getStorageRoot(): string {
   return process.env.REPORT_STORAGE_DIR ?? path.resolve(process.cwd(), ".storage");
+}
+
+function resolveContainedStoragePath(storageKey: string): {
+  normalizedKey: string;
+  fullPath: string;
+} {
+  const normalizedKey = storageKey.replace(/^\/+/, "");
+  if (!normalizedKey || normalizedKey.includes("\0")) {
+    throw new Error("Invalid report storage key");
+  }
+  const rootDir = path.resolve(getStorageRoot());
+  const fullPath = path.resolve(rootDir, normalizedKey);
+  if (!fullPath.startsWith(`${rootDir}${path.sep}`)) {
+    throw new Error("Invalid report storage path outside storage root");
+  }
+  return { normalizedKey, fullPath };
 }
 
 function escapePdfText(input: string): string {
@@ -65,16 +91,14 @@ export async function storeReportPdfArtifact(
   storageKey: string,
   buffer: Buffer,
 ): Promise<{ storageKey: string; sizeBytes: number }> {
-  const normalizedKey = storageKey.replace(/^\/+/, "");
-  const fullPath = path.join(getStorageRoot(), normalizedKey);
+  const { normalizedKey, fullPath } = resolveContainedStoragePath(storageKey);
   await fs.mkdir(path.dirname(fullPath), { recursive: true });
   await fs.writeFile(fullPath, buffer);
   return { storageKey: normalizedKey, sizeBytes: buffer.byteLength };
 }
 
 export async function readReportPdfArtifact(storageKey: string): Promise<Buffer> {
-  const normalizedKey = storageKey.replace(/^\/+/, "");
-  const fullPath = path.join(getStorageRoot(), normalizedKey);
+  const { fullPath } = resolveContainedStoragePath(storageKey);
   return fs.readFile(fullPath);
 }
 

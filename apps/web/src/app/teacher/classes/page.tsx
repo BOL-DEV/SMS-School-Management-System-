@@ -838,6 +838,7 @@ function TeacherClassesContent() {
                 <InlineResultSheet
                   sheetId={selectedSheetSubject.sheetId}
                   classSubjectId={selectedSheetSubject.classSubjectId}
+                  academicTermId={workspace?.activeTerm?.id}
                   subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
                   allowEdit={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
                   canOpenIfMissing={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
@@ -968,6 +969,7 @@ function TeacherClassesContent() {
                   <InlineResultSheet
                     sheetId={selectedSheetSubject.sheetId}
                     classSubjectId={selectedSheetSubject.classSubjectId}
+                    academicTermId={workspace?.activeTerm?.id}
                     subjectLabel={`${selectedSheetSubject.subjectName} · ${activeAssignment.schoolClass.name}`}
                     allowEdit={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}
                     canOpenIfMissing={Boolean(workspace?.activeTerm) && canEditSubjectSheet(selectedSheetSubject.classSubjectId)}

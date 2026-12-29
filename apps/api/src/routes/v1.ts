@@ -4,6 +4,7 @@ import { healthResponseSchema, type HealthResponseDto } from "@bolxolve/contract
 import { createModuleRegistry } from "../modules/index.js";
 import { readMediaImage } from "../modules/_shared/media-storage.js";
 import { resolveTenantContextByHost } from "../modules/organizations/organizations.service.js";
+import { extractEffectiveRequestHost } from "../security/host.js";
 
 export function createV1Router(): Router {
   const router = Router();
@@ -25,8 +26,7 @@ export function createV1Router(): Router {
 
   router.get("/tenant-context", async (req, res, next) => {
     try {
-      const forwardedHost = req.header("x-forwarded-host");
-      const rawHost = forwardedHost ?? req.header("host") ?? "localhost";
+      const rawHost = extractEffectiveRequestHost(req) || "localhost";
       const context = await resolveTenantContextByHost(rawHost);
       res.status(200).json(context);
     } catch (error) {

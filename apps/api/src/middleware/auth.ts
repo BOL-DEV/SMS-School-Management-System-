@@ -15,6 +15,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "../security/cookies.js";
 import { safeEqualStrings, sha256Hex } from "../security/password.js";
+import { extractEffectiveRequestHost } from "../security/host.js";
 import { assertAccountMatchesHostContext } from "../modules/organizations/organizations.service.js";
 
 export interface AuthSessionContext {
@@ -276,7 +277,7 @@ export async function authenticateSession(
 
     await assertAccountMatchesHostContext(
       account,
-      req.get("x-forwarded-host") || req.get("host"),
+      extractEffectiveRequestHost(req),
     );
 
     await prisma.authSession.update({

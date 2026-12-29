@@ -61,6 +61,13 @@ const simulatedCheckoutAdapter: BillingPaymentProviderAdapter = {
     };
   },
   async verifyWebhookAndParse(_headers, rawBody) {
+    if (!isSimulatedCheckoutEnabled()) {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        "Simulated checkout webhook is disabled in production",
+      );
+    }
     const body = (rawBody && typeof rawBody === "object" ? rawBody : {}) as Record<
       string,
       unknown
@@ -158,8 +165,19 @@ export function unregisterPaymentProviderAdapter(providerCode: string): void {
   adapterRegistry.delete(providerCode.toUpperCase());
 }
 
+export function isSimulatedCheckoutEnabled(): boolean {
+  return process.env.NODE_ENV !== "production" || process.env.ALLOW_SIMULATED_BILLING === "true";
+}
+
 export function getPaymentProviderAdapter(providerCode: string): BillingPaymentProviderAdapter {
   const normalized = providerCode.trim().toUpperCase();
+  if (normalized === "SIMULATED_CHECKOUT" && !isSimulatedCheckoutEnabled()) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Simulated checkout gateway is disabled in production. Use MANUAL_BANK_TRANSFER or a signed live payment provider.",
+    );
+  }
   const adapter = adapterRegistry.get(normalized);
   if (!adapter) {
     throw new ApiHttpError(
@@ -172,9 +190,12 @@ export function getPaymentProviderAdapter(providerCode: string): BillingPaymentP
 }
 
 export function listPaymentProviderAdapters() {
-  return [...adapterRegistry.values()].map((adapter) => ({
-    providerCode: adapter.providerCode,
-    displayName: adapter.displayName,
-    onlineCheckoutSupported: adapter.onlineCheckoutSupported,
-  }));
+  const simEnabled = isSimulatedCheckoutEnabled();
+  return [...adapterRegistry.values()]
+    .filter((adapter) => simEnabled || adapter.providerCode !== "SIMULATED_CHECKOUT")
+    .map((adapter) => ({
+      providerCode: adapter.providerCode,
+      displayName: adapter.displayName,
+      onlineCheckoutSupported: adapter.onlineCheckoutSupported,
+    }));
 }

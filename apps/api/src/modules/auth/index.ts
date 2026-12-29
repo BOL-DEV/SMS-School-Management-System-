@@ -11,6 +11,7 @@ import {
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
 import { clearSessionCookies, setSessionCookies } from "../../security/cookies.js";
+import { extractEffectiveRequestHost } from "../../security/host.js";
 import { passwordChangeRateLimiter } from "../../security/rate-limit.js";
 import { checkUsernameAvailability } from "../../security/username.js";
 import type { PlatformModuleDefinition } from "../_shared/create-stub-module.js";
@@ -31,7 +32,7 @@ router.post("/login", async (req, res, next) => {
   try {
     const input = loginRequestSchema.parse(req.body);
     const clientIp = req.ip || "unknown";
-    const hostHeader = String(req.get("x-forwarded-host") || req.get("host") || "");
+    const hostHeader = extractEffectiveRequestHost(req);
     const result = await loginWithPassword(input, clientIp, hostHeader);
     setSessionCookies(res, result.sessionToken, result.csrfToken, result.expiresAt);
     res.status(200).json(result.response);

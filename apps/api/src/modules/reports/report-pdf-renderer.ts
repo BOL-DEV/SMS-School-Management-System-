@@ -1,6 +1,12 @@
 import PDFDocument from "pdfkit";
-import vm from "node:vm";
+import { fork } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import type { ReportTemplateDefinitionDto } from "@bolxolve/contracts";
+import {
+  drawClippedCoverLogo,
+  getInlineLogoBuffer,
+  sanitizePdfText,
+} from "./custom-pdf-worker.js";
 
 export interface ReportPdfSubjectRow {
   code: string;
@@ -97,6 +103,14 @@ const DANGEROUS_SCRIPT_PATTERNS: RegExp[] = [
   /\bimport\s*\(/,
   /\bspawn\b/,
   /\bexec\b/,
+  /\bReflect\b/,
+  /\bProxy\b/,
+  /\bgetPrototypeOf\b/,
+  /\bsetPrototypeOf\b/,
+  /\bdefineProperty\b/,
+  /\bmainModule\b/,
+  /\b_load\b/,
+  /\bbinding\b/,
 ];
 
 function normalizeDefinition(
@@ -124,29 +138,6 @@ function normalizeDefinition(
   };
 }
 
-function getInlineLogoBuffer(
-  explicitBuffer?: Buffer | null,
-  rawLogo?: string | null,
-): Buffer | null {
-  if (explicitBuffer && Buffer.isBuffer(explicitBuffer) && explicitBuffer.byteLength > 0) {
-    return explicitBuffer;
-  }
-  if (!rawLogo || typeof rawLogo !== "string") return null;
-  const clean = rawLogo.trim();
-  if (!clean.startsWith("data:image/")) return null;
-  const match = clean.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
-  if (!match?.[2]) return null;
-  try {
-    return Buffer.from(match[2], "base64");
-  } catch {
-    return null;
-  }
-}
-
-function sanitizePdfText(value: string): string {
-  return value.replace(/[^\x20-\x7E\n]/g, "-");
-}
-
 function lightenHex(hex: string, factor = 0.9): string {
   const raw = hex.replace("#", "");
   const r = parseInt(raw.slice(0, 2), 16);
@@ -154,41 +145,6 @@ function lightenHex(hex: string, factor = 0.9): string {
   const b = parseInt(raw.slice(4, 6), 16);
   const blend = (c: number) => Math.round(c + (255 - c) * factor);
   return `#${[blend(r), blend(g), blend(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/**
- * Draw a logo image covering and clipped inside a rounded rectangle so landscape
- * or portrait logos fill the box evenly without leaving blank bands.
- */
-function drawClippedCoverLogo(
-  doc: PDFKit.PDFDocument,
-  logoBuffer: Buffer,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius = 6,
-): boolean {
-  try {
-    doc.save();
-    try {
-      if (radius > 0) {
-        doc.roundedRect(x, y, width, height, radius).clip();
-      } else {
-        doc.rect(x, y, width, height).clip();
-      }
-      doc.image(logoBuffer, x, y, {
-        cover: [width, height],
-        align: "center",
-        valign: "center",
-      });
-    } finally {
-      doc.restore();
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function sanitizeAndValidateCustomPdfScript(rawCode: string): string {
@@ -226,125 +182,64 @@ async function renderCustomScriptPdf(
 ): Promise<Buffer> {
   const code = sanitizeAndValidateCustomPdfScript(rawCode);
   const logoBuffer = getInlineLogoBuffer(payload.school.logoBuffer, payload.school.logoUrl);
+  const safeSchool = {
+    organizationName: payload.school.organizationName,
+    branchName: payload.school.branchName,
+    address: payload.school.address ?? null,
+    phone: payload.school.phone ?? null,
+    logoUrl: payload.school.logoUrl ?? null,
+  };
+  const { templateDefinition: _tmpl, school: _school, ...safeReport } = payload;
+  const workerPath = fileURLToPath(new URL("./custom-pdf-worker.js", import.meta.url));
 
   return new Promise<Buffer>((resolve, reject) => {
-    try {
-      const doc = new PDFDocument({ margin: 36, size: "A4", pdfVersion: "1.4" });
-      const chunks: Buffer[] = [];
-      doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-      doc.on("end", () => resolve(Buffer.concat(chunks)));
-      doc.on("error", (err: Error) => reject(err));
+    let settled = false;
+    const child = fork(workerPath, [], {
+      execArgv: ["--disallow-code-generation-from-strings"],
+      env: {},
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    });
 
-      const helpers = {
-        formatPercent: (val: number | null | undefined) =>
-          val !== null && val !== undefined && !Number.isNaN(Number(val))
-            ? `${Number(val).toFixed(2)}%`
-            : "—",
-        sanitizeText: sanitizePdfText,
-        drawLogo: (
-          targetDoc: PDFKit.PDFDocument,
-          x: number,
-          y: number,
-          opts?: { width?: number; height?: number; fit?: [number, number]; cover?: [number, number]; radius?: number },
-        ) => {
-          if (!logoBuffer) return false;
-          try {
-            if (opts?.cover) {
-              return drawClippedCoverLogo(
-                targetDoc,
-                logoBuffer,
-                x,
-                y,
-                opts.cover[0],
-                opts.cover[1],
-                opts.radius ?? 0,
-              );
-            } else if (opts?.fit) {
-              targetDoc.image(logoBuffer, x, y, {
-                fit: opts.fit,
-                align: "center",
-                valign: "center",
-              });
-            } else if (opts?.width || opts?.height) {
-              targetDoc.image(logoBuffer, x, y, { width: opts.width, height: opts.height });
-            } else {
-              return drawClippedCoverLogo(targetDoc, logoBuffer, x, y, 48, 48, 6);
-            }
-            return true;
-          } catch {
-            return false;
-          }
-        },
-      };
-
-      const wrapperCode = `(async function(doc, report, school, helpers, PDFDocument, Buffer) {\n${code}\nif (typeof renderReportCardPDF === "function") {\n  return await renderReportCardPDF(doc, report, school, helpers);\n}\n})`;
-
-      const dummyRequire = (mod: string) => (mod === "pdfkit" ? PDFDocument : {});
-      const sandbox: Record<string, unknown> = {
-        doc,
-        report: payload,
-        school: { ...payload.school, logoBuffer },
-        helpers,
-        PDFDocument,
-        Buffer,
-        require: dummyRequire,
-        Math,
-        Date,
-        String,
-        Number,
-        Boolean,
-        Array,
-        Object,
-        parseInt,
-        parseFloat,
-        isNaN,
-        isFinite,
-        console: {
-          log: () => undefined,
-          warn: () => undefined,
-          error: () => undefined,
-        },
-        setTimeout: undefined,
-        setInterval: undefined,
-        setImmediate: undefined,
-        process: undefined,
-        global: undefined,
-        globalThis: undefined,
-      };
-
-      const context = vm.createContext(sandbox);
-      const script = new vm.Script(wrapperCode, { filename: "branch-report-template.js" });
-      const fn = script.runInContext(context, { timeout: 4000, displayErrors: true }) as (
-        doc: PDFKit.PDFDocument,
-        report: ReportPdfPayload,
-        school: Record<string, unknown>,
-        helpers: Record<string, unknown>,
-        PDFDocumentCtor: typeof PDFDocument,
-        BufferCtor: typeof Buffer,
-      ) => Promise<unknown>;
-
-      Promise.race([
-        fn(doc, payload, { ...payload.school, logoBuffer }, helpers, PDFDocument, Buffer),
-        new Promise((_, timeoutReject) =>
-          setTimeout(
-            () => timeoutReject(new Error("Custom PDF script timed out after 4000ms")),
-            4000,
-          ),
-        ),
-      ])
-        .then((res) => {
-          if (Buffer.isBuffer(res)) {
-            resolve(res);
-            return;
-          }
-          doc.end();
-        })
-        .catch((err) => {
-          reject(err);
-        });
-    } catch (err) {
+    const finishError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.kill("SIGKILL");
       reject(err);
-    }
+    };
+
+    const timer = setTimeout(() => {
+      finishError(new Error("Custom PDF script execution timed out"));
+    }, 10_000);
+
+    child.on("message", (msg: { ok: boolean; pdfBase64?: string; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.kill();
+      if (msg.ok && msg.pdfBase64) {
+        resolve(Buffer.from(msg.pdfBase64, "base64"));
+      } else {
+        reject(new Error(msg.error || "Custom PDF script execution failed"));
+      }
+    });
+
+    child.on("error", (err) => {
+      finishError(err instanceof Error ? err : new Error(String(err)));
+    });
+
+    child.on("exit", (exitCode) => {
+      if (!settled) {
+        finishError(new Error(`Custom PDF worker exited unexpectedly with code ${exitCode}`));
+      }
+    });
+
+    child.send({
+      code,
+      report: { ...safeReport, school: safeSchool },
+      school: safeSchool,
+      logoBase64: logoBuffer ? logoBuffer.toString("base64") : null,
+    });
   });
 }
 

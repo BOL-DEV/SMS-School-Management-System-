@@ -70,6 +70,7 @@ interface CellDraft {
 interface InlineResultSheetProps {
   sheetId: string | null;
   classSubjectId?: string;
+  academicTermId?: string;
   subjectLabel?: string;
   allowEdit: boolean;
   canOpenIfMissing?: boolean;
@@ -81,6 +82,7 @@ interface InlineResultSheetProps {
 export function InlineResultSheet({
   sheetId,
   classSubjectId,
+  academicTermId,
   subjectLabel,
   allowEdit,
   canOpenIfMissing = false,
@@ -166,7 +168,10 @@ export function InlineResultSheet({
     try {
       const res = await apiFetch<{ sheet: ResultSheetDetail }>("/api/v1/results/sheets/open", {
         method: "POST",
-        body: JSON.stringify({ classSubjectId }),
+        body: JSON.stringify({
+          classSubjectId,
+          ...(academicTermId ? { academicTermId } : {}),
+        }),
       });
       setSheet(res.sheet);
       hydrate(res.sheet);

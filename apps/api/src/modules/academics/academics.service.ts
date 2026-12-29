@@ -163,15 +163,18 @@ async function carryOverTeacherAssignmentsToSessionTx(
     }),
     tx.classTeacherAssignment.findMany({
       where: { branchId, academicSessionId: targetSessionId, status: "ACTIVE" },
-      select: { schoolClassId: true, classArmId: true },
+      select: { schoolClassId: true, classArmId: true, teacherProfileId: true },
     }),
   ]);
 
   const existingCtaKeys = new Set(
     existingTargetCtas.map((c) => `${c.schoolClassId}:${c.classArmId ?? ""}`),
   );
+  const existingTeacherIds = new Set(existingTargetCtas.map((c) => c.teacherProfileId));
   const ctasToCreate = sourceCtas.filter(
-    (c) => !existingCtaKeys.has(`${c.schoolClassId}:${c.classArmId ?? ""}`),
+    (c) =>
+      !existingCtaKeys.has(`${c.schoolClassId}:${c.classArmId ?? ""}`) &&
+      !existingTeacherIds.has(c.teacherProfileId),
   );
   if (ctasToCreate.length > 0) {
     await tx.classTeacherAssignment.createMany({
@@ -990,6 +993,9 @@ export async function setTermStatus(
 
   const existing = await prisma.academicTerm.findFirst({
     where: { id: termId, branchId },
+    include: {
+      academicSession: { select: { id: true, name: true, status: true } },
+    },
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
@@ -1001,13 +1007,19 @@ export async function setTermStatus(
       "Completed academic terms cannot be re-activated.",
     );
   }
+  if (status === "ACTIVE" && existing.academicSession.status !== "ACTIVE") {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `Activate academic session "${existing.academicSession.name}" before activating its terms.`,
+    );
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
     if (status === "ACTIVE") {
       await tx.academicTerm.updateMany({
         where: {
           branchId,
-          academicSessionId: existing.academicSessionId,
           status: "ACTIVE",
           id: { not: existing.id },
         },

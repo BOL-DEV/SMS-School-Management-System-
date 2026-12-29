@@ -507,6 +507,89 @@ test(
       });
       assert.equal(openInheritedT3.status, 200);
       assert.equal(openInheritedT3.data.sheet.assessmentStructure.components.length, 3);
+
+      // Next Session Lifecycle: pre-assigned Class Teacher carryover deduplication, DRAFT session term lock & cross-session assessment inheritance
+      const cls2Res = await head.request("POST", "/api/v1/academics/classes", {
+        name: "JSS 3",
+        code: "JSS3",
+      });
+      assert.equal(cls2Res.status, 201);
+      const cls2 = cls2Res.data.schoolClass;
+
+      const s2Res = await head.request("POST", "/api/v1/academics/sessions", {
+        name: "2027/2028",
+        startDate: "2027-09-01",
+        endDate: "2028-07-31",
+      });
+      assert.equal(s2Res.status, 201);
+      const s2 = s2Res.data.session;
+
+      const s2Term1Res = await head.request("POST", `/api/v1/academics/sessions/${s2.id}/terms`, {
+        name: "First Term",
+        startDate: "2027-09-05",
+        endDate: "2027-12-18",
+      });
+      assert.equal(s2Term1Res.status, 201);
+      const s2Term1 = s2Term1Res.data.term;
+
+      // Cannot activate a term inside a DRAFT session before activating the session
+      const prematureTermAct = await head.request(
+        "POST",
+        `/api/v1/academics/terms/${s2Term1.id}/activate`,
+        {},
+      );
+      assert.equal(prematureTermAct.status, 409);
+
+      // Pre-assign `ct` to JSS 3 in Session 2 before Session 2 is activated
+      const preAssignCtS2 = await head.request("POST", "/api/v1/teachers/class-assignments", {
+        teacherProfileId: ctRes.data.teacherProfile.id,
+        schoolClassId: cls2.id,
+        academicSessionId: s2.id,
+        effectiveFrom: "2027-09-01",
+      });
+      assert.equal(preAssignCtS2.status, 201);
+
+      // Activate Session 2 -> carries over ClassSubjects & Subject Teacher without duplicating `ct` onto JSS 2
+      const actS2Res = await head.request("POST", `/api/v1/academics/sessions/${s2.id}/activate`, {
+        completePreviousActive: true,
+      });
+      assert.equal(actS2Res.status, 200);
+
+      const teachersAfterS2 = await head.request("GET", "/api/v1/teachers");
+      assert.equal(teachersAfterS2.status, 200);
+      const ctProfileAfter = teachersAfterS2.data.teachers.find(
+        (t) => t.id === ctRes.data.teacherProfile.id,
+      );
+      const ctS2Assignments = ctProfileAfter.classTeacherAssignments.filter(
+        (a) => a.academicSession.id === s2.id,
+      );
+      assert.equal(ctS2Assignments.length, 1);
+      assert.equal(ctS2Assignments[0].schoolClass.id, cls2.id);
+
+      // Activate Session 2 Term 1, open Math sheet in Session 2 via carried-over Subject Teacher -> auto-inherits 3-component branch standard
+      const actS2T1 = await head.request(
+        "POST",
+        `/api/v1/academics/terms/${s2Term1.id}/activate`,
+        {},
+      );
+      assert.equal(actS2T1.status, 200);
+
+      const s2ClassSubjects = await head.request(
+        "GET",
+        `/api/v1/academics/class-subjects?academicSessionId=${s2.id}&schoolClassId=${cls.id}`,
+      );
+      assert.equal(s2ClassSubjects.status, 200);
+      const s2CsMath = s2ClassSubjects.data.classSubjects.find(
+        (c) => c.subject.id === mathSub.id,
+      );
+      assert.ok(s2CsMath);
+
+      const openS2Math = await stClient.request("POST", "/api/v1/results/sheets/open", {
+        classSubjectId: s2CsMath.id,
+        academicTermId: s2Term1.id,
+      });
+      assert.equal(openS2Math.status, 200);
+      assert.equal(openS2Math.data.sheet.assessmentStructure.components.length, 3);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       if (suffix) {

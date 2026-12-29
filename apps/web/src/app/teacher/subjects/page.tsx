@@ -340,6 +340,7 @@ function TeacherSubjectsContent() {
               <InlineResultSheet
                 sheetId={activeMetric?.sheetId ?? null}
                 classSubjectId={activeTa.classSubjectId}
+                academicTermId={workspace?.activeTerm?.id}
                 subjectLabel={`${activeTa.classSubject.subject.name} · ${activeTa.classSubject.schoolClass.name}`}
                 allowEdit={!isHistoricalSession && Boolean(workspace?.activeTerm)}
                 canOpenIfMissing={!isHistoricalSession && Boolean(workspace?.activeTerm)}
