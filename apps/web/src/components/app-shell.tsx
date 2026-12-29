@@ -41,6 +41,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
+import { getContrastInkHex, getHoverAccentHex, safeHexAccent } from "@/lib/theme-colors";
 
 export type AppShellNavId =
   | "platform"
@@ -189,6 +190,32 @@ export function AppShell({
     document.documentElement.classList.toggle("dark", shouldDark);
     setIsDark(shouldDark);
   }, []);
+
+  const resolvedOrgAccent =
+    account && account.scopeType !== "PLATFORM"
+      ? safeHexAccent(account.organizationAccentColor)
+      : !account && hostContext?.organizationId
+        ? safeHexAccent(hostContext.portalAccentColor)
+        : null;
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const rootStyle = document.documentElement.style;
+    if (resolvedOrgAccent) {
+      rootStyle.setProperty("--brand-primary", resolvedOrgAccent);
+      rootStyle.setProperty("--brand-primary-hover", getHoverAccentHex(resolvedOrgAccent));
+      rootStyle.setProperty("--brand-primary-ink", getContrastInkHex(resolvedOrgAccent));
+    } else {
+      rootStyle.removeProperty("--brand-primary");
+      rootStyle.removeProperty("--brand-primary-hover");
+      rootStyle.removeProperty("--brand-primary-ink");
+    }
+    return () => {
+      rootStyle.removeProperty("--brand-primary");
+      rootStyle.removeProperty("--brand-primary-hover");
+      rootStyle.removeProperty("--brand-primary-ink");
+    };
+  }, [resolvedOrgAccent]);
 
   useEffect(() => {
     let active = true;

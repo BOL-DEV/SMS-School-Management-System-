@@ -37,13 +37,24 @@ export interface IssuedSessionResult {
 }
 
 const AUTH_ACCOUNT_INCLUDE = {
-  organization: { select: { slug: true, name: true, status: true, logoUrl: true } },
+  organization: {
+    select: { slug: true, name: true, status: true, logoUrl: true, portalAccentColor: true },
+  },
   branch: {
     select: {
       slug: true,
       name: true,
       status: true,
-      organization: { select: { id: true, slug: true, name: true, status: true, logoUrl: true } },
+      organization: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          status: true,
+          logoUrl: true,
+          portalAccentColor: true,
+        },
+      },
     },
   },
   accountRoles: {

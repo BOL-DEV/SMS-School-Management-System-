@@ -30,40 +30,13 @@ import {
   useAutoFocusFirstField,
 } from "@/components/ui/stitch-primitives";
 import { ApiClientError, apiFetch, routePathForAccount } from "@/lib/api-client";
+import {
+  getContrastInkHex,
+  getHoverAccentHex,
+  hexToRgba,
+  safeHexAccent,
+} from "@/lib/theme-colors";
 import { useFeedback } from "@/components/ui/toast";
-
-function safeHexAccent(color?: string | null): string | null {
-  if (!color) return null;
-  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : null;
-}
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace("#", "");
-  return {
-    r: parseInt(clean.slice(0, 2), 16),
-    g: parseInt(clean.slice(2, 4), 16),
-    b: parseInt(clean.slice(4, 6), 16),
-  };
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  const { r, g, b } = hexToRgb(hex);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/**
- * Returns WCAG-safe high-contrast text color (#08090B or #FAF8F3)
- * for any solid organization accent color fill.
- */
-function getContrastInkHex(hex: string): string {
-  const { r, g, b } = hexToRgb(hex);
-  const toLinear = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-  return luminance > 0.34 ? "#08090B" : "#FAF8F3";
-}
 
 function getOrganizationInitials(name?: string | null): string {
   if (!name?.trim()) return "";
@@ -191,6 +164,25 @@ export function SchoolLoginPortal({
   const isSchoolHost = Boolean(hostContext?.organizationId);
   const customAccentHex = safeHexAccent(hostContext?.portalAccentColor);
   const effectiveAccent = customAccentHex ?? "#CDF22B";
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const rootStyle = document.documentElement.style;
+    if (customAccentHex) {
+      rootStyle.setProperty("--brand-primary", customAccentHex);
+      rootStyle.setProperty("--brand-primary-hover", getHoverAccentHex(customAccentHex));
+      rootStyle.setProperty("--brand-primary-ink", getContrastInkHex(customAccentHex));
+    } else {
+      rootStyle.removeProperty("--brand-primary");
+      rootStyle.removeProperty("--brand-primary-hover");
+      rootStyle.removeProperty("--brand-primary-ink");
+    }
+    return () => {
+      rootStyle.removeProperty("--brand-primary");
+      rootStyle.removeProperty("--brand-primary-hover");
+      rootStyle.removeProperty("--brand-primary-ink");
+    };
+  }, [customAccentHex]);
   const layout: "SPLIT_SHOWCASE" | "MINIMAL_PORTAL" =
     hostContext?.portalLayout === "MINIMAL_PORTAL" ||
     hostContext?.portalLayout === "CLASSIC_ACADEMIC"

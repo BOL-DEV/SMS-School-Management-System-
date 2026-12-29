@@ -628,38 +628,16 @@ export function BranchReportTemplateStudio({
               })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="font-semibold block">Accent Color</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    disabled={!canEdit}
-                    value={resolveValidHexColor(def.primaryColor)}
-                    onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
-                    className="h-9 w-12 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] cursor-pointer p-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
-                  />
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={def.primaryColor}
-                    onChange={(e) => setDef((prev) => ({ ...prev, primaryColor: e.target.value }))}
-                    className="flex-1 px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-mono-tabular disabled:opacity-50"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1 sm:col-span-2">
-                <label className="font-semibold block">School Motto / Header Subtitle (Optional)</label>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={def.motto ?? ""}
-                  onChange={(e) => setDef((prev) => ({ ...prev, motto: e.target.value }))}
-                  placeholder="e.g. Excellence, Discipline & Integrity"
-                  className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
-                />
-              </div>
+            <div className="space-y-1">
+              <label className="font-semibold block">School Motto / Header Subtitle (Optional)</label>
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={def.motto ?? ""}
+                onChange={(e) => setDef((prev) => ({ ...prev, motto: e.target.value }))}
+                placeholder="e.g. Excellence, Discipline & Integrity"
+                className="w-full px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -349,26 +349,46 @@ async function resolveEffectiveBranchTemplate(
       where: { id: branchId },
       select: {
         organization: {
-          select: { defaultReportTemplateDefinition: true },
+          select: { defaultReportTemplateDefinition: true, portalAccentColor: true },
         },
       },
     }),
   ]);
 
-  const orgDefaultDefinition =
+  const orgAccent = branchOrg?.organization?.portalAccentColor?.trim();
+  const validOrgAccent =
+    orgAccent && /^#[0-9a-fA-F]{6}$/.test(orgAccent) ? orgAccent : undefined;
+
+  const rawOrgDefault =
     (branchOrg?.organization?.defaultReportTemplateDefinition as
       | Partial<ReportTemplateDefinitionDto>
       | null
       | undefined) ?? null;
 
-  const effectiveDefinition =
+  const orgDefaultDefinition = rawOrgDefault
+    ? {
+        ...rawOrgDefault,
+        ...(validOrgAccent ? { primaryColor: validOrgAccent } : {}),
+      }
+    : validOrgAccent
+      ? { primaryColor: validOrgAccent }
+      : null;
+
+  const baseEffective =
     (branchActiveVersion?.definition as Partial<ReportTemplateDefinitionDto> | undefined) ??
     orgDefaultDefinition ??
     undefined;
 
+  const effectiveDefinition = baseEffective
+    ? {
+        ...baseEffective,
+        ...(validOrgAccent ? { primaryColor: validOrgAccent } : {}),
+      }
+    : undefined;
+
   const effectiveSource: "BRANCH" | "ORGANIZATION" | "DEFAULT" = branchActiveVersion
     ? "BRANCH"
-    : orgDefaultDefinition
+    : rawOrgDefault
       ? "ORGANIZATION"
       : "DEFAULT";
 
@@ -519,6 +539,7 @@ export async function generateOrganizationSampleReportPdf(
       name: true,
       slug: true,
       logoUrl: true,
+      portalAccentColor: true,
       defaultReportTemplateDefinition: true,
       billingProfile: {
         select: {
@@ -539,10 +560,21 @@ export async function generateOrganizationSampleReportPdf(
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "School organization not found");
   }
 
-  const templateDefinition =
+  const baseTemplateDefinition =
     input.definition ??
     ((org.defaultReportTemplateDefinition as Partial<ReportTemplateDefinitionDto> | null) ??
       undefined);
+  const validOrgAccent =
+    org.portalAccentColor && /^#[0-9a-fA-F]{6}$/.test(org.portalAccentColor.trim())
+      ? org.portalAccentColor.trim()
+      : undefined;
+  const templateDefinition =
+    baseTemplateDefinition || validOrgAccent
+      ? {
+          ...(baseTemplateDefinition ?? {}),
+          ...(validOrgAccent ? { primaryColor: validOrgAccent } : {}),
+        }
+      : undefined;
   const logoBuffer = await resolveLocalMediaBuffer(org.logoUrl);
   const firstBranch = org.branches[0] ?? null;
   const orgAddress =
@@ -798,7 +830,9 @@ export async function generateSampleReportPdf(
   const [branch, branchSettings, effectiveTemplate, gradingResolved] = await Promise.all([
     prisma.branch.findUniqueOrThrow({
       where: { id: branchId },
-      include: { organization: { select: { name: true, logoUrl: true } } },
+      include: {
+        organization: { select: { name: true, logoUrl: true, portalAccentColor: true } },
+      },
     }),
     prisma.branchSettings.findUnique({
       where: { branchId },
@@ -813,7 +847,19 @@ export async function generateSampleReportPdf(
     resolveGradingBandsForSession(prisma, branchId).catch(() => ({ bands: [] })),
   ]);
 
-  const templateDefinition = input.definition ?? effectiveTemplate.effectiveDefinition;
+  const branchOrgAccent =
+    branch.organization.portalAccentColor &&
+    /^#[0-9a-fA-F]{6}$/.test(branch.organization.portalAccentColor.trim())
+      ? branch.organization.portalAccentColor.trim()
+      : undefined;
+  const baseTemplateDefinition = input.definition ?? effectiveTemplate.effectiveDefinition;
+  const templateDefinition =
+    baseTemplateDefinition || branchOrgAccent
+      ? {
+          ...(baseTemplateDefinition ?? {}),
+          ...(branchOrgAccent ? { primaryColor: branchOrgAccent } : {}),
+        }
+      : undefined;
 
   const [logoBuffer, actorSignatureBuffer, principalAccount] = await Promise.all([
     resolveLocalMediaBuffer(branch.organization.logoUrl),
@@ -1245,16 +1291,32 @@ async function resolveOrProvisionActiveTemplateVersionTx(
   requestedTemplateVersionId?: string,
 ) {
   if (requestedTemplateVersionId) {
-    const explicitVer = await tx.reportCardTemplateVersion.findFirst({
-      where: { id: requestedTemplateVersionId, branchId },
-      select: { id: true, status: true, definition: true },
-    });
+    const [explicitVer, branchOrg] = await Promise.all([
+      tx.reportCardTemplateVersion.findFirst({
+        where: { id: requestedTemplateVersionId, branchId },
+        select: { id: true, status: true, definition: true },
+      }),
+      tx.branch.findUnique({
+        where: { id: branchId },
+        select: { organization: { select: { portalAccentColor: true } } },
+      }),
+    ]);
     if (!explicitVer || explicitVer.status !== "ACTIVE") {
       throw new ApiHttpError(
         422,
         ERROR_CODES.CONSTRAINT_VIOLATION,
         "Report generation requires an ACTIVE template version in this branch",
       );
+    }
+    const orgAccent = branchOrg?.organization?.portalAccentColor?.trim();
+    if (orgAccent && /^#[0-9a-fA-F]{6}$/.test(orgAccent)) {
+      return {
+        ...explicitVer,
+        definition: {
+          ...((explicitVer.definition as Record<string, unknown> | null) ?? {}),
+          primaryColor: orgAccent,
+        },
+      };
     }
     return explicitVer;
   }

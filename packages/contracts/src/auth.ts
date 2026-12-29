@@ -63,6 +63,7 @@ export const authAccountDtoSchema = z.object({
   organizationSlug: z.string().nullable(),
   organizationName: z.string().nullable(),
   organizationLogoUrl: z.string().nullable().optional(),
+  organizationAccentColor: z.string().nullable().optional(),
   branchId: z.string().uuid().nullable(),
   branchSlug: z.string().nullable(),
   branchName: z.string().nullable(),
