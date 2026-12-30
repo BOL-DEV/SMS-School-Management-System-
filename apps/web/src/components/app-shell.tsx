@@ -373,6 +373,9 @@ export function AppShell({
   const isPureTeacher = Boolean(
     account?.scopeType === "BRANCH" && !isStudentPortalOnly && !canManageBranch && canTeach,
   );
+  const displayRoleLabel = isPureTeacher
+    ? "Teacher"
+    : (account?.roles[0] ?? account?.scopeType ?? "");
 
   const rawNavEntries: NavEntry[] = [
     {
@@ -940,7 +943,7 @@ export function AppShell({
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold truncate">{account.fullName}</p>
                   <p className="text-[11px] text-[var(--text-muted)] truncate">
-                    {account.roles[0] ?? account.scopeType}
+                    {displayRoleLabel}
                   </p>
                 </div>
               )}
@@ -1236,7 +1239,7 @@ export function AppShell({
                     )}
                   </span>
                   <span className="hidden lg:inline truncate max-w-[140px]">
-                    {account.roles[0] ?? account.scopeType}
+                    {displayRoleLabel}
                   </span>
                   <ChevronDown className="hidden sm:inline w-3.5 h-3.5 text-[var(--text-muted)]" />
                 </button>
