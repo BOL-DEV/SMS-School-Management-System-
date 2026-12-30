@@ -1649,9 +1649,7 @@ export default function OrganizationBranchDetailsPage() {
       account?.permissions.includes("academics.manage"),
   );
 
-  const assignableBranchPerms = BRANCH_ADMIN_PERMISSION_DEFINITIONS.filter((p) =>
-    account?.permissions.includes(p.key),
-  );
+  const assignableBranchPerms = BRANCH_ADMIN_PERMISSION_DEFINITIONS;
   const assignableBranchPresets = filterPresetsByAllowedKeys(
     BRANCH_PERMISSION_PRESETS,
     assignableBranchPerms.map((p) => p.key),

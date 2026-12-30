@@ -1,6 +1,10 @@
 "use client";
 
-import { PERMISSIONS, type ScopedPermissionDefinition } from "@bolxolve/contracts";
+import {
+  BRANCH_ADMIN_PERMISSION_DEFINITIONS,
+  PERMISSIONS,
+  type ScopedPermissionDefinition,
+} from "@bolxolve/contracts";
 
 export interface PermissionPreset {
   label: string;
@@ -152,6 +156,10 @@ export const ORGANIZATION_PERMISSION_PRESETS: PermissionPreset[] = [
 ];
 
 export const BRANCH_PERMISSION_PRESETS: PermissionPreset[] = [
+  {
+    label: "Branch Manager (Full)",
+    keys: BRANCH_ADMIN_PERMISSION_DEFINITIONS.map((p) => p.key),
+  },
   {
     label: "Exam Officer",
     keys: [
