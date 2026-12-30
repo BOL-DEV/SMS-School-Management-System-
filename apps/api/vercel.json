@@ -1,12 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd ../.. && npm install",
-  "buildCommand": "cd ../.. && npm run db:generate && npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/database run build && npm --workspace=@bolxolve/api run build",
-  "outputDirectory": "public",
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api"
-    }
-  ]
+  "installCommand": "cd ../.. && npm install --include=dev",
+  "buildCommand": "cd ../.. && npm run db:generate && npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/database run build && npm --workspace=@bolxolve/api run build"
 }

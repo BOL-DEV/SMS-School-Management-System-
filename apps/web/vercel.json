@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd ../.. && npm install",
+  "installCommand": "cd ../.. && npm install --include=dev",
   "buildCommand": "cd ../.. && npm --workspace=@bolxolve/contracts run build && npm --workspace=@bolxolve/utils run build && npm --workspace=@bolxolve/web run build",
   "outputDirectory": ".next"
 }
