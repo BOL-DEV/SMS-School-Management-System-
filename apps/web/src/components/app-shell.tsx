@@ -592,7 +592,7 @@ export function AppShell({
         account?.scopeType === "BRANCH" &&
         !isStudentPortalOnly &&
         canManageBranch &&
-        hasPerm("grading_scale.manage", "assessment.configure", "branch_settings.manage"),
+        hasPerm("grading_scale.manage", "assessment.configure"),
     },
     {
       id: "results",

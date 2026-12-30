@@ -63,6 +63,7 @@ const permissions = [
   ["reports.generate", "Generate report cards", "reports"],
   ["reports.publish", "Publish report cards", "reports"],
   ["reports.revoke", "Revoke issued report cards with mandatory reason", "reports"],
+  ["reports.signature.manage", "Authorize signing official branch report cards (single signatory per branch)", "reports"],
   ["portal.manage", "Manage student portal access and settings", "portal"],
   ["portal.self_access", "Access own published student portal results and report cards", "portal"],
   ["subscription.view", "View subscription and billing details", "billing"],

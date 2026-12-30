@@ -220,7 +220,10 @@ export default function BranchAssessmentsPage() {
       .catch(() => {
         if (active) router.replace("/login");
       });
-    return () => {
+    const canManageScales = Boolean(account?.permissions.includes("grading_scale.manage"));
+  const canConfigureAssessments = Boolean(account?.permissions.includes("assessment.configure"));
+
+  return () => {
       active = false;
     };
   }, [router, refreshData]);
@@ -454,7 +457,10 @@ export default function BranchAssessmentsPage() {
     return bands.some((b, idx) => {
       const saved = activeScale.bands[idx];
       if (!saved) return true;
-      return (
+      const canManageScales = Boolean(account?.permissions.includes("grading_scale.manage"));
+  const canConfigureAssessments = Boolean(account?.permissions.includes("assessment.configure"));
+
+  return (
         b.gradeLabel.trim() !== saved.gradeLabel.trim() ||
         Number(b.minPercentage) !== Number(saved.minPercentage) ||
         Number(b.maxPercentage) !== Number(saved.maxPercentage) ||
@@ -484,7 +490,10 @@ export default function BranchAssessmentsPage() {
       return components.some((c, idx) => {
         const ex = existing.components[idx];
         if (!ex) return true;
-        return (
+        const canManageScales = Boolean(account?.permissions.includes("grading_scale.manage"));
+  const canConfigureAssessments = Boolean(account?.permissions.includes("assessment.configure"));
+
+  return (
           c.name.trim() !== ex.name.trim() ||
           (c.code.trim() || deriveComponentCode(c.name, idx)).toUpperCase() !==
             ex.code.trim().toUpperCase() ||
@@ -493,6 +502,9 @@ export default function BranchAssessmentsPage() {
       });
     });
   })();
+
+  const canManageScales = Boolean(account?.permissions.includes("grading_scale.manage"));
+  const canConfigureAssessments = Boolean(account?.permissions.includes("assessment.configure"));
 
   return (
     <AppShell activeNav="assessments" account={account}>
@@ -675,11 +687,13 @@ export default function BranchAssessmentsPage() {
 
                 <PrimaryButton
                   type="submit"
-                  disabled={submittingScale || bands.length === 0 || !isScaleDirty}
+                  disabled={!canManageScales || submittingScale || bands.length === 0 || !isScaleDirty}
                   disabledReason={
-                    !isScaleDirty
-                      ? "This grading system configuration is already active."
-                      : undefined
+                    !canManageScales
+                      ? "Your account needs the grading_scale.manage permission to change grading scales."
+                      : !isScaleDirty
+                        ? "This grading system configuration is already active."
+                        : undefined
                   }
                   className="w-full"
                 >
@@ -866,6 +880,7 @@ export default function BranchAssessmentsPage() {
                 <PrimaryButton
                   type="submit"
                   disabled={
+                    !canConfigureAssessments ||
                     submittingStandard ||
                     !activeTerm ||
                     !activeScale ||
@@ -875,19 +890,21 @@ export default function BranchAssessmentsPage() {
                     !needsApplyToTerm
                   }
                   disabledReason={
-                    !activeTerm
-                      ? "Create and activate an academic session and term first."
-                      : !activeScale
-                        ? "Save a branch grading scale first."
-                        : termSessionSubjects.length === 0
-                          ? "Add subjects to at least one class in this session first."
-                          : !hasValidComponents
-                            ? "Complete every assessment component name, code, and positive max score."
-                            : roundedTotalCheck !== 100
-                              ? "Assessment component scores must total 100."
-                              : !needsApplyToTerm
-                                ? "This assessment rule is already applied to all active-term subjects."
-                                : undefined
+                    !canConfigureAssessments
+                      ? "Your account needs the assessment.configure permission to update assessment rules."
+                      : !activeTerm
+                        ? "Create and activate an academic session and term first."
+                        : !activeScale
+                          ? "Save a branch grading scale first."
+                          : termSessionSubjects.length === 0
+                            ? "Add subjects to at least one class in this session first."
+                            : !hasValidComponents
+                              ? "Complete every assessment component name, code, and positive max score."
+                              : roundedTotalCheck !== 100
+                                ? "Assessment component scores must total 100."
+                                : !needsApplyToTerm
+                                  ? "This assessment rule is already applied to all active-term subjects."
+                                  : undefined
                   }
                   className="w-full"
                 >
