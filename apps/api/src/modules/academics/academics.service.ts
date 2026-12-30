@@ -22,6 +22,7 @@ import { recordPlatformAudit, type AuditSeverity } from "../platform/audit.servi
 import {
   assertOrganizationWriteOperationsAllowed,
   syncActiveEnrollmentsForTermTx,
+  syncBillingPeriodDatesForTermTx,
 } from "../saas/billing.service.js";
 
 async function recordAcademicAudit(
@@ -895,6 +896,10 @@ export async function updateSessionTerm(
 
   const existing = await prisma.academicTerm.findFirst({
     where: { id: termId, branchId },
+    include: {
+      academicSession: { select: { name: true, startDate: true } },
+      branch: { select: { organizationId: true } },
+    },
   });
   if (!existing) {
     throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Academic term not found in branch");
@@ -952,7 +957,7 @@ export async function updateSessionTerm(
       });
     }
 
-    return tx.academicTerm.update({
+    const updated = await tx.academicTerm.update({
       where: { id: existing.id },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
@@ -962,6 +967,26 @@ export async function updateSessionTerm(
         ...(input.isPromotionTerm !== undefined ? { isPromotionTerm: input.isPromotionTerm } : {}),
       },
     });
+
+    if (
+      input.startDate !== undefined ||
+      input.endDate !== undefined ||
+      input.sequenceNumber !== undefined
+    ) {
+      await syncBillingPeriodDatesForTermTx(
+        tx,
+        existing.branch.organizationId,
+        {
+          academicSession: existing.academicSession,
+          sequenceNumber: updated.sequenceNumber,
+          startDate: updated.startDate,
+          endDate: updated.endDate,
+        },
+        { allowResetLockedPeriod: actor.scopeType === "PLATFORM" },
+      );
+    }
+
+    return updated;
   });
 
   await recordAcademicAudit(actor, branchId, {

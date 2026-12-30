@@ -164,6 +164,23 @@ function buildPeriodMetaFromTerm(sessionStartDate: Date, sessionName: string, te
   };
 }
 
+export function computeTermBillingWindowDates(
+  termStartDate: Date | undefined,
+  termEndDate: Date | undefined,
+  now = new Date(),
+): { dueAt: Date | null; gracePeriodEndsAt: Date | null } {
+  let dueAt: Date | null = null;
+  let gracePeriodEndsAt: Date | null = null;
+  if (termEndDate && termEndDate > now) {
+    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+    const candidateDue = new Date(termEndDate.getTime() - fourteenDaysMs);
+    const floorDate = termStartDate && termStartDate > now ? termStartDate : now;
+    dueAt = candidateDue > floorDate ? candidateDue : floorDate;
+    gracePeriodEndsAt = termEndDate;
+  }
+  return { dueAt, gracePeriodEndsAt };
+}
+
 export async function ensureBillingPeriodForTermTx(
   tx: DbTx,
   organizationId: string,
@@ -193,16 +210,10 @@ export async function ensureBillingPeriodForTermTx(
     return existing;
   }
 
-  const now = new Date();
-  let dueAt: Date | null = null;
-  let gracePeriodEndsAt: Date | null = null;
-  if (term.endDate && term.endDate > now) {
-    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
-    const candidateDue = new Date(term.endDate.getTime() - fourteenDaysMs);
-    const floorDate = term.startDate && term.startDate > now ? term.startDate : now;
-    dueAt = candidateDue > floorDate ? candidateDue : floorDate;
-    gracePeriodEndsAt = term.endDate;
-  }
+  const { dueAt, gracePeriodEndsAt } = computeTermBillingWindowDates(
+    term.startDate,
+    term.endDate,
+  );
 
   return tx.organizationBillingPeriod.create({
     data: {
@@ -216,6 +227,75 @@ export async function ensureBillingPeriodForTermTx(
       gracePeriodEndsAt,
     },
   });
+}
+
+export async function syncBillingPeriodDatesForTermTx(
+  tx: DbTx,
+  organizationId: string,
+  term: {
+    academicSession: { name: string; startDate: Date };
+    sequenceNumber: number;
+    startDate?: Date;
+    endDate?: Date;
+  },
+  options?: { allowResetLockedPeriod?: boolean },
+) {
+  const periodCode = buildBillingPeriodCodeForTerm(
+    term.academicSession.startDate,
+    term.sequenceNumber,
+  );
+
+  const existing = await tx.organizationBillingPeriod.findUnique({
+    where: {
+      organizationId_periodCode: {
+        organizationId,
+        periodCode,
+      },
+    },
+  });
+  if (!existing) {
+    return null;
+  }
+
+  const now = new Date();
+  const summary = await computePeriodLedgerSummaryTx(tx, existing.id);
+  const hasDebt = summary.outstandingBalanceMinor > 0n;
+  const isAlreadyGraceOrRestricted =
+    existing.status === "GRACE_PERIOD" ||
+    existing.status === "OVERDUE" ||
+    existing.status === "SUSPENDED" ||
+    Boolean(existing.accessRestrictedAt) ||
+    (existing.dueAt !== null && now > existing.dueAt);
+
+  // Prevent schools with active debt from dodging grace/overdue enforcement by moving term endDate
+  if (hasDebt && isAlreadyGraceOrRestricted && !options?.allowResetLockedPeriod) {
+    return existing;
+  }
+
+  const { dueAt, gracePeriodEndsAt } = computeTermBillingWindowDates(
+    term.startDate,
+    term.endDate,
+    now,
+  );
+
+  await tx.organizationBillingPeriod.update({
+    where: { id: existing.id },
+    data: {
+      dueAt,
+      gracePeriodEndsAt,
+      ...(options?.allowResetLockedPeriod &&
+      existing.status !== "SUSPENDED" &&
+      (!gracePeriodEndsAt || now <= gracePeriodEndsAt)
+        ? {
+            status: summary.paymentsTotalMinor > 0n ? "PARTIALLY_PAID" : "OPEN",
+            accessRestrictedAt: null,
+          }
+        : {}),
+    },
+  });
+
+  await recalculatePeriodStatusTx(tx, existing.id);
+  return tx.organizationBillingPeriod.findUnique({ where: { id: existing.id } });
 }
 
 async function computePeriodLedgerSummaryTx(tx: DbTx, billingPeriodId: string) {
