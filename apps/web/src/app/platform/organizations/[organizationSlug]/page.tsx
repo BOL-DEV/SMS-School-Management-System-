@@ -137,6 +137,14 @@ function toSlugSuggestion(name: string): string {
     .slice(0, 60);
 }
 
+function shiftIsoDateInput(dateStr: string, deltaDays: number): string {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? new Date(`${dateStr}T00:00:00.000Z`)
+    : new Date();
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return base.toISOString().slice(0, 10);
+}
+
 export default function PlatformOrganizationWorkspacePage() {
   const router = useRouter();
   const params = useParams<{ organizationSlug: string }>();
@@ -198,6 +206,12 @@ export default function PlatformOrganizationWorkspacePage() {
     name: string;
     status: string;
   } | null>(null);
+
+  // Per-period grace / billing date editor
+  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null);
+  const [periodDueDraft, setPeriodDueDraft] = useState("");
+  const [periodGraceDraft, setPeriodGraceDraft] = useState("");
+  const [savingPeriodDates, setSavingPeriodDates] = useState(false);
 
   // People & Access filters + modals
   const [dirSearch, setDirSearch] = useState("");
@@ -792,6 +806,8 @@ export default function PlatformOrganizationWorkspacePage() {
     body: {
       simulationPreset?: "RESET_OPEN" | "SIMULATE_GRACE_PERIOD" | "SIMULATE_OVERDUE_RESTRICT";
       restrictAccess?: boolean;
+      dueAt?: string | null;
+      gracePeriodEndsAt?: string | null;
     },
     successMsg: string,
   ) => {
@@ -808,6 +824,27 @@ export default function PlatformOrganizationWorkspacePage() {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to update period lifecycle state",
       );
+    }
+  };
+
+  const handleSavePeriodDates = async (periodId: string, displayName: string) => {
+    setSavingPeriodDates(true);
+    try {
+      await handlePeriodLifecycle(
+        periodId,
+        {
+          dueAt: periodDueDraft
+            ? new Date(`${periodDueDraft}T00:00:00.000Z`).toISOString()
+            : null,
+          gracePeriodEndsAt: periodGraceDraft
+            ? new Date(`${periodGraceDraft}T23:59:59.999Z`).toISOString()
+            : null,
+        },
+        `Updated billing due and grace dates for ${displayName}.`,
+      );
+      setEditingPeriodId(null);
+    } finally {
+      setSavingPeriodDates(false);
     }
   };
 
@@ -1875,75 +1912,181 @@ export default function PlatformOrganizationWorkspacePage() {
                           actions={<StatusBadge status={period.status}>{period.status}</StatusBadge>}
                         >
                           <div className="space-y-5">
-                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-                              <div className="flex flex-wrap items-center gap-4 text-[var(--text-muted)]">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5" />
-                                  Due:{" "}
-                                  <strong className="font-mono-tabular text-[var(--text-primary)]">
-                                    {period.dueAt ? period.dueAt.slice(0, 10) : "Unset"}
-                                  </strong>
-                                </span>
-                                <span>
-                                  Grace Ends:{" "}
-                                  <strong className="font-mono-tabular text-[var(--text-primary)]">
-                                    {period.gracePeriodEndsAt
-                                      ? period.gracePeriodEndsAt.slice(0, 10)
-                                      : "Unset"}
-                                  </strong>
-                                </span>
-                                {period.accessRestrictedAt && (
-                                  <span className="inline-flex items-center gap-1 text-[var(--status-danger)] font-semibold">
-                                    <AlertTriangle className="w-3.5 h-3.5" />
-                                    Restricted {period.accessRestrictedAt.slice(0, 10)}
+                            <div className="p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface-container)]/40 space-y-3 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex flex-wrap items-center gap-4 text-[var(--text-muted)]">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    Due:{" "}
+                                    <strong className="font-mono-tabular text-[var(--text-primary)]">
+                                      {period.dueAt ? period.dueAt.slice(0, 10) : "Unset"}
+                                    </strong>
                                   </span>
-                                )}
+                                  <span>
+                                    Grace Ends:{" "}
+                                    <strong className="font-mono-tabular text-[var(--text-primary)]">
+                                      {period.gracePeriodEndsAt
+                                        ? period.gracePeriodEndsAt.slice(0, 10)
+                                        : "Unset"}
+                                    </strong>
+                                  </span>
+                                  {period.needsTermDateSync && (
+                                    <StatusBadge tone="warning">Term Dates Differ</StatusBadge>
+                                  )}
+                                  {period.accessRestrictedAt && (
+                                    <span className="inline-flex items-center gap-1 text-[var(--status-danger)] font-semibold">
+                                      <AlertTriangle className="w-3.5 h-3.5" />
+                                      Restricted {period.accessRestrictedAt.slice(0, 10)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <SecondaryButton
+                                    type="button"
+                                    onClick={() => {
+                                      if (editingPeriodId === period.id) {
+                                        setEditingPeriodId(null);
+                                      } else {
+                                        setEditingPeriodId(period.id);
+                                        setPeriodDueDraft(
+                                          period.dueAt
+                                            ? period.dueAt.slice(0, 10)
+                                            : (period.termExpectedDueAt?.slice(0, 10) ?? ""),
+                                        );
+                                        setPeriodGraceDraft(
+                                          period.gracePeriodEndsAt
+                                            ? period.gracePeriodEndsAt.slice(0, 10)
+                                            : (period.termExpectedGraceEndsAt?.slice(0, 10) ?? ""),
+                                        );
+                                      }
+                                    }}
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    {editingPeriodId === period.id
+                                      ? "Close Date Editor"
+                                      : "Adjust Grace / Dates"}
+                                  </SecondaryButton>
+                                  <SecondaryButton
+                                    type="button"
+                                    disabled={period.outstandingBalanceMinor === 0}
+                                    disabledReason="Period is already fully settled."
+                                    onClick={() =>
+                                      void handlePeriodLifecycle(
+                                        period.id,
+                                        { simulationPreset: "SIMULATE_GRACE_PERIOD" },
+                                        `${period.displayName} moved into Grace Period (result viewing & downloads locked across organization).`,
+                                      )
+                                    }
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    Simulate Grace (Lock Results)
+                                  </SecondaryButton>
+                                  <SecondaryButton
+                                    type="button"
+                                    disabled={period.outstandingBalanceMinor === 0}
+                                    disabledReason="Period is already fully settled."
+                                    onClick={() =>
+                                      void handlePeriodLifecycle(
+                                        period.id,
+                                        { simulationPreset: "SIMULATE_OVERDUE_RESTRICT" },
+                                        `${period.displayName} marked Overdue & Restricted (results, admissions, and activations locked).`,
+                                      )
+                                    }
+                                    className="py-1 px-2.5 text-[11px]"
+                                  >
+                                    Simulate Overdue &amp; Restrict
+                                  </SecondaryButton>
+                                  {period.needsTermDateSync && (
+                                    <SecondaryButton
+                                      type="button"
+                                      onClick={() =>
+                                        void handlePeriodLifecycle(
+                                          period.id,
+                                          { simulationPreset: "RESET_OPEN" },
+                                          `${period.displayName} synced to configured term dates.`,
+                                        )
+                                      }
+                                      className="py-1 px-2.5 text-[11px]"
+                                    >
+                                      Sync to Term Dates
+                                    </SecondaryButton>
+                                  )}
+                                </div>
                               </div>
-                              <div className="flex flex-wrap gap-2">
-                                <SecondaryButton
-                                  type="button"
-                                  disabled={period.outstandingBalanceMinor === 0}
-                                  disabledReason="Period is already fully settled."
-                                  onClick={() =>
-                                    void handlePeriodLifecycle(
-                                      period.id,
-                                      { simulationPreset: "SIMULATE_GRACE_PERIOD" },
-                                      `${period.displayName} moved into Grace Period (result viewing & downloads locked across organization).`,
-                                    )
-                                  }
-                                  className="py-1 px-2.5 text-[11px]"
-                                >
-                                  Simulate Grace (Lock Results)
-                                </SecondaryButton>
-                                <SecondaryButton
-                                  type="button"
-                                  disabled={period.outstandingBalanceMinor === 0}
-                                  disabledReason="Period is already fully settled."
-                                  onClick={() =>
-                                    void handlePeriodLifecycle(
-                                      period.id,
-                                      { simulationPreset: "SIMULATE_OVERDUE_RESTRICT" },
-                                      `${period.displayName} marked Overdue & Restricted (results, admissions, and activations locked).`,
-                                    )
-                                  }
-                                  className="py-1 px-2.5 text-[11px]"
-                                >
-                                  Simulate Overdue &amp; Restrict
-                                </SecondaryButton>
-                                <SecondaryButton
-                                  type="button"
-                                  onClick={() =>
-                                    void handlePeriodLifecycle(
-                                      period.id,
-                                      { simulationPreset: "RESET_OPEN" },
-                                      `${period.displayName} lifecycle reset to Open / Unrestricted.`,
-                                    )
-                                  }
-                                  className="py-1 px-2.5 text-[11px]"
-                                >
-                                  Reset Open
-                                </SecondaryButton>
-                              </div>
+
+                              {editingPeriodId === period.id && (
+                                <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                  <div className="md:col-span-3 space-y-1">
+                                    <label className="text-[11px] font-semibold block">
+                                      Due Date (Grace Starts)
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={periodDueDraft}
+                                      onChange={(e) => setPeriodDueDraft(e.target.value)}
+                                      className="w-full px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                                    />
+                                  </div>
+                                  <div className="md:col-span-3 space-y-1">
+                                    <label className="text-[11px] font-semibold block">
+                                      Grace Ends (Overdue Lock)
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={periodGraceDraft}
+                                      onChange={(e) => setPeriodGraceDraft(e.target.value)}
+                                      className="w-full px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                                    />
+                                  </div>
+                                  <div className="md:col-span-4 flex flex-wrap gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPeriodGraceDraft((prev) =>
+                                          shiftIsoDateInput(prev || periodDueDraft, 7),
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[11px] font-medium"
+                                    >
+                                      +7d Grace
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPeriodGraceDraft((prev) =>
+                                          shiftIsoDateInput(prev || periodDueDraft, 14),
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[11px] font-medium"
+                                    >
+                                      +14d Grace
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPeriodGraceDraft((prev) =>
+                                          shiftIsoDateInput(prev || periodDueDraft, -7),
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-container)] text-[11px] font-medium"
+                                    >
+                                      -7d Grace
+                                    </button>
+                                  </div>
+                                  <div className="md:col-span-2 flex justify-end gap-2">
+                                    <PrimaryButton
+                                      type="button"
+                                      disabled={savingPeriodDates}
+                                      onClick={() =>
+                                        void handleSavePeriodDates(period.id, period.displayName)
+                                      }
+                                      className="py-1.5 px-3 text-[11px]"
+                                    >
+                                      {savingPeriodDates ? "Saving..." : "Save Dates"}
+                                    </PrimaryButton>
+                                  </div>
+                                </div>
+                              )}
                             </div>
 
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">

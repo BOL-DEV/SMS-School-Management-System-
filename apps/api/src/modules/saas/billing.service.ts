@@ -177,8 +177,39 @@ export function computeTermBillingWindowDates(
     const floorDate = termStartDate && termStartDate > now ? termStartDate : now;
     dueAt = candidateDue > floorDate ? candidateDue : floorDate;
     gracePeriodEndsAt = termEndDate;
+  } else if (termEndDate) {
+    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+    const candidateDue = new Date(termEndDate.getTime() - fourteenDaysMs);
+    dueAt = termStartDate && candidateDue < termStartDate ? termStartDate : candidateDue;
+    gracePeriodEndsAt = termEndDate;
   }
   return { dueAt, gracePeriodEndsAt };
+}
+
+function resolveExpectedWindowFromTerms(
+  orgTerms: Array<{
+    sequenceNumber: number;
+    startDate: Date;
+    endDate: Date;
+    academicSession: { startDate: Date };
+  }>,
+  periodCode: string,
+  termSequence: number | null,
+  now = new Date(),
+): { dueAt: Date | null; gracePeriodEndsAt: Date | null } | null {
+  const matching = orgTerms.filter(
+    (t) =>
+      (termSequence === null || t.sequenceNumber === termSequence) &&
+      buildBillingPeriodCodeForTerm(t.academicSession.startDate, t.sequenceNumber) === periodCode,
+  );
+  if (matching.length === 0) return null;
+  let earliestStart = matching[0]!.startDate;
+  let latestEnd = matching[0]!.endDate;
+  for (const t of matching) {
+    if (t.startDate < earliestStart) earliestStart = t.startDate;
+    if (t.endDate > latestEnd) latestEnd = t.endDate;
+  }
+  return computeTermBillingWindowDates(earliestStart, latestEnd, now);
 }
 
 export async function ensureBillingPeriodForTermTx(
@@ -1234,7 +1265,7 @@ export async function getOrganizationBillingOverview(
       await recalculatePeriodStatusTx(tx, p.id);
     }
 
-    const [organization, billingProfile, pricing, periods, activeAgreement, lifecycleState] =
+    const [organization, billingProfile, pricing, periods, activeAgreement, lifecycleState, orgTerms] =
       await Promise.all([
         tx.schoolOrganization.findUnique({
           where: { id: organizationId },
@@ -1250,7 +1281,18 @@ export async function getOrganizationBillingOverview(
           where: { organizationId, status: "ACTIVE" },
         }),
         getOrganizationBillingLifecycleState(tx, organizationId),
+        tx.academicTerm.findMany({
+          where: { branch: { organizationId } },
+          select: {
+            sequenceNumber: true,
+            startDate: true,
+            endDate: true,
+            academicSession: { select: { startDate: true } },
+          },
+        }),
       ]);
+
+    const now = new Date();
 
     if (!organization) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, "Organization not found");
@@ -1329,6 +1371,35 @@ export async function getOrganizationBillingOverview(
           }),
         ]);
 
+      const expectedWindow = resolveExpectedWindowFromTerms(
+        orgTerms,
+        p.periodCode,
+        p.termSequence,
+        now,
+      );
+      const storedDueDay = p.dueAt ? p.dueAt.toISOString().slice(0, 10) : null;
+      const storedGraceDay = p.gracePeriodEndsAt
+        ? p.gracePeriodEndsAt.toISOString().slice(0, 10)
+        : null;
+      const expDueDay = expectedWindow?.dueAt
+        ? expectedWindow.dueAt.toISOString().slice(0, 10)
+        : null;
+      const expGraceDay = expectedWindow?.gracePeriodEndsAt
+        ? expectedWindow.gracePeriodEndsAt.toISOString().slice(0, 10)
+        : null;
+      const needsTermDateSync = Boolean(
+        expectedWindow &&
+          ((expectedWindow.dueAt !== null && storedDueDay === null) ||
+            (expGraceDay !== null && storedGraceDay !== expGraceDay) ||
+            (expDueDay !== null &&
+              storedDueDay !== null &&
+              expectedWindow.dueAt !== null &&
+              expectedWindow.dueAt > now &&
+              storedDueDay !== expDueDay) ||
+            (Boolean(p.accessRestrictedAt) &&
+              (!expectedWindow.gracePeriodEndsAt || now <= expectedWindow.gracePeriodEndsAt))),
+      );
+
       detailedPeriods.push({
         id: p.id,
         periodCode: p.periodCode,
@@ -1339,6 +1410,9 @@ export async function getOrganizationBillingOverview(
         dueAt: p.dueAt,
         gracePeriodEndsAt: p.gracePeriodEndsAt,
         accessRestrictedAt: p.accessRestrictedAt,
+        termExpectedDueAt: expectedWindow?.dueAt ?? null,
+        termExpectedGraceEndsAt: expectedWindow?.gracePeriodEndsAt ?? null,
+        needsTermDateSync,
         registeredStudentsCount: snapshot.studentCount,
         chargesTotalMinor: toMinorNumber(snapshot.summary.chargesTotalMinor),
         creditsTotalMinor: toMinorNumber(snapshot.summary.creditsTotalMinor),
@@ -2568,6 +2642,23 @@ export async function updatePeriodAccessSettings(
   return prisma.$transaction(async (tx) => {
     const now = new Date();
     const dayMs = 24 * 60 * 60 * 1000;
+    const nextDue =
+      input.dueAt !== undefined ? (input.dueAt ? new Date(input.dueAt) : null) : existing.dueAt;
+    const nextGrace =
+      input.gracePeriodEndsAt !== undefined
+        ? input.gracePeriodEndsAt
+          ? new Date(input.gracePeriodEndsAt)
+          : null
+        : existing.gracePeriodEndsAt;
+
+    if (!input.simulationPreset && nextDue && nextGrace && nextGrace < nextDue) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        "Grace Ends date must be on or after Due Date",
+      );
+    }
+
     let patch: Record<string, unknown> = {
       ...(input.status ? { status: input.status } : {}),
       ...(input.dueAt !== undefined
@@ -2584,10 +2675,25 @@ export async function updatePeriodAccessSettings(
     };
 
     if (input.simulationPreset === "RESET_OPEN") {
+      const orgTerms = await tx.academicTerm.findMany({
+        where: { branch: { organizationId: existing.organizationId } },
+        select: {
+          sequenceNumber: true,
+          startDate: true,
+          endDate: true,
+          academicSession: { select: { startDate: true } },
+        },
+      });
+      const expectedWindow = resolveExpectedWindowFromTerms(
+        orgTerms,
+        existing.periodCode,
+        existing.termSequence,
+        now,
+      );
       patch = {
         status: "OPEN",
-        dueAt: null,
-        gracePeriodEndsAt: null,
+        dueAt: expectedWindow?.dueAt ?? null,
+        gracePeriodEndsAt: expectedWindow?.gracePeriodEndsAt ?? null,
         accessRestrictedAt: null,
       };
     } else if (input.simulationPreset === "SIMULATE_GRACE_PERIOD") {
@@ -2604,6 +2710,17 @@ export async function updatePeriodAccessSettings(
         gracePeriodEndsAt: new Date(now.getTime() - 1 * dayMs),
         accessRestrictedAt: now,
       };
+    } else if (
+      (input.dueAt !== undefined || input.gracePeriodEndsAt !== undefined) &&
+      input.restrictAccess !== true &&
+      existing.status !== "SUSPENDED" &&
+      !input.status
+    ) {
+      // Allow moving due/grace dates forward to clear overdue restriction cleanly before recalculating
+      if (!nextGrace || now <= nextGrace) {
+        patch.status = "OPEN";
+        patch.accessRestrictedAt = null;
+      }
     }
 
     const updated = await tx.organizationBillingPeriod.update({
@@ -2611,7 +2728,12 @@ export async function updatePeriodAccessSettings(
       data: patch,
     });
 
-    if (input.simulationPreset === "RESET_OPEN") {
+    if (
+      input.simulationPreset === "RESET_OPEN" ||
+      (!input.simulationPreset &&
+        !input.status &&
+        (input.dueAt !== undefined || input.gracePeriodEndsAt !== undefined))
+    ) {
       const recalc = await recalculatePeriodStatusTx(tx, periodId);
       if (recalc) {
         return {

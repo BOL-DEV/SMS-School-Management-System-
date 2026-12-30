@@ -504,6 +504,9 @@ export interface DetailedOrgBillingDto {
     dueAt?: string | null;
     gracePeriodEndsAt?: string | null;
     accessRestrictedAt?: string | null;
+    termExpectedDueAt?: string | null;
+    termExpectedGraceEndsAt?: string | null;
+    needsTermDateSync?: boolean;
     registeredStudentsCount: number;
     chargesTotalMinor: number;
     creditsTotalMinor: number;
