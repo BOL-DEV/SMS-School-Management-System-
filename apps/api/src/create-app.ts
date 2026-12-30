@@ -5,8 +5,7 @@ import { attachRequestId, errorHandler, notFoundHandler } from "./middleware/err
 import { structuredRequestLogger } from "./middleware/request-logger.js";
 import { createV1Router } from "./routes/v1.js";
 
-export function createApp(): Express {
-  const app = express();
+export function createApp(app: Express = express()): Express {
   const allowedOrigin = process.env.WEB_APP_ORIGIN ?? "http://localhost:3000";
   const isProd = process.env.NODE_ENV === "production";
 
