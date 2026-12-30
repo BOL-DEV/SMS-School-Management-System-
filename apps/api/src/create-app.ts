@@ -39,6 +39,14 @@ export function createApp(app: Express = express()): Express {
   app.use(attachRequestId);
   app.use(structuredRequestLogger);
 
+  app.get("/", (_req, res) => {
+    res.json({
+      service: "Elimstac API",
+      status: "ok",
+      health: "/api/v1/health",
+    });
+  });
+
   app.use("/api/v1", createV1Router());
 
   app.use(notFoundHandler);
