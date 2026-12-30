@@ -5,7 +5,7 @@
 export function ElimstacMark({ className = "w-8 h-9" }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 36 40"
+      viewBox="1.5 1 33 36.8"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"

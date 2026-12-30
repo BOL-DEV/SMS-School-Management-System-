@@ -749,19 +749,21 @@ export function AppShell({
       <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <header className="sticky top-0 z-30 h-[56px] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
-              {authSchoolLogo ? (
+            {authSchoolLogo ? (
+              <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
                 <img
                   src={authSchoolLogo}
                   alt={authSchoolName ?? "School Logo"}
                   className="w-full h-full object-cover"
                 />
-              ) : authSchoolName ? (
+              </div>
+            ) : authSchoolName ? (
+              <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
                 <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
-              ) : (
-                <ElimstacMark className="w-6 h-6" />
-              )}
-            </div>
+              </div>
+            ) : (
+              <ElimstacMark className="w-8 h-9 shrink-0" />
+            )}
             <div className="flex flex-col min-w-0">
               <span className="text-sm font-bold leading-none tracking-tight truncate">
                 {authSchoolName ?? hostContext?.platformName ?? "Elimstac"}
@@ -813,24 +815,30 @@ export function AppShell({
           {/* Brand Header */}
           <div className="h-[56px] px-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
-                {!account ? (
+              {!account ? (
+                <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
                   <span
                     className="w-4 h-4 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] animate-pulse inline-block"
                     aria-hidden="true"
                   />
-                ) : isSchoolWorkspace && account.organizationLogoUrl ? (
+                </div>
+              ) : isSchoolWorkspace && account.organizationLogoUrl ? (
+                <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
                   <img
                     src={account.organizationLogoUrl}
                     alt={account.organizationName ?? "School Logo"}
                     className="w-full h-full object-cover"
                   />
-                ) : isSchoolWorkspace ? (
+                </div>
+              ) : isSchoolWorkspace ? (
+                <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface-container)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
                   <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
-                ) : (
-                  <ElimstacMark className="w-6 h-7" />
-                )}
-              </div>
+                </div>
+              ) : (
+                <ElimstacMark
+                  className={collapsed ? "w-7 h-8 shrink-0" : "w-8 h-9 shrink-0"}
+                />
+              )}
               {!collapsed && (
                 <div className="flex flex-col truncate">
                   {account ? (
@@ -981,7 +989,7 @@ export function AppShell({
                     <Building2 className="w-4 h-4 text-[var(--text-muted)]" />
                   </div>
                 ) : (
-                  <ElimstacMark className="w-6 h-7 shrink-0" />
+                  <ElimstacMark className="w-8 h-9 shrink-0" />
                 )}
                 <span className="text-sm font-bold truncate">
                   {isSchoolWorkspace
