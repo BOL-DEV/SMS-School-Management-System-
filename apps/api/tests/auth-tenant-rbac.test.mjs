@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PERMISSIONS } from "@bolxolve/contracts";
 import { disconnectPrisma, getPrismaClient } from "@bolxolve/database";
-import { createApp } from "../dist/app.js";
+import { createApp } from "../dist/create-app.js";
 import { hashPassword } from "../dist/security/password.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;

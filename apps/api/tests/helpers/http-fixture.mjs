@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PERMISSIONS } from "@bolxolve/contracts";
 import { getPrismaClient } from "@bolxolve/database";
-import { createApp } from "../../dist/app.js";
+import { createApp } from "../../dist/create-app.js";
 import { hashPassword } from "../../dist/security/password.js";
 
 export class HttpSessionClient {
